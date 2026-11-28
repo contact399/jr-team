@@ -127,7 +127,10 @@
       + 'h1{font-weight:600!important}'
       + 'button.primary,.btn.primary,.btn-primary,button[type=submit]{background:#1F3D33!important;border-color:#1F3D33!important;color:#fff!important}'
       + 'input:focus,select:focus,textarea:focus{outline-color:#A8823F!important}'
-      + '::selection{background:#E9DDBF}';
+      + '::selection{background:#E9DDBF}'
+      /* phones (iPhone): no zoom-in when typing, no sideways wobble, even headings */
+      + 'html{-webkit-text-size-adjust:100%;text-size-adjust:100%}html,body{overflow-x:clip}'
+      + '@media (max-width:700px){input,select,textarea{font-size:16px!important}h1{font-size:clamp(24px,7vw,30px)!important;line-height:1.15!important}}';
     if (MOD === 'tasks') c +=
         '#rail .railhd,#rail .raildiv,#rail #apps a.appbtn,header #out{display:none!important}'
       + '#tabs a[data-p]:not([data-p="Karan"]){display:none!important}'
@@ -157,6 +160,8 @@
       + '#jrbar a{color:#E6E1D3;text-decoration:none;padding:0 11px;min-height:40px;display:inline-flex;align-items:center;border-bottom:2px solid transparent}'
       + '#jrbar a[aria-current=page]{color:#fff;border-bottom-color:#D9BE85;font-weight:600}'
       + '#jrbar .sp{flex:1}#jrbar .so{color:#B9C4BC;font-size:13px}'
+      + '#jrbar{scrollbar-width:none;-webkit-overflow-scrolling:touch}#jrbar::-webkit-scrollbar{display:none}'
+      + '@media (max-width:700px){#jrbar .br{display:none}#jrbar{padding-left:4px;padding-right:4px}#jrbar a{padding:0 10px;font-size:14px}}'
       + 'html body{padding-top:calc(52px + env(safe-area-inset-top,0px))!important}'
       + 'nav[aria-label=Sections]{top:calc(52px + env(safe-area-inset-top,0px))!important}'
       : '#jrbar{position:fixed;top:0;left:0;right:0;z-index:50;height:46px;display:flex;align-items:center;gap:4px;'
@@ -181,6 +186,8 @@
     so.onclick = function (e) { e.preventDefault(); JR.rpc('tasks', 'logout', [JR.token()]).catch(function () {}).then(JR.signOut); };
     b.appendChild(so);
     document.body.insertBefore(b, document.body.firstChild);
+    var cur = b.querySelector('[aria-current]');                      // keep the open app in view on a phone
+    if (cur) b.scrollLeft = Math.max(0, cur.offsetLeft - 60);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bar); else bar();
 
