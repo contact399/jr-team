@@ -165,7 +165,7 @@
       + '#jrbar a[aria-current=page]{color:#fff;border-bottom-color:#D9BE85;font-weight:600}'
       + '#jrbar .sp{flex:1}#jrbar .so{color:#B9C4BC;font-size:13px}'
       + '#jrbar{scrollbar-width:none;-webkit-overflow-scrolling:touch}#jrbar::-webkit-scrollbar{display:none}'
-      + '@media (max-width:700px){#jrbar .br{display:none}#jrbar{padding-left:4px;padding-right:4px}#jrbar a{padding:0 10px;font-size:14px}}'
+      + '@media (max-width:700px){#jrbar .br{font-size:16px;padding:0 8px 0 4px;position:sticky;left:0;background:#1F3D33;z-index:1}#jrbar{padding-left:4px;padding-right:4px}#jrbar a{padding:0 10px;font-size:14px}}'
       + 'html body{padding-top:calc(52px + env(safe-area-inset-top,0px))!important}'
       + 'nav[aria-label=Sections]{top:calc(52px + env(safe-area-inset-top,0px))!important}'
       : '#jrbar{position:fixed;top:0;left:0;right:0;z-index:50;height:46px;display:flex;align-items:center;gap:4px;'
@@ -191,7 +191,7 @@
     b.appendChild(so);
     document.body.insertBefore(b, document.body.firstChild);
     var cur = b.querySelector('[aria-current]');                      // keep the open app in view on a phone
-    if (cur) b.scrollLeft = Math.max(0, cur.offsetLeft - 60);
+    if (cur) { var bw = b.querySelector('.br'); b.scrollLeft = Math.max(0, cur.offsetLeft - (bw ? bw.offsetWidth : 0) - 12); }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bar); else bar();
 
