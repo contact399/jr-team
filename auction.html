@@ -351,7 +351,9 @@ function setOutbox(q){S._mem=q;try{localStorage.setItem("jr_outbox",JSON.stringi
 function saveCache(){try{localStorage.setItem("jr_cache",JSON.stringify({houses:S.houses,lots:S.lots,auctions:S.auctions,settings:S.settings,t:Date.now()}))}catch(e){}}
 function note(t){return navigator.onLine?t:t+" — will sync when you have signal"}
 function enqueue(fn,args){const q=outbox();q.push({fn:fn,args:args,t:Date.now()});setOutbox(q);saveCache();flush()}
-function isNet(e){const m=String(e?.message||e||"");return !navigator.onLine||/network|http 0|failed to fetch|connection|timed? ?out/i.test(m)}
+function isNet(e){const m=String(e?.message||e||"");return !navigator.onLine||/network|http 0|failed to fetch|connection|timed? ?out|server error|\(5\d\d\)|\(429\)|try again|too many|service unavailable|lock/i.test(m)}
+/* A save the server refused (not a network/server hiccup) is kept in jr_outbox_failed, never thrown away. */
+function keepFailed(it,e){try{const f=JSON.parse(localStorage.getItem("jr_outbox_failed")||"[]");f.push(Object.assign({},it,{err:String(e?.message||e),failedAt:Date.now()}));localStorage.setItem("jr_outbox_failed",JSON.stringify(f.slice(-200)))}catch(_){}}
 function idb(){return new Promise((res,rej)=>{const r=indexedDB.open("jrvb",2);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains("photos"))d.createObjectStore("photos",{keyPath:"id"});if(!d.objectStoreNames.contains("media"))d.createObjectStore("media",{keyPath:"id"})};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
 async function idbAll(st){st=st||"photos";const db=await idb();return new Promise((res,rej)=>{const t=db.transaction(st).objectStore(st).getAll();t.onsuccess=()=>res(t.result||[]);t.onerror=()=>rej(t.error)})}
 async function idbPut(v,st){st=st||"photos";const db=await idb();return new Promise((res,rej)=>{const t=db.transaction(st,"readwrite");t.objectStore(st).put(v);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})}
@@ -392,29 +394,29 @@ function applyResult(fn,r){if(!r||typeof r!=="object")return;
 let flushing=false;
 async function drain(){let q=outbox();while(q.length){const it=q[0];
   try{const r=await call(it.fn,...it.args);applyResult(it.fn,r)}
-  catch(e){const m=String(e?.message||e);if(m.includes("PIN:")){lockOut();return false}if(isNet(e)){S.offline=true;return false}toast(errText(e))}
+  catch(e){const m=String(e?.message||e);if(m.includes("PIN:")){lockOut();return false}if(isNet(e)){S.offline=true;return false}keepFailed(it,e);toast("Not saved (kept for retry): "+errText(e))}
   q=outbox();q.shift();setOutbox(q)}return true}
 async function flush(){
   if(flushing||!S.pin)return;flushing=true;let ok=true;
   try{
     ok=await drain();
     if(ok){let ph=[];try{ph=await idbAll()}catch(e){}
-      for(const p of ph){
+      for(const p of ph){if((p.fail||0)>=5)continue;
         try{const r=await call("readNotes",p.houseId,p.imgs);await idbDel(p.id);
           const hn=(S.houses.find(x=>x.id===p.houseId)||{}).name||"";const n=p.imgs.length;
           toast("Uploaded "+n+" page"+(n===1?"":"s")+" to Drive · "+hn);
           if(r&&r.items&&r.items.length){S.review={status:"ready",houseId:p.houseId,photos:r.photos||[],items:r.items.map(x=>({...x,unsure:Array.isArray(x.unsure)?x.unsure.map(String):[],_keep:true}))}}
           else if(S.review&&S.review.qid===p.id){S.review={status:"saved",msg:"Uploaded "+n+" page"+(n===1?"":"s")+" to Drive under "+hn+". Karan will read them and add the lots."}}}
-        catch(e){const m=String(e?.message||e);if(m.includes("PIN:")){ok=false;lockOut();break}if(isNet(e)){ok=false;S.offline=true;break}try{await idbDel(p.id)}catch(_){}S.review={status:"error",msg:errText(e)}}}
+        catch(e){const m=String(e?.message||e);if(m.includes("PIN:")){ok=false;lockOut();break}if(isNet(e)){ok=false;S.offline=true;break}p.fail=(p.fail||0)+1;if(p.fail<5){try{await idbPut(p)}catch(_){}}S.review={status:"error",msg:errText(e)+" — the photos are kept on this phone and will be tried again."}}}
     }
     if(ok){let ms=[];try{ms=await idbAll("media")}catch(e){}
-      for(const m of ms){
+      for(const m of ms){if((m.fail||0)>=5)continue;
         try{let r=await uploadMedia(m);if(r&&r.expired){m.session=null;m.offset=0;r=await uploadMedia(m)}
           if(r&&r.done){await idbDel(m.id,"media");S.mediaProgress=null;const l=S.lots.find(x=>x.id===m.lotId);
             if(l){l.media=mediaArr(l).concat([{id:r.id,url:r.url,name:m.name,mime:m.mime}]);const q=outbox();q.push({fn:"saveLot",args:[l],t:Date.now()});setOutbox(q);saveCache()}
             toast("Uploaded "+m.name)}}
         catch(e){const msg=String(e?.message||e);if(msg.includes("PIN:")){ok=false;lockOut();break}if(isNet(e)){ok=false;S.offline=true;break}
-          m.fail=(m.fail||0)+1;if(m.fail>=5){try{await idbDel(m.id,"media")}catch(_){}toast("Couldn't upload "+m.name+": "+errText(e))}else{try{await idbPut(m,"media")}catch(_){}}}
+          m.fail=(m.fail||0)+1;try{await idbPut(m,"media")}catch(_){}if(m.fail>=5)toast("Couldn't upload "+m.name+" (kept on this phone): "+errText(e))}
         await countPhotos();softRender()}
       if(ok)ok=await drain();
     }
@@ -1233,7 +1235,7 @@ async function readPhotos(files){
 document.addEventListener("dragover",e=>{if(e.target.closest?.("#dropzone")&&S.upHouse&&S.canRead)e.preventDefault()});
 document.addEventListener("drop",e=>{const z=e.target.closest?.("#dropzone");if(!z||!S.upHouse||!S.canRead)return;e.preventDefault();const f=[...(e.dataTransfer?.files||[])].filter(x=>x.type.startsWith("image/"));if(f.length)readPhotos(f)});
 function vPin(){return `<form class="panel" id="pinform" style="max-width:360px;margin:24px auto"><div class="eyebrow">Jupiter Rain · private</div><h2>Enter PIN</h2>
-  <label class="field"><span>PIN from Karan</span><input id="pin" class="num" inputmode="numeric" autocomplete="off" required></label>
+  <label class="field"><span>PIN from Karan</span><input id="pin" class="num" inputmode="numeric" autocomplete="off" style="-webkit-text-security:disc" required></label>
   ${S.pinErr?`<div class="flag">${esc(S.pinErr)}</div>`:""}<button class="primary" type="submit">Open</button></form>`}
 function lockOut(){try{localStorage.removeItem("jr_pin")}catch(e){}S.pin=null;S.pinErr="That PIN is not right.";render()}
 document.addEventListener("submit",e=>{if(e.target.id!=="pinform")return;e.preventDefault();S.pin=$("#pin").value.trim();S.pinErr="";S.state="loading";render();load(true)},true);

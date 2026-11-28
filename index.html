@@ -243,19 +243,19 @@ function loginView(msg){hideRail();
   const draw=()=>{names.innerHTML="";[...PEOPLE,"Maggie"].forEach(p=>{const b=el("button",null,p);b.type="button";b.setAttribute("aria-pressed",String(p===pick));b.addEventListener("click",()=>{pick=p;draw();pin.focus()});names.append(b)})};
   box.append(names);
   box.append(el("div","l","Your 4-digit PIN"));
-  const pin=document.createElement("input");pin.className="pin";pin.id="pin";pin.inputMode="numeric";pin.maxLength=4;pin.autocomplete="off";pin.setAttribute("aria-label","PIN");
+  const pin=document.createElement("input");pin.className="pin";pin.id="pin";pin.inputMode="numeric";pin.style.webkitTextSecurity="disc";pin.maxLength=4;pin.autocomplete="off";pin.setAttribute("aria-label","PIN");
   box.append(pin);const err=el("div","err",msg||"");box.append(err);
   const go=el("button","btn primary","Sign in");go.type="button";box.append(go);
   const submit=async()=>{if(!pick){err.textContent="Tap your name first.";return}if(pin.value.length<4){err.textContent="Enter all 4 digits.";return}
     go.disabled=true;go.textContent="Signing in…";
     try{const r=await call("login",pick,pin.value);
       if(r.error){err.textContent=r.error;go.disabled=false;go.textContent="Sign in";pin.value="";return}
-      token=r.token;store("jr_token",token);store("jr_name",r.name);if(r.name==="Maggie"){location.replace("petty.html");return}tab=r.name;await api("list")}
+      token=r.token;store("jr_token",token);store("jr_name",r.name);store("jr_apps",null);if(r.name==="Maggie"){location.replace("petty.html");return}if(window.JR&&JR.refreshMenu)JR.refreshMenu();tab=r.name;await api("list")}
     catch(e){err.textContent="Couldn't reach the server. Try again.";go.disabled=false;go.textContent="Sign in"}};
   go.addEventListener("click",submit);pin.addEventListener("input",()=>{pin.value=pin.value.replace(/\D/g,"");if(pin.value.length===4)submit()});
   draw();m.append(box);
 }
-function signOut(msg){links=[];$("apps").hidden=true;if(token)call("logout",token).catch(()=>{});token=null;me=null;tasks=[];store("jr_token",null);loginView(msg)}
+function signOut(msg){links=[];$("apps").hidden=true;if(token)call("logout",token).catch(()=>{});token=null;me=null;tasks=[];if(window.JR&&JR.clearLocal)JR.clearLocal();else store("jr_token",null);loginView(msg)}
 $("out").addEventListener("click",()=>signOut());
 
 /* ---------- task rows ---------- */
@@ -380,7 +380,7 @@ function render(){
   if(!me)return;
   sortables.forEach(s=>s.destroy());sortables=[];
   $("out").hidden=false;
-  const ap=$("apps");ap.innerHTML="";links.forEach(l=>{const a=el("a","appbtn",l.name);a.href=l.url+(token?(l.url.indexOf("?")<0?"?":"&")+"t="+encodeURIComponent(token):"");ap.append(a)});if(PH_WHO.indexOf(me)>=0){const pb=el("button","appbtn","Photo upload");pb.type="button";if(tab==="PHOTO")pb.setAttribute("aria-current","page");pb.addEventListener("click",()=>{tab="PHOTO";render();window.scrollTo(0,0)});ap.append(pb)}ap.hidden=!ap.children.length;
+  const ap=$("apps");ap.innerHTML="";links.forEach(l=>{const a=el("a","appbtn",l.name);a.href=l.url;ap.append(a)});if(PH_WHO.indexOf(me)>=0){const pb=el("button","appbtn","Photo upload");pb.type="button";if(tab==="PHOTO")pb.setAttribute("aria-current","page");pb.addEventListener("click",()=>{tab="PHOTO";render();window.scrollTo(0,0)});ap.append(pb)}ap.hidden=!ap.children.length;
   const nav=$("tabs");nav.innerHTML="";nav.hidden=me!==BOSS;
   if(me===BOSS){PEOPLE.forEach(p=>{const a=el("a");a.dataset.p=p;a.tabIndex=0;a.setAttribute("role","button");a.append(el("span",null,p===BOSS?"Karan (me)":p));
     a.append(el("span","n",String(tasks.filter(t=>t.owner===p&&!t.done).length)));if(p===tab)a.setAttribute("aria-current","page");

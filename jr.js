@@ -16,15 +16,28 @@
     { id: 'petty', label: 'Petty cash', href: 'petty.html', sub: 'reg' },
     { id: 'payroll', label: 'Payroll', href: 'payroll.html', sub: 'reg' }   // shown on its own only to people without Register
   ];
+  var PENDING = ['jr_outbox', 'jr_outbox_failed', 'jr_bag_draft', 'jr_prescan_sess', 'jr_p2_draft'];   // unsaved work
   function get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} }
 
   var JR = window.JR = {
     token: function () { return get('jr_token'); },
     name: function () { return get('jr_name'); },
+    /* Remove everything private this phone keeps for the signed-in person. Work not yet saved
+       (Auction outbox, Melt drafts) is kept but tagged with its owner, so the next person never sees it. */
+    clearLocal: function () {
+      var owner = get('jr_name') || '';
+      try {
+        Object.keys(localStorage).forEach(function (k) {
+          if (!/^jr_/.test(k) || /^jr_(look|auc_look)$/.test(k) || /^jr_q_/.test(k)) return;
+          if (PENDING.indexOf(k) >= 0) { var v = get(k); if (v && v !== '[]' && v !== 'null' && owner) set('jr_q_' + owner + '_' + k, v); }
+          set(k, null);
+        });
+      } catch (e) {}
+      try { sessionStorage.clear(); } catch (e) {}
+    },
     signOut: function () {
-      ['jr_token', 'jr_pin', 'jr_apps', 'jr_list_cache', 'jr_cache'].forEach(function (k) { set(k, null); });
-      try { sessionStorage.removeItem('jr_token'); } catch (e) {}
+      JR.clearLocal();
       if (MOD !== 'tasks') location.replace('index.html'); else location.reload();
     },
     rpc: function (mod, fn, args) {
@@ -70,6 +83,12 @@
   window.google.script = window.google.script || {};
   Object.defineProperty(window.google.script, 'run', { get: function () { return runner({}); }, configurable: true });
 
+  /* bring back this person's own unsaved work that was put aside at sign-out */
+  (function () {
+    var me = get('jr_name'); if (!me || !get('jr_token')) return;
+    PENDING.forEach(function (k) { var q = 'jr_q_' + me + '_' + k, v = get(q); if (v && !get(k)) set(k, v); if (v) set(q, null); });
+  })();
+
   /* other pages need a sign-in from the Tasks page first */
   if (MOD !== 'tasks') {
     var t = JR.token();
@@ -86,7 +105,7 @@
   })();
   var LUX = get('jr_look') !== 'classic';
   function theme() {
-    if (!LUX) return;
+    if (!LUX || document.getElementById('jrtheme')) return;
     var f = document.createElement('link'); f.rel = 'stylesheet';
     f.href = 'https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Public+Sans:wght@400;500;600;700&display=swap';
     document.head.appendChild(f);
@@ -129,7 +148,8 @@
     if (MOD === 'tasks' && !LUX) return;
     var allowed = null;
     try { allowed = JSON.parse(get('jr_apps') || 'null'); } catch (e) {}
-    var css = document.createElement('style');
+    if (!allowed) allowed = ['tasks'];                     // until the server says otherwise, show only Tasks
+    var css = document.getElementById('jrbarcss') || document.createElement('style'); css.id = 'jrbarcss';
     css.textContent = LUX
       ? '#jrbar{position:fixed;top:0;left:0;right:0;z-index:50;height:52px;display:flex;align-items:center;gap:2px;'
       + 'padding:0 10px;padding-top:env(safe-area-inset-top,0px);box-sizing:content-box;background:#1F3D33;color:#F7F3EA;font:500 14px "Public Sans",system-ui,sans-serif;overflow-x:auto;white-space:nowrap;box-shadow:0 1px 0 #A8823F}'
@@ -165,9 +185,16 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bar); else bar();
 
   /* remember which parts this person may open (for the menu) */
-  if (JR.token()) setTimeout(function () {             // after the page's own loading
-    JR.rpc('auth', 'me', []).then(function (r) { if (r && r.apps) set('jr_apps', JSON.stringify(r.apps)); }).catch(function () {});
-  }, get('jr_apps') ? 4000 : 0);
+  JR.refreshMenu = function () {
+    if (!JR.token()) return Promise.resolve();
+    return JR.rpc('auth', 'me', []).then(function (r) {
+      if (!r || !r.apps) return;
+      var was = get('jr_apps'), now = JSON.stringify(r.apps);
+      set('jr_apps', now);
+      if (was !== now) { var old = document.getElementById('jrbar'); if (old) { old.remove(); bar(); } }   // redraw the menu
+    }).catch(function () {});
+  };
+  if (JR.token()) setTimeout(JR.refreshMenu, get('jr_apps') ? 4000 : 0);   // after the page's own loading
 
   /* lets the phone add it to the home screen */
   if ('serviceWorker' in navigator && location.protocol === 'https:') {

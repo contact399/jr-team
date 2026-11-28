@@ -668,7 +668,8 @@ window.addEventListener('popstate', function () { if (S.sel) { S.sel = ''; rende
 var lastWide = matchMedia('(min-width:900px)').matches;
 window.addEventListener('resize', function () { var w = matchMedia('(min-width:900px)').matches; if (w !== lastWide) { lastWide = w; if (S.loaded) render(); } });
 
-try { var cache = JSON.parse(sessionStorage.getItem('jr_calls_cache') || 'null'); if (cache && cache.c) { S.customers = cache.c; S.intake = cache.i || []; S.calls = cache.k || []; S.loaded = true; S.view = location.hash === '#customers' ? 'customers' : (pending().length || location.hash === '#review' ? 'review' : 'customers'); render(); } } catch (e) {}
+try { var okApps = []; try { okApps = JSON.parse(localStorage.getItem('jr_apps') || '[]') || []; } catch (e) {}
+  var cache = okApps.indexOf('calls') >= 0 ? JSON.parse(sessionStorage.getItem('jr_calls_cache') || 'null') : null; if (cache && cache.c) { S.customers = cache.c; S.intake = cache.i || []; S.calls = cache.k || []; S.loaded = true; S.view = location.hash === '#customers' ? 'customers' : (pending().length || location.hash === '#review' ? 'review' : 'customers'); render(); } } catch (e) {}
 load();
 })();
 </script>

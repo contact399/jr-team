@@ -157,8 +157,8 @@ document.addEventListener('click',function(e){
   if(a==='new'){S.run=newRun();S.tab='run';render()}
   else if(a==='addline'){var s=S.staff.filter(function(x){return x.id===b.getAttribute('data-id')})[0];var sf=s.type==='salary'?salFor(s,S.run.start,S.run.end):{amt:'',note:''};S.run.lines.push({empId:s.id,name:s.name,type:s.type,rate:s.rate,otRate:s.otRate,regHrs:'',otHrs:'',base:s.type==='salary'?String(sf.amt):'',reimb:'',deduct:'',note:sf.note,rokar:n(s.rokar)?String(n(s.rokar)):'',bonus:pendBonus(s.id)||''});render()}
   else if(a==='dropline'){S.run.lines.splice(+b.getAttribute('data-i'),1);render()}
-  else if(a==='save'||a==='final'){if(a==='final'&&!confirm('Finalise this pay run? It locks the amounts. Nothing goes in the Register until you tap Mark paid.'))return;saveRun(a==='final'?'final':'draft',b)}
-  else if(a==='reopen'){if(S.run.status==='paid'&&!confirm('This run is already paid and in the Register. Reopening will not remove those Register lines — fix them there if amounts change. Reopen?'))return;saveRun('draft',b,true)}
+  else if(a==='save'||a==='final'){if(a==='final'&&!confirm('Finalise this pay run? It locks the amounts. Nothing goes in the Register until you tap Mark paid.'))return;saveRun(a==='final'?'final':'draft',b).catch(function(){})}
+  else if(a==='reopen'){if(S.run.status==='paid'&&!confirm('This run is already paid and in the Register. Reopening will not remove those Register lines — fix them there if amounts change. Reopen?'))return;saveRun('draft',b,true).catch(function(){})}
   else if(a==='markpaid'){markPaid(b)}
   else if(a==='lnew'){loanForm()}
   else if(a==='ldel'){if(!confirm('Delete this entry? (Any Register line stays — remove it there if needed.)'))return;call('deleteLoan',b.getAttribute('data-id')).then(function(r){take(r);toast('Deleted')}).catch(function(x){toast(x.message,true)})}
@@ -180,7 +180,7 @@ function saveRun(status,b,reopen){
   return call('saveRun',{runId:R.runId,start:R.start,end:R.end,payDate:R.payDate,status:status,reopen:!!reopen,lines:R.lines}).then(function(r){
       take(r);S.run=clone(runs().filter(function(x){return x.runId===r.runId})[0]||R);render();
       toast(status==='final'?'Finalised':status==='paid'?'Marked paid':reopen?'Reopened':'Saved');return r})
-    .catch(function(x){b.disabled=false;toast(x.message,true)});
+    .catch(function(x){b.disabled=false;toast(x.message,true);throw x});
 }
 function regBal(){return JR.rpc('reg','boot',['']).then(function(r){return r.balances||{}}).catch(function(){return null})}
 /* Mark paid: shows Chase / Rokar balances, then records every payment in the Register (Chase part on Chase …7081 — matched
@@ -196,8 +196,8 @@ function markPaid(b){
     b.disabled=false;b.textContent='Mark paid';
     if(!confirm(msg))return;
     b.disabled=true;b.textContent='Recording…';
-    return logToRegister(R).then(function(k){return loanUpdates(R).then(function(){return k})}).then(function(k){return saveRun('paid',b).then(function(){if(k)toast('Paid · '+k+' payments in the Register')})});
-  }).catch(function(x){b.disabled=false;b.textContent='Mark paid';toast(x.message,true)});
+    return logToRegister(R).then(function(k){return loanUpdates(R).then(function(){return k})}).then(function(k){return saveRun('paid',b).then(function(){toast('Paid'+(k?' · '+k+' payments in the Register':''))})});
+  }).catch(function(x){b.disabled=false;b.textContent='Mark paid';toast('Not finished: '+x.message+' — tap Mark paid again; people already recorded are skipped.',true)});
 }
 function loanUpdates(R){
   var date=R.payDate||R.end,jobs=[];
@@ -215,7 +215,9 @@ function logToRegister(R){
     if(ch>0)es.push({date:date,account:'CH7081',dir:'out',amount:ch,category:'Expenses',type:'Payroll',party:l.name,notes:'Payroll '+per,uploadify:'',source:'manual'});
     if(rk>0)es.push({date:date,account:'CASH',dir:'out',amount:rk,category:'Expenses',type:'Payroll',party:l.name,notes:'Payroll '+per+' (Rokar)',uploadify:'',source:'manual'});
     if(!es.length)return;
-    return JR.rpc('reg','add',[es]).then(function(r){l.regIds=(r||[]).map(function(x){return x.id}).join(',')||'logged';k+=es.length});
+    return JR.rpc('reg','add',[es]).then(function(r){l.regIds=(r||[]).map(function(x){return x.id}).join(',')||'logged';k+=es.length;
+      // save straight away so a retry never posts this person twice
+      return call('saveRun',{runId:R.runId,start:R.start,end:R.end,payDate:R.payDate,status:R.status==='paid'?'paid':'final',reopen:true,lines:R.lines})});
   })},Promise.resolve()).then(function(){return k});
 }
 
@@ -336,7 +338,7 @@ function jspdf(){return window.jspdf?Promise.resolve(window.jspdf):new Promise(f
 function pdf(R){
   jspdf().then(function(J){
     var doc=new J.jsPDF({unit:'pt',format:'letter'}),W=612,per=fmtD(R.start)+' – '+fmtD(R.end);
-    function head(t){doc.setFont('times','bold');doc.setFontSize(20);doc.text('Jupiter Rain, Inc.',50,60);doc.setFont('helvetica','normal');doc.setFontSize(10);doc.text('580 5th Avenue, Floor 21, New York, NY 10036',50,76);doc.setFontSize(14);doc.setFont('helvetica','bold');doc.text(t,50,110);doc.setFont('helvetica','normal');doc.setFontSize(10);doc.text('Pay period '+per+'   ·   Pay date '+fmtD(R.payDate)+(R.status!=='final'?'   ·   DRAFT':''),50,126)}
+    function head(t){doc.setFont('times','bold');doc.setFontSize(20);doc.text('Jupiter Rain, Inc.',50,60);doc.setFont('helvetica','normal');doc.setFontSize(10);doc.text('580 5th Avenue, Floor 21, New York, NY 10036',50,76);doc.setFontSize(14);doc.setFont('helvetica','bold');doc.text(t,50,110);doc.setFont('helvetica','normal');doc.setFontSize(10);doc.text('Pay period '+per+'   ·   Pay date '+fmtD(R.payDate)+(R.status==='draft'||!R.status?'   ·   DRAFT':R.status==='paid'?'   ·   PAID':''),50,126)}
     function line(y,a,b,bold){doc.setFont('helvetica',bold?'bold':'normal');doc.text(a,50,y);doc.text(b,W-50,y,{align:'right'})}
     head('Payroll summary');var y=160,tg=0,tp=0;line(y,'Name','Earned  /  Net pay',true);y+=18;
     R.lines.forEach(function(l){var c=calc(l);tg+=c.gross;tp+=c.pay;line(y,l.name,money(c.gross)+'  /  '+money(c.pay));y+=16});
