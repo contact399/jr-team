@@ -80,7 +80,7 @@ function call(fn){var a=[].slice.call(arguments,1);return JR.rpc('petty',fn,a)}
 function toast(t,bad){var d=document.createElement('div');d.className='toast';d.textContent=t;if(bad)d.style.background='var(--bad)';document.body.appendChild(d);setTimeout(function(){d.remove()},bad?5000:2200)}
 var MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
-function take(r){S.rows=r.rows||[];S.cats=r.cats||[];S.balance=r.balance;S.me=r.me;S.today=r.today;S.sheetUrl=r.sheetUrl;render()}
+function take(r){S.rows=r.rows||[];S.cats=r.cats||[];S.balance=r.balance;S.me=r.me;S.today=r.today;S.sheetUrl=r.sheetUrl;render();if(r.warn)setTimeout(function(){toast(r.warn,true)},1800)}
 function load(){return call('boot').then(take).catch(function(e){$('main').innerHTML='<div class="msg bad">'+esc(e.message)+'</div><button class="btn" id="retry" type="button">Try again</button>';var b=$('retry');if(b)b.onclick=load})}
 
 function render(){
