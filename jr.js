@@ -130,6 +130,7 @@
       + '::selection{background:#E9DDBF}'
       /* phones (iPhone): no zoom-in when typing, no sideways wobble, even headings */
       + 'html{-webkit-text-size-adjust:100%;text-size-adjust:100%}html,body{overflow-x:clip}'
+      + 'input[type=date],input[type=time],input[type=datetime-local]{min-width:0;max-width:100%;box-sizing:border-box}'   /* iPhone date boxes no longer spill over */
       + '@media (max-width:700px){input,select,textarea{font-size:16px!important}h1{font-size:clamp(24px,7vw,30px)!important;line-height:1.15!important}}';
     if (MOD === 'tasks') c +=
         '#rail .railhd,#rail .raildiv,#rail #apps a.appbtn,header #out{display:none!important}'

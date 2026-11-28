@@ -147,8 +147,8 @@ main{padding:0 12px calc(96px + env(safe-area-inset-bottom,0px));max-width:1100p
 .tasks h4{margin:0 0 6px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
 .task{display:grid;gap:6px;padding:8px;border:1px solid var(--line);border-radius:10px;margin-bottom:6px}
 .task .tt{font-weight:600;font-size:14px}
-.task .ctl{display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:center}
-.task select,.task input,.custpick{font-size:14px;padding:6px 8px}
+.task .ctl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:6px;align-items:center}
+.task select,.task input,.custpick{font-size:14px;padding:6px 8px;width:100%;min-width:0;box-sizing:border-box}
 .urg{font-size:12px;font-weight:700;border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--card);color:var(--muted);cursor:pointer;white-space:nowrap}
 .urg.on{background:var(--bad-soft);color:var(--bad);border-color:var(--bad)}
 .racts{display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px;margin-top:8px}
