@@ -494,6 +494,7 @@ function renderReview(){
     + '<div class="card"><div class="find"><div class="t"><b>Find missed requests</b><span>' + (S.lastScan ? 'Last checked ' + esc(S.lastScan) : 'Not checked yet') + ' · Gmail, WhatsApp Business, personal WhatsApp</span></div>'
     + (S.scanLinked ? '<button type="button" class="btn" data-act="find"' + (S.finding ? ' disabled' : '') + '>' + (S.finding ? 'Starting…' : 'Find') + '</button>' : '') + '</div>'
     + (S.scanLinked ? '' : '<div class="small muted" style="margin-top:6px">Claude checks automatically every hour, 9am–7pm Mon–Sat. Next check: ' + esc(nextScan()) + '.</div>')
+    + '<div style="margin-top:6px"><button type="button" class="btn ghost sm" data-act="scanlink">Scan link' + (S.scanLinked ? ' ✓' : '') + '</button></div>'
     + (S.scanRequested && (!S.lastScan || S.scanRequested > S.lastScan) ? '<div class="small muted" style="margin-top:6px">Requested ' + esc(S.scanRequested) + '. New cards show up here in a few minutes; tap Refresh.</div>' : '')
     + '</div>'
     + '<div class="card"><b>Import</b><div class="small muted" style="margin:2px 0 8px">Type or paste a note. Claude turns it into a card.</div>'
