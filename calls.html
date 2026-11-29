@@ -434,7 +434,7 @@ function openLogCall(cid){
     + '<label>Came in by</label><div class="seg wrap" role="group" aria-label="Came in by">' + ['WhatsApp', 'Email', 'In person', 'Phone', 'Show', 'Other'].map(function (x, i) { return '<button type="button"' + (i ? '' : ' class="on"') + ' data-dir="' + x + '" aria-pressed="' + !i + '">' + x + '</button>'; }).join('') + '</div>'
     + '<label for="l_at">When</label><input id="l_at" type="datetime-local" value="' + nowLocal() + '">'
     + '<label for="l_notes">Notes</label><textarea id="l_notes" style="min-height:130px" placeholder="What do they want? Item, specs, budget, deadline. Type, paste or dictate; rough is fine."></textarea>'
-    + '<div id="lerr"></div><button type="submit" class="btn full" id="lsave" style="margin-top:14px">Save &amp; summarise</button></form></div></div>';
+    + '<div id="lerr"></div><button type="submit" class="btn full" id="lsave" style="margin-top:14px">Save</button></form></div></div>';
   setTimeout(function () { var i = document.querySelector('[data-pickq="call"]'); (i || $('l_notes')).focus(); }, 50);
 }
 function refreshPick(key){
@@ -446,12 +446,12 @@ function saveCall(){
   err.innerHTML = '';
   if (!p.id && !p.newName) { err.innerHTML = '<div class="msg bad">Pick a customer, or add a new one.</div>'; return; }
   if (!notes) { err.innerHTML = '<div class="msg bad">Type or dictate your notes first.</div>'; $('l_notes').focus(); return; }
-  btn.disabled = true; btn.textContent = 'Claude is summarising…';
+  btn.disabled = true; btn.textContent = 'Saving…';
   var at = $('l_at').value;   // phone's local time
   call('logCall', { customerId: p.id || '', newName: p.newName || '', newPhone: ($('l_phone') || {}).value || '', channel: S.callDir, at: at, notes: notes }).then(function (r) {
     S.customers = r.customers || S.customers; replaceCard(r.card); closeForm(); S.view = 'calls'; render(); window.scrollTo(0, 0);
-    toast(r.warn ? 'Saved — no summary (' + r.warn + ')' : 'Summary ready. Check the tasks and tap Add.');
-  }, function (e) { btn.disabled = false; btn.textContent = 'Save & summarise'; err.innerHTML = '<div class="msg bad">' + esc(e.message) + '</div>'; });
+    toast('Saved. Check it and tap Add.');
+  }, function (e) { btn.disabled = false; btn.textContent = 'Save'; err.innerHTML = '<div class="msg bad">' + esc(e.message) + '</div>'; });
 }
 
 /* ---------- Review ---------- */
