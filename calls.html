@@ -493,7 +493,7 @@ function renderReview(){
   $('main').innerHTML = '<div style="max-width:760px">'
     + '<div class="card"><div class="find"><div class="t"><b>Find missed requests</b><span>' + (S.lastScan ? 'Last checked ' + esc(S.lastScan) : 'Not checked yet') + ' · Gmail, WhatsApp Business, personal WhatsApp</span></div>'
     + (S.scanLinked ? '<button type="button" class="btn" data-act="find"' + (S.finding ? ' disabled' : '') + '>' + (S.finding ? 'Starting…' : 'Find') + '</button>' : '') + '</div>'
-    + (S.scanLinked ? '' : '<div class="small muted" style="margin-top:6px">Claude checks automatically every hour, 9am–7pm Mon–Sat. Next check: ' + esc(nextScan()) + '.</div>')
+    + (S.scanLinked ? '' : '<div class="small muted" style="margin-top:6px">Claude checks automatically at 11am, 2pm and 5pm, Mon–Sat. Next check: ' + esc(nextScan()) + '.</div>')
     + '<div style="margin-top:6px"><button type="button" class="btn ghost sm" data-act="scanlink">Scan link' + (S.scanLinked ? ' ✓' : '') + '</button></div>'
     + (S.scanRequested && (!S.lastScan || S.scanRequested > S.lastScan) ? '<div class="small muted" style="margin-top:6px">Requested ' + esc(S.scanRequested) + '. New cards show up here in a few minutes; tap Refresh.</div>' : '')
     + '</div>'
@@ -517,14 +517,15 @@ function decide(id, action){
     toast(action === 'add' ? 'Added' + (r.card.result ? ': ' + r.card.result : '') + '.' : 'Skipped. It won’t be suggested again.');
   }, function (e) { delete S.busy[id]; render(); toast(e.message); });
 }
-/* Next run of the hourly "JR Find missed requests" scheduled task: :17 past, 9am–7pm, Mon–Sat, New York time. */
+/* Next run of the "JR Find missed requests" scheduled task: 11:17, 2:17, 5:17, Mon–Sat, New York time. */
 function nextScan(){
   var p = {}; new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })
     .formatToParts(new Date()).forEach(function (x) { p[x.type] = x.value; });
   var days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], d = days.indexOf(p.weekday), h = +p.hour, m = +p.minute;
-  if (d >= 1 && d <= 6) { if (h < 9 || (h === 9 && m < 17)) return '9:17 AM'; var nh = m < 17 ? h : h + 1; if (nh <= 19) return (nh > 12 ? nh - 12 : nh) + ':17 ' + (nh >= 12 ? 'PM' : 'AM'); }
+  var slots = [11, 14, 17], now = h * 60 + m;
+  if (d >= 1 && d <= 6) { for (var i = 0; i < slots.length; i++) if (now < slots[i] * 60 + 17) { var nh = slots[i]; return (nh > 12 ? nh - 12 : nh) + ':17 ' + (nh >= 12 ? 'PM' : 'AM'); } }
   var nd = (d + 1) % 7; if (nd === 0) nd = 1;
-  return (nd === (d + 1) % 7 ? 'tomorrow' : days[nd]) + ' 9:17 AM';
+  return (nd === (d + 1) % 7 ? 'tomorrow' : days[nd]) + ' 11:17 AM';
 }
 function openScanLink(){
   $('sheet').innerHTML = '<div class="sheet" data-act="close-bg"><div class="box" role="dialog" aria-modal="true" aria-labelledby="stitle"><form id="sf" novalidate>'
