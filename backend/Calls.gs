@@ -205,10 +205,12 @@ var MOD_CALLS = (function () {
     }
     if (!cust) throw new Error('Pick a customer or type a new name.');
     var CH = ['WhatsApp', 'Email', 'In person', 'Phone', 'Show', 'Other'], ch = CH.indexOf(o.channel) >= 0 ? o.channel : 'Other', at = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}$/.test(String(o.at || '')) ? String(o.at).replace('T', ' ') : now_();
-    var cards = claudeCards_(notes, cust), c = cards[0] || { kind: 'req', summary: notes.slice(0, 500), details: [], tasks: [] };
+    var cards = [], warn = '';
+    try { cards = claudeCards_(notes, cust); } catch (e) { warn = e.message; }   // never lose the note if the summary fails
+    var c = cards[0] || { kind: 'req', summary: notes.slice(0, 500), details: [], tasks: [] };
     c.who = cust.name; c.customerId = cust.id; c.match = ''; c.receivedAt = at; c.raw = notes; c.direction = ''; c.duration = '';
     c.sourceRef = 'req:' + cust.id + ':' + at + ':' + Utilities.getUuid().slice(0, 6);
-    return { card: addCards_([c], ch)[0], customers: read_('Customers').rows.map(out_) };
+    return { card: addCards_([c], ch)[0], customers: read_('Customers').rows.map(out_), warn: warn };
   }
   function claudeCards_(text, cust) {
     var key = apiKey_(); if (!key) throw new Error('No Claude API key is set (Script Property calls.ANTHROPIC_API_KEY).');

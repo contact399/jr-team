@@ -450,7 +450,7 @@ function saveCall(){
   var at = $('l_at').value;   // phone's local time
   call('logCall', { customerId: p.id || '', newName: p.newName || '', newPhone: ($('l_phone') || {}).value || '', channel: S.callDir, at: at, notes: notes }).then(function (r) {
     S.customers = r.customers || S.customers; replaceCard(r.card); closeForm(); S.view = 'calls'; render(); window.scrollTo(0, 0);
-    toast('Summary ready. Check the tasks and tap Add.');
+    toast(r.warn ? 'Saved — no summary (' + r.warn + ')' : 'Summary ready. Check the tasks and tap Add.');
   }, function (e) { btn.disabled = false; btn.textContent = 'Save & summarise'; err.innerHTML = '<div class="msg bad">' + esc(e.message) + '</div>'; });
 }
 
