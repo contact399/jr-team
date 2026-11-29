@@ -362,3 +362,14 @@ function callsSetup() {
   var ss = SpreadsheetApp.openByUrl(r.sheetUrl); try { ss.addEditor('karan@jupiterrain.com'); } catch (e) {}
   Logger.log('Calls & Orders OK: ' + r.customers.length + ' customers, ' + r.intake.length + ' cards. ' + r.sheetUrl); return r.sheetUrl;
 }
+
+
+/* Run from the editor: tests every saved Claude key and logs only its NAME and the reply code (200 = works, 401 = refused). Never logs the key. */
+function checkClaudeKeys() {
+  var all = PropertiesService.getScriptProperties().getProperties();
+  Object.keys(all).filter(function (k) { return /ANTHROPIC/i.test(k); }).forEach(function (k) {
+    var r = UrlFetchApp.fetch('https://api.anthropic.com/v1/models', { muteHttpExceptions: true, headers: { 'x-api-key': all[k], 'anthropic-version': '2023-06-01' } });
+    var c = r.getResponseCode(), why = c === 200 ? '' : ' ' + String(((JSON.parse(r.getContentText() || '{}').error) || {}).message || '').slice(0, 80);
+    Logger.log(k + ': ' + c + why);
+  });
+}
