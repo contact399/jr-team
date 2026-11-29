@@ -209,8 +209,8 @@ a.btn{text-decoration:none;display:inline-block}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.0/Sortable.min.js"></script>
 <script>
 const BOSS="Karan",TEAM=["Leo","DD","Shivansh"],PEOPLE=[BOSS,...TEAM];
-const SECTIONS=["Urgent Admin","Urgent AR","Urgent AP","Med Priority"];
-const SHORT={"Urgent Admin":"Admin","Urgent AR":"AR","Urgent AP":"AP","Med Priority":"Med"};
+const SECTIONS=["Urgent Admin","Urgent AR","Urgent AP","Open Calls","Med Priority"];
+const SHORT={"Urgent Admin":"Admin","Urgent AR":"AR","Urgent AP":"AP","Open Calls":"Calls","Med Priority":"Med"};
 let token=null,me=null,tasks=[],TODAY="",tab=BOSS,sortables=[],busy=false;
 let newSec="Urgent Admin";const openEd=new Set();let packages=[],requests=[],links=[];const askOpen=new Set(),pOpen=new Set();
 const $=id=>document.getElementById(id);

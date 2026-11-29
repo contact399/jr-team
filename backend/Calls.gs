@@ -113,10 +113,10 @@ var MOD_CALLS = (function () {
   }
 
   /* ---- Review: Add / Skip ---- */
-  function pushTask_(sh, owner, text, notes, due, urgent) {
+  function pushTask_(sh, owner, text, notes, due, urgent, cat) {
     var d = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), id = Utilities.getUuid().slice(0, 13);
     owner = OWNERS.indexOf(owner) >= 0 ? owner : 'Karan';
-    var row = [id, owner, owner === 'Karan' ? (urgent ? 'Urgent Admin' : 'Med Priority') : '', txt_(text, 300), txt_(notes, 500),
+    var row = [id, owner, owner === 'Karan' ? (cat || (urgent ? 'Urgent Admin' : 'Med Priority')) : '', txt_(text, 300), txt_(notes, 500),
       /^\d{4}-\d{2}-\d{2}$/.test(String(due || '')) ? due : '', d, 'false', '', owner === 'Karan' ? '' : 'Karan', owner === 'Karan' ? '' : d, ''];
     sh.appendRow(row);
     return id;
@@ -147,6 +147,7 @@ var MOD_CALLS = (function () {
         var ts = tasksSheet_(), ids = tasks.filter(function (k) { return k && k[0]; }).map(function (k) {
           return pushTask_(ts, k[1], k[0], '[' + callId + '] ' + name + ' · ' + r.source, k[2], !!k[3]);
         });
+        if (edit.openCall) ids.push(pushTask_(ts, 'Karan', name + ': ' + String(summary || '').replace(/\s+/g, ' ').slice(0, 240), '[' + callId + '] ' + r.source, '', false, 'Open Calls'));
         callT.sh.appendRow(line_({ id: callId, customerId: cust ? cust.id : '', who: name, source: r.source, sourceRef: r.sourceRef, at: r.receivedAt,
           summary: summary, details: r.details, intakeId: r.id, taskIds: ids.join(','), created: now_(), raw: r.raw, direction: r.direction, duration: r.duration }, TABS.Calls));
         var callOut = { id: callId, customerId: cust ? cust.id : '', who: name, source: r.source, at: r.receivedAt, summary: summary, details: json_(r.details, []), taskIds: ids.join(','), raw: r.raw, direction: r.direction, duration: r.duration };

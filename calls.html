@@ -481,7 +481,7 @@ function reviewCard(c){
           + '<input type="date" aria-label="Due" value="' + esc(t[2]) + '" data-due="' + esc(c.id) + ':' + i + '">'
           + '<button type="button" class="urg' + (t[3] ? ' on' : '') + '" data-urg="' + esc(c.id) + ':' + i + '" aria-pressed="' + !!t[3] + '">Urgent</button></div></div>';
       }).join('') + '</div>' : '')
-    + '<div class="racts"><button type="button" class="btn" data-add="' + esc(c.id) + '"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Saving…' : 'Add') + '</button><button type="button" class="btn ghost" data-edit="' + esc(c.id) + '">' + (ed ? 'Done' : 'Edit') + '</button><button type="button" class="btn ghost" data-skip="' + esc(c.id) + '"' + (busy ? ' disabled' : '') + '>Skip</button></div>'
+    + '<div class="racts"><button type="button" class="btn" data-add="' + esc(c.id) + '"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Saving…' : 'Add') + '</button><button type="button" class="btn ghost" data-addtask="' + esc(c.id) + '"' + (busy ? ' disabled' : '') + '>Add + team task</button><button type="button" class="btn ghost" data-edit="' + esc(c.id) + '">' + (ed ? 'Done' : 'Edit') + '</button><button type="button" class="btn ghost" data-skip="' + esc(c.id) + '"' + (busy ? ' disabled' : '') + '>Skip</button></div>'
     + (c.link ? '<div class="src"><a href="' + esc(c.link) + '" target="_blank" rel="noopener">Open the original ›</a></div>' : '')
     + '</div>';
 }
@@ -506,15 +506,15 @@ function renderReview(){
 }
 function cardById(id){ return S.intake.filter(function (c) { return c.id === id; })[0]; }
 function replaceCard(c){ var i = S.intake.map(function (x) { return x.id; }).indexOf(c.id); if (i >= 0) S.intake[i] = c; else S.intake.unshift(c); }
-function decide(id, action){
+function decide(id, action, openCall){
   var c = cardById(id); if (!c) return;
   var ta = document.querySelector('[data-sum="' + id + '"]'); if (ta) c.summary = ta.value;
-  var edit = { summary: c.summary, tasks: c.tasks };
+  var edit = { summary: c.summary, tasks: c.tasks, openCall: !!openCall };
   if (!c.customerId) { var pk = S.picks[id] || {}; if (pk.id) edit.customerId = pk.id; else if (pk.newName) edit.addCustomer = true; }
   S.busy[id] = true; delete S.edit[id]; render();
   call('decideIntake', id, action, action === 'add' ? edit : {}).then(function (r) {
     delete S.busy[id]; replaceCard(r.card); if (r.customers) S.customers = r.customers; if (r.call) S.calls.unshift(r.call); render();
-    toast(action === 'add' ? 'Added' + (r.card.result ? ': ' + r.card.result : '') + '.' : 'Skipped. It won’t be suggested again.');
+    toast(action === 'add' ? 'Added' + (openCall ? ' to Tasks › Open Calls' : '') + (r.card.result ? ': ' + r.card.result : '') + '.' : 'Skipped. It won’t be suggested again.');
   }, function (e) { delete S.busy[id]; render(); toast(e.message); });
 }
 /* Next run of the "JR Find missed requests" scheduled task: 11:17, 2:17, 5:17, Mon–Sat, New York time. */
@@ -596,7 +596,7 @@ function closeForm(){ $('sheet').innerHTML = ''; pendingForce = false; }
 
 /* ---------- events ---------- */
 document.addEventListener('click', function (e) {
-  var t = e.target.closest('[data-rstate],[data-sf],[data-pickid],[data-picknew],[data-unpick],[data-dir],[data-call],[data-act],[data-open],[data-tag],[data-ctab],[data-ftag],[data-use],[data-go],[data-rf],[data-add],[data-skip],[data-undo],[data-edit],[data-urg]');
+  var t = e.target.closest('[data-addtask],[data-rstate],[data-sf],[data-pickid],[data-picknew],[data-unpick],[data-dir],[data-call],[data-act],[data-open],[data-tag],[data-ctab],[data-ftag],[data-use],[data-go],[data-rf],[data-add],[data-skip],[data-undo],[data-edit],[data-urg]');
   if (!t) return;
   if (t.hasAttribute('data-rstate')) {
     var rs = t.getAttribute('data-rstate').split('|'); t.disabled = true;
@@ -615,6 +615,7 @@ document.addEventListener('click', function (e) {
   if (t.hasAttribute('data-go')) { if (t.disabled) return; S.view = t.getAttribute('data-go'); S.sel = ''; history.replaceState(null, '', '#' + S.view); render(); window.scrollTo(0, 0); return; }
   if (t.hasAttribute('data-rf')) { S.rf = t.getAttribute('data-rf'); render(); return; }
   if (t.hasAttribute('data-add')) { decide(t.getAttribute('data-add'), 'add'); return; }
+  if (t.hasAttribute('data-addtask')) { decide(t.getAttribute('data-addtask'), 'add', true); return; }
   if (t.hasAttribute('data-skip')) { decide(t.getAttribute('data-skip'), 'skip'); return; }
   if (t.hasAttribute('data-undo')) { var uid = t.getAttribute('data-undo'); call('undoIntake', uid).then(function (r) { replaceCard(r.card); render(); }, function (er) { toast(er.message); }); return; }
   if (t.hasAttribute('data-edit')) { var eid = t.getAttribute('data-edit'), ec = cardById(eid); if (S.edit[eid]) { var ta = document.querySelector('[data-sum="' + eid + '"]'); if (ta) ec.summary = ta.value; delete S.edit[eid]; } else S.edit[eid] = true; render(); return; }
