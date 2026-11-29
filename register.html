@@ -212,7 +212,7 @@ VIEWS.uploadify = function(){
         '<div class="small muted">' + pillFor(r) + ' ' + esc(r.type) + ' · ' + esc(r.date) + ' · ' + esc(short(r.account)) + (r.ref ? ' · ' + esc(r.ref) : '') + '</div>' +
         '<div class="desc">' + esc(r.description) + '</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap">' + (r.uploadify === 'to_record' ? '<button type="button" class="btn ok sm" data-act="recorded" data-id="' + esc(r.id) + '">Mark recorded in Uploadify</button>' : '<button type="button" class="btn ghost sm" data-act="unrecord" data-id="' + esc(r.id) + '">Undo · back to queue</button>') +
-        '<button type="button" class="btn ghost sm" data-act="edit" data-id="' + esc(r.id) + '">Edit</button></div></div>';
+        (r.uploadify === 'to_record' ? '<button type="button" class="btn ghost sm" data-act="askc" data-id="' + esc(r.id) + '">' + (r.dir === 'in' ? 'Claude: make invoice' : 'Claude: make bill') + '</button>' + '' : '') + '<button type="button" class="btn ghost sm" data-act="edit" data-id="' + esc(r.id) + '">Edit</button></div></div>';
     }).join('') : '<div class="msg ok">Nothing here.</div>');
 };
 function uplChips(){
@@ -230,7 +230,7 @@ function uplBills(){
       return '<div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(r.party || '—') + '</b><b class="out">' + money(r.amount) + '</b></div>' +
         '<div class="small muted"><span class="pill b">' + kind + '</span> ' + esc(r.category) + (r.type ? ' · ' + esc(r.type) : '') + ' · ' + esc(r.date) + ' · ' + esc(short(r.account)) + (r.ref ? ' · ' + esc(r.ref) : '') + '</div>' +
         (r.notes ? '<div class="small">' + esc(r.notes) + '</div>' : '') +
-        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">' + (done ? '' : '<button type="button" class="btn ghost sm" data-act="billCancel" data-id="' + esc(r.id) + '">Take out of the queue</button>') + '<button type="button" class="btn ghost sm" data-act="edit" data-id="' + esc(r.id) + '">Edit</button></div></div>';
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">' + (done ? '' : '<button type="button" class="btn ghost sm" data-act="askc" data-id="' + esc(r.id) + '">' + (r.dir === 'in' ? 'Claude: make invoice' : 'Claude: make bill') + '</button>' + '<button type="button" class="btn ghost sm" data-act="billCancel" data-id="' + esc(r.id) + '">Take out of the queue</button>') + '<button type="button" class="btn ghost sm" data-act="edit" data-id="' + esc(r.id) + '">Edit</button></div></div>';
     }).join('') : '<div class="msg ok">Nothing here.</div>');
 }
 VIEWS.cash = function(){
@@ -397,6 +397,28 @@ function impSave(i, btn){
 /* ---------- add / edit ---------- */
 var ED = null;
 function openSheet(html){ closeSheet(); var d = document.createElement('div'); d.className = 'sheet'; d.id = 'sheet'; d.innerHTML = '<div class="box" role="dialog" aria-modal="true">' + html + '</div>'; d.addEventListener('click', function(e){ if (e.target === d) closeSheet(); }); document.body.appendChild(d); var f = d.querySelector('input,select'); if (f && f.type !== 'date') f.focus(); }
+/* Ask Claude to make the Uploadify invoice (money in) or bill (money out) for one line. Claude works in the
+   Personal WhatsApp Chrome on the ThinkCentre, finds the contact, and saves it. It doesn't email anyone. */
+function askClaudeForm(id){
+  var r = S.rows.filter(function(x){ return x.id === id; })[0]; if (!r) return;
+  var inv = r.dir === 'in';
+  openSheet('<h3>' + (inv ? 'Claude: make the invoice' : 'Claude: make the bill') + '</h3>' +
+    '<div class="small muted" style="margin-bottom:8px">' + esc(r.party || '—') + ' · ' + money(r.amount) + ' · ' + esc(r.date) + '<br>Claude opens Uploadify in your Personal Chrome on the ThinkCentre, finds the ' + (inv ? 'customer' : 'vendor') + ' and saves the ' + (inv ? 'invoice' : 'bill') + '. If something is unclear it stops and tells you.</div>' +
+    '<label for="ac-note">' + (inv ? 'SKUs or what was sold (optional)' : 'What it was for (optional)') + '</label>' +
+    '<textarea id="ac-note" rows="3" placeholder="' + (inv ? 'e.g. JR-1234, JR-1290' : 'e.g. GIA certs for 3 stones') + '"></textarea>' +
+    '<div style="display:flex;gap:8px;margin-top:12px"><button type="button" class="btn" data-act="askcSend" data-id="' + esc(id) + '">Send to Claude</button><button type="button" class="btn ghost" data-act="close">Cancel</button></div>');
+  setTimeout(function(){ if ($('ac-note')) $('ac-note').focus(); }, 50);
+}
+function askClaudeSend(b, id){
+  b.disabled = true; b.textContent = 'Sending…';
+  call('askClaude', id, ($('ac-note') || {}).value || '').then(function(r){
+    var box = document.querySelector('#sheet .box');
+    if (box) box.innerHTML = '<h3>Claude is on it</h3><div class="msg ok">It takes a few minutes. When it\u2019s done, check the ' + 'invoice/bill in Uploadify and tap Mark recorded.</div>' +
+      (r && r.url ? '<a class="btn" style="display:inline-block;margin-top:8px" href="' + esc(r.url) + '" target="_blank" rel="noopener">Open Claude\u2019s chat</a> ' : '') +
+      '<button type="button" class="btn ghost" data-act="close" style="margin-top:8px">Close</button>';
+    load(S.year);
+  }, function(e){ b.disabled = false; b.textContent = 'Send to Claude'; toast(e.message, 1); });
+}
 function closeSheet(){ var s = $('sheet'); if (s) s.remove(); }
 function acctOptions(val, filter){ return S.accounts.filter(filter || function(){ return true; }).map(function(a){ return '<option value="' + esc(a.key) + '"' + (a.key === val ? ' selected' : '') + '>' + esc(a.name) + '</option>'; }).join(''); }
 function addForm(kind, preset){
@@ -596,6 +618,8 @@ document.addEventListener('click', function(e){
   }
   if (act === 'addSave') return addSave(b);
   if (act === 'close') return closeSheet();
+  if (act === 'askc') return askClaudeForm(id);
+  if (act === 'askcSend') return askClaudeSend(b, id);
   if (act === 'edit') return editForm(id);
   if (act === 'editSave') return editSave(b);
   if (act === 'void') return voidIt(b);
