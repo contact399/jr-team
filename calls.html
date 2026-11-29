@@ -495,13 +495,13 @@ function renderReview(){
     + (S.scanLinked ? '<button type="button" class="btn" data-act="find"' + (S.finding ? ' disabled' : '') + '>' + (S.finding ? 'Starting…' : 'Find') + '</button>' : '') + '</div>'
     + (S.scanLinked ? '' : '<div class="small muted" style="margin-top:6px">Claude checks automatically at 11am, 2pm and 5pm, Mon–Sat. Next check: ' + esc(nextScan()) + '.</div>')
     + '<div style="margin-top:6px"><button type="button" class="btn ghost sm" data-act="scanlink">Scan link' + (S.scanLinked ? ' ✓' : '') + '</button></div>'
-    + (S.scanRequested && (!S.lastScan || S.scanRequested > S.lastScan) ? '<div class="small muted" style="margin-top:6px">Requested ' + esc(S.scanRequested) + '. New cards show up here in a few minutes; tap Refresh.</div>' : '')
+    + (S.scanLinked && S.scanRequested && (!S.lastScan || S.scanRequested > S.lastScan) ? '<div class="small muted" style="margin-top:6px">Requested ' + esc(S.scanRequested) + '. New cards show up here in a few minutes; tap Refresh.</div>' : '')
     + '</div>'
-    + '<div class="card"><b>Import</b><div class="small muted" style="margin:2px 0 8px">Type or paste a note. Claude turns it into a card.</div>'
+    + '<div class="card"><b>Import</b><div class="small muted" style="margin:2px 0 8px">Type the customer, then the request, e.g. “Sully - round diamond necklace, budget $40k”. Saved as typed.</div>'
     + '<textarea id="imp" placeholder="e.g. Spoke to Mr. Shah, wants a 3ct emerald ring, budget 40k, needs it by Jan 10">' + esc(S.impText || '') + '</textarea>'
-    + '<div id="imperr"></div><button type="button" class="btn ghost full" data-act="import" style="margin-top:8px"' + (S.importing ? ' disabled' : '') + '>' + (S.importing ? 'Claude is reading…' : 'Make card') + '</button></div>'
+    + '<div id="imperr"></div><button type="button" class="btn ghost full" data-act="import" style="margin-top:8px"' + (S.importing ? ' disabled' : '') + '>' + (S.importing ? 'Saving…' : 'Make card') + '</button></div>'
     + '<div class="chips">' + [['all', 'Waiting ' + p.length], ['req', 'Requests ' + cnt('req')], ['upd', 'Order updates ' + cnt('upd')], ['fu', 'Follow-ups ' + cnt('fu')], ['done', 'Done']].map(function (x) { return '<button type="button" class="chip' + (S.rf === x[0] ? ' on' : '') + '" data-rf="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>'
-    + (list.length ? list.map(reviewCard).join('') : '<div class="card soon">' + (S.rf === 'done' ? 'Nothing added or skipped in the last 2 weeks.' : 'Nothing waiting. Tap Find to check WhatsApp and Gmail.') + '</div>')
+    + (list.length ? list.map(reviewCard).join('') : '<div class="card soon">' + (S.rf === 'done' ? 'Nothing added or skipped in the last 2 weeks.' : 'Nothing waiting. Claude checks WhatsApp and Gmail at 11am, 2pm and 5pm.') + '</div>')
     + '</div>';
 }
 function cardById(id){ return S.intake.filter(function (c) { return c.id === id; })[0]; }

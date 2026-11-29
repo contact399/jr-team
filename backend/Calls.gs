@@ -191,7 +191,17 @@ var MOD_CALLS = (function () {
   function importNote(text) {
     text = String(text || '').trim().slice(0, 6000);
     if (!text) throw new Error('Type or paste a note first.');
-    return { cards: addCards_(claudeCards_(text, null).map(function (c) { c.raw = text; return c; }), 'Import') };
+    // Saved as typed, no Claude: the customer is the part before the first " - " / ":" / new line.
+    var who = text.split(/\s*[-–—:\n]\s*/)[0].trim().slice(0, 80), lw = who.toLowerCase();
+    var hits = !lw ? [] : read_('Customers').rows.filter(function (c) {
+      var n = String(c.name || '').toLowerCase(), co = String(c.company || '').toLowerCase();
+      return n === lw || co === lw || n.indexOf(lw + ' ') === 0 || co.indexOf(lw + ' ') === 0;
+    });
+    var one = hits.length === 1 ? hits[0] : null;
+    var c = { kind: 'req', who: one ? one.name : (who || 'Unknown'), customerId: one ? one.id : '', match: one ? '' : (hits.length > 1 ? 'Several customers match: pick one' : 'New customer?'),
+      summary: text.slice(0, 500), details: [], tasks: [], raw: text, receivedAt: now_(), direction: '', duration: '',
+      sourceRef: 'imp:' + now_() + ':' + Utilities.getUuid().slice(0, 6) };
+    return { cards: addCards_([c], 'Import') };
   }
   function logCall(o) {
     o = o || {};
