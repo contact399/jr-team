@@ -262,7 +262,7 @@ function docForm(d, preset){
   var parties = {}; S.rows.forEach(function(r){ if (r.party) parties[r.party] = 1; });
   GRP = { kind: kind, id: d.id || '', payIds: preset.payIds || [], file: null };
   openSheet('<h3>' + (d.id ? 'Edit ' : 'New ') + (inv ? 'invoice' : 'bill') + '</h3>' +
-    '<label for="dk-party">' + (inv ? 'Customer' : 'Vendor') + '</label><input id="dk-party" list="dk-pl" value="' + esc(d.party || preset.party || '') + '"><datalist id="dk-pl">' + Object.keys(parties).sort().map(function(p){ return '<option value="' + esc(p) + '">'; }).join('') + '</datalist>' +
+    '<label for="dk-party">' + (inv ? 'Customer' : 'Vendor') + '</label><input id="dk-party" list="dk-pl" value="' + esc(d.party || preset.party || '') + '"><datalist id="dk-pl">' + Object.keys(parties).sort().map(function(p){ return '<option value="' + esc(p) + '">'; }).join('') + '</datalist>' +(setTimeout(function(){ fillCust('dk-pl'); }, 0), '') +
     '<div class="row" style="display:flex;gap:8px"><div style="flex:1"><label for="dk-num">Uploadify ' + (inv ? 'invoice' : 'bill') + ' # (if made)</label><input id="dk-num" value="' + esc(d.number || '') + '"></div>' +
     '<div style="flex:1"><label for="dk-total">Total ($)</label><input id="dk-total" inputmode="decimal" value="' + esc(d.total || preset.total || '') + '"></div></div>' +
     '<label for="dk-date">Date</label><input id="dk-date" type="date" value="' + esc(d.date || preset.date || today()) + '">' +
@@ -579,13 +579,28 @@ function addForm(kind, preset){
     if (k === 'bank') h += '<label>Account</label><select id="f-acct">' + acctOptions(preset.account || 'CH7081', function(a){ return a.kind !== 'cash'; }) + '</select>';
     var cat = preset.category || (k === 'cash' ? (ED.dir === 'in' ? 'Sales' : 'Expenses') : (ED.dir === 'in' ? 'Sales' : 'Bills'));
     h += '<div class="row"><div><label>Category</label>' + catSelect('f-cat', cat) + '</div><div><label>Type</label>' + typeSelect('f-type', cat, preset.type || defType(cat)) + '</div></div>' +
-      '<label>Who (customer / vendor)</label><input id="f-party" value="' + esc(preset.party || '') + '">' +
+      '<label>Who (customer / vendor)</label><input id="f-party" list="pl-all" autocomplete="off" value="' + esc(preset.party || '') + '">' + partyList('pl-all') +
       (k === 'bank' ? '<label>Check # / wire ref</label><input id="f-ref" value="">' : '');
   }
   h += '<div class="row"><div><label>Amount ($)</label><input id="f-amt" inputmode="decimal" placeholder="0.00" style="font-weight:700;font-size:18px"></div><div><label>Date</label><input id="f-date" type="date" value="' + today() + '"></div></div>' +
     '<label>Notes / invoice / SKU</label><input id="f-notes" placeholder="optional">' +
     '<div id="f-hint"></div><button type="button" class="btn full" data-act="addSave">Save</button><button type="button" class="btn ghost full" data-act="close">Cancel</button>';
   openSheet(h); hint();
+}
+/* Names to pick from: everyone already in the register, plus the customers saved in Requests (loaded once). */
+S.cust = null;
+function partyList(id){
+  var names = uniq(S.rows.map(function(r){ return r.party; }).concat(S.loans.map(function(r){ return r.party; })));
+  setTimeout(function(){ fillCust(id); }, 0);
+  return '<datalist id="' + id + '">' + names.map(function(p){ return '<option value="' + esc(p) + '">'; }).join('') + '</datalist>';
+}
+function fillCust(id){
+  var go = function(){ var dl = $(id); if (!dl || !S.cust) return; var have = {}; [].forEach.call(dl.options, function(o){ have[o.value.toLowerCase()] = 1; });
+    S.cust.forEach(function(c){ if (have[c.name.toLowerCase()]) return; have[c.name.toLowerCase()] = 1; var o = document.createElement('option'); o.value = c.name; if (c.co) o.label = c.co; dl.appendChild(o); }); };
+  if (S.cust) return go();
+  if (S.custLoading) return S.custLoading.then(go);
+  S.custLoading = JR.rpc('calls', 'boot', []).then(function(r){ S.cust = (r.customers || []).filter(function(c){ return c.name; }).map(function(c){ return { name: String(c.name).trim(), co: c.company && c.company !== c.name ? String(c.company) : '' }; }); go(); })
+    .catch(function(){ S.cust = []; });
 }
 function uniq(a){ var s = {}; return a.filter(function(x){ if (!x || s[x]) return false; s[x] = 1; return true; }).sort(); }
 function hint(){
@@ -625,7 +640,7 @@ function editForm(id){
     '<div class="row"><div><label>Date</label><input id="e-date" type="date" value="' + esc(r.date) + '"></div><div><label>Amount ($)</label><input id="e-amt" inputmode="decimal" value="' + esc(Number(r.amount).toFixed(2)) + '"></div></div>' +
     '<div class="row"><div><label>Account</label><select id="e-acct">' + acctOptions(r.account) + '</select></div><div><label>In / out</label><select id="e-dir"><option value="in"' + (r.dir === 'in' ? ' selected' : '') + '>Money in</option><option value="out"' + (r.dir === 'out' ? ' selected' : '') + '>Money out</option></select></div></div>' +
     '<div class="row"><div><label>Category</label>' + catSelect('e-cat', r.category) + '</div><div><label>Type</label>' + typeSelect('e-type', r.category, r.type) + '</div></div>' +
-    '<label>Who</label><input id="e-party" value="' + esc(r.party) + '">' +
+    '<label>Who</label><input id="e-party" list="pl-all" autocomplete="off" value="' + esc(r.party) + '">' + partyList('pl-all') +
     '<div class="row"><div><label>Check # / ref</label><input id="e-ref" value="' + esc(r.ref) + '"></div><div><label>Uploadify</label><select id="e-upl">' + [['','Not for Uploadify'],['to_record','To record'],['recorded','Recorded'],['bill_expense','Bill queued · expense'],['bill_nonstock','Bill queued · non-stock'],['bill_done','Bill entered']].map(function(o){ return '<option value="' + o[0] + '"' + (r.uploadify === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div></div>' +
     (r.category === 'Paid for others' && r.type !== 'Paid back to us' ? '<label>Billed to them?</label><select id="e-billed"><option value="">Not billed yet</option><option value="billed"' + (r.billed === 'billed' ? ' selected' : '') + '>Billed</option></select>' : '') +
     '<label>Notes</label><textarea id="e-notes">' + esc(r.notes) + '</textarea>' +
