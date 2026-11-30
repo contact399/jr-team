@@ -116,7 +116,7 @@ var MOD_CALLS = (function () {
   function pushTask_(sh, owner, text, notes, due, urgent, cat) {
     var d = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), id = Utilities.getUuid().slice(0, 13);
     owner = OWNERS.indexOf(owner) >= 0 ? owner : 'Karan';
-    var row = [id, owner, owner === 'Karan' ? (cat || (urgent ? 'Urgent Admin' : 'Med Priority')) : '', txt_(text, 300), txt_(notes, 500),
+    var row = [id, owner, owner === 'Karan' ? (cat || 'Open Calls') : '', txt_(text, 300), txt_(notes, 500),
       /^\d{4}-\d{2}-\d{2}$/.test(String(due || '')) ? due : '', d, 'false', '', owner === 'Karan' ? '' : 'Karan', owner === 'Karan' ? '' : d, ''];
     sh.appendRow(row);
     return id;
