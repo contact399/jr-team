@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<title>JR Team · Rap Calc</title><script>window.JR_MOD="rapcalc";</script><script src="jr.js"></script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#24508f"><link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one narrow column. Stone facts on top, the two-way price boxes in the middle, rule in force as a status strip. */
+:root{
+  --bg:#f3f5f7; --surface:#ffffff; --fg:#17212b; --muted:#5c6b78; --line:#d9e0e6;
+  --accent:#1f5f66; --accent-ink:#ffffff; --input:#fffbea; --input-line:#e6d79a;
+  --ok:#2e7d4f; --warn:#b3261e; --soft:#e8eef1;
+  --display:"Newsreader",Georgia,serif; --body:"IBM Plex Sans",system-ui,sans-serif; --mono:"IBM Plex Mono",ui-monospace,monospace;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-size:15px;line-height:1.45}
+.wrap{max-width:460px;margin:0 auto;padding:12px max(16px,env(safe-area-inset-right,0px)) calc(32px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));display:grid;gap:10px}
+h1{font-family:var(--display);font-weight:600;font-size:22px;margin:0}
+.sub{color:var(--muted);font-size:13px;margin:2px 0 0}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px;display:grid;gap:10px;min-width:0}
+.lab{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600;display:block;margin-bottom:4px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.field{min-width:0}
+.box{display:flex;align-items:baseline;gap:6px;background:var(--input);border:1px solid var(--input-line);border-radius:6px;padding:8px 10px}
+.box:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+.box input{flex:1;min-width:0;border:0;background:transparent;color:var(--fg);font:500 20px var(--mono);font-variant-numeric:tabular-nums;padding:0;width:100%}
+.box input:focus{outline:none}
+.box .u{font-size:12px;color:var(--muted);white-space:nowrap}
+select{width:100%;font:500 18px var(--mono);color:var(--fg);background:var(--input);border:1px solid var(--input-line);border-radius:6px;padding:9px 10px}
+.read{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:8px 10px;display:flex;align-items:baseline;gap:6px}
+.read b{flex:1;font:500 20px var(--mono);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{border:0;border-right:1px solid var(--line);background:var(--surface);color:var(--fg);font:500 14px var(--body);padding:10px 6px;cursor:pointer}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.check{display:flex;gap:10px;align-items:flex-start;font-size:14px}
+.check input{width:20px;height:20px;margin:1px 0 0;accent-color:var(--warn);flex:none}
+.status{border-radius:6px;padding:8px 12px;font-weight:500;border-left:4px solid var(--accent);background:var(--soft)}
+.status.stop{border-left-color:var(--warn);color:var(--warn)}
+.status.ok{border-left-color:var(--ok)}
+.status small{display:block;font-weight:400;color:var(--muted);margin-top:2px}
+.big{border:2px solid var(--accent)}
+.acts{display:flex;gap:10px;flex-wrap:wrap}
+.acts button{flex:1;font:500 14px var(--body);border-radius:6px;padding:10px 12px;cursor:pointer;border:1px solid var(--line);background:var(--surface);color:var(--fg)}
+.acts button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+details{font-size:14px}
+summary{cursor:pointer;font-weight:500}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{border:1px solid var(--line);padding:6px 8px;text-align:left}
+th{background:var(--soft);font-weight:600}
+td.n{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.note{color:var(--muted);font-size:12.5px;margin:0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Rap Calc</h1>
+
+  <section class="panel" aria-label="Stone">
+    <div class="row">
+      <div class="field"><label class="lab" for="ct">Carat</label>
+        <div class="box"><input id="ct" inputmode="decimal" autocomplete="off" placeholder="0.00"><span class="u">ct</span></div></div>
+      <div class="field"><label class="lab" for="sheet">List number</label>
+        <div class="box"><input id="sheet" inputmode="decimal" autocomplete="off" placeholder="0"><span class="u">x100</span></div></div>
+    </div>
+    <div class="row">
+      <div class="field"><label class="lab" for="color">Color</label>
+        <select id="color"><option value="">-</option></select></div>
+      <div class="field"><label class="lab" for="clar">Clarity</label>
+        <select id="clar"><option value="">-</option></select></div>
+    </div>
+    <div class="seg" role="group" aria-label="Shape" data-key="shape">
+      <button type="button" data-v="round" aria-pressed="true">Round</button>
+      <button type="button" data-v="fancy" aria-pressed="false">Fancy</button>
+    </div>
+    <div class="seg" role="group" aria-label="Certificate" data-key="cert">
+      <button type="button" data-v="gia" aria-pressed="true">GIA</button>
+      <button type="button" data-v="other" aria-pressed="false">Other lab</button>
+      <button type="button" data-v="none" aria-pressed="false">No cert</button>
+    </div>
+    <label class="check" for="treated"><input type="checkbox" id="treated">
+      <span>Laser drilled or clarity enhanced</span></label>
+  </section>
+
+  <div class="status" id="status" role="status">Enter the carat weight.</div>
+
+  <section class="panel big" aria-label="Price">
+    <div class="row">
+      <div class="field"><label class="lab" for="pct">Discount</label>
+        <div class="box"><span class="u">-</span><input id="pct" inputmode="decimal" autocomplete="off" placeholder="0"><span class="u">%</span></div></div>
+      <div class="field"><label class="lab" for="ppc">Your price</label>
+        <div class="box"><span class="u">$</span><input id="ppc" inputmode="decimal" autocomplete="off" placeholder="0"><span class="u">/ct</span></div></div>
+    </div>
+    <div class="row">
+      <div class="field"><label class="lab" for="ttl">Your total</label>
+        <div class="box"><span class="u">$</span><input id="ttl" inputmode="decimal" autocomplete="off" placeholder="0"></div></div>
+      <div class="field"><span class="lab">List price</span>
+        <div class="read"><span class="u">$</span><b id="lppc">-</b><span class="u">/ct</span></div></div>
+    </div>
+    <div class="acts">
+      <button type="button" class="primary" id="rules">My rules</button>
+      <button type="button" id="clear">Clear</button>
+    </div>
+  </section>
+
+  <details class="panel">
+    <summary>Price file and rules</summary>
+    <p class="note" id="fstat">No file loaded.</p>
+    <p class="note" id="look"></p>
+    <div class="acts">
+      <button type="button" id="pick">Load file</button>
+      <button type="button" id="forget">Remove</button>
+    </div>
+    <div class="field"><label class="lab" for="mode">This file holds</label>
+      <select id="mode" style="font-size:14px">
+        <option value="final">My final prices, $ per carat</option>
+        <option value="list1">List prices, $ per carat</option>
+        <option value="list100">List prices, x100</option>
+      </select></div>
+    <input type="file" id="file" accept=".csv,text/csv,text/plain" hidden>
+    <span class="lab">My rules (saved on this device only)</span>
+    <div class="row">
+      <div class="field"><label class="lab" for="r_gr">GIA round, % off</label><div class="box"><input id="r_gr" inputmode="decimal" autocomplete="off"></div></div>
+      <div class="field"><label class="lab" for="r_gf">GIA fancy, % off</label><div class="box"><input id="r_gf" inputmode="decimal" autocomplete="off"></div></div>
+    </div>
+    <div class="row">
+      <div class="field"><label class="lab" for="r_or">Other lab round</label><div class="box"><input id="r_or" inputmode="decimal" autocomplete="off"></div></div>
+      <div class="field"><label class="lab" for="r_of">Other lab fancy</label><div class="box"><input id="r_of" inputmode="decimal" autocomplete="off"></div></div>
+    </div>
+    <div class="row">
+      <div class="field"><label class="lab" for="r_p1">Under 0.40 ct, $/ct</label><div class="box"><input id="r_p1" inputmode="decimal" autocomplete="off"></div></div>
+      <div class="field"><label class="lab" for="r_p2">Under 0.70 ct, $/ct</label><div class="box"><input id="r_p2" inputmode="decimal" autocomplete="off"></div></div>
+    </div>
+    <div class="row">
+      <div class="field"><label class="lab" for="r_p3">No cert under 1 ct</label><div class="box"><input id="r_p3" inputmode="decimal" autocomplete="off"></div></div>
+      <div class="field"><span class="lab">No cert, 1 ct+</span><div class="read"><b style="font-size:14px">Refer to Karan</b></div></div>
+    </div>
+  </details>
+</div>
+
+<script>
+(function(){
+  var RKEY = 'rapcalc_rules', RID = ['gr','gf','or','of','p1','p2','p3'], R = {};
+  try { R = JSON.parse(localStorage.getItem(RKEY) || '{}') || {}; } catch (e) { R = {}; }
+  function rv(k){ var v = parseFloat(R[k]); return isFinite(v) && v >= 0 ? v : null; }
+  function flat(k, text, sub){ var p = rv(k); return p == null ? { kind:'need', text:text + ': add your price under "Price file and rules"' } : { kind:'flat', ppc:p, text:text + ': $' + p + ' per carat', sub:sub }; }
+  var S = { shape:'round', cert:'gia', treated:false, manual:null, pct:null, ppc:null };
+  var $ = function(id){ return document.getElementById(id); };
+  var F = { ct:$('ct'), sheet:$('sheet'), pct:$('pct'), ppc:$('ppc'), ttl:$('ttl') };
+
+  var COLORS = 'DEFGHIJKLMN'.split(''), CLARS = ['IF','VVS1','VVS2','VS1','VS2','SI1','SI2','SI3','I1','I2','I3'];
+  var T = [], DIV = 1, MODE = 'list100', FILEP = null, KEY = 'ddc_price_file', typedSheet = false;
+  COLORS.forEach(function(c){ $('color').add(new Option(c, c)); });
+  CLARS.forEach(function(c){ $('clar').add(new Option(c, c)); });
+
+  /* Reads tables shaped as: "ROUNDS | 1.00-1.49 CT. | date", a header row starting "Color,", then one row per color. */
+  function parse(text){
+    var out = [], cur = null;
+    String(text).split(/\r?\n/).forEach(function(line){
+      var m = line.match(/^\s*([A-Za-z ]+?)\s*\|\s*([\d.]+)\s*-\s*([\d.]+)\s*CT/i);
+      if (m){ cur = { shape:/round/i.test(m[1]) ? 'round' : 'fancy', lo:+m[2], hi:+m[3], cols:null, rows:{}, name:m[1].trim() + ' ' + m[2] + '-' + m[3] + ' ct' }; out.push(cur); return; }
+      if (!cur) return;
+      var p = line.split(',').map(function(x){ return x.trim(); });
+      if (p.length < 2){ if (!line.trim()) cur = cur.cols ? null : cur; return; }
+      if (/^color$/i.test(p[0])){ cur.cols = p.slice(1); return; }
+      if (cur.cols) cur.rows[p[0].toUpperCase()] = p.slice(1).map(Number);
+    });
+    return out.filter(function(t){ return t.cols && Object.keys(t.rows).length; });
+  }
+  function inGroup(label, v, order){
+    label = label.toUpperCase(); if (label === v) return true;
+    if (label === 'IF-VVS') return v === 'IF' || v === 'VVS1' || v === 'VVS2';
+    if (label === 'VS') return v === 'VS1' || v === 'VS2';
+    var m = label.match(/^([A-Z])-([A-Z])$/);
+    return !!m && order.indexOf(v) >= order.indexOf(m[1]) && order.indexOf(v) <= order.indexOf(m[2]);
+  }
+  function lookup(shape, ct, color, clar){
+    if (!T.length || !ct || !color || !clar) return null;
+    var c2 = Math.floor(ct * 100 + 1e-6) / 100;
+    var t = T.filter(function(x){ return x.shape === shape && c2 >= x.lo && c2 <= x.hi; })[0];
+    if (!t) return { miss:'No table in your file for this shape and weight. Type the number.' };
+    var rk = Object.keys(t.rows).filter(function(k){ return inGroup(k, color, COLORS); })[0];
+    var ci = -1; t.cols.forEach(function(k, i){ if (ci < 0 && inGroup(k, clar, CLARS)) ci = i; });
+    var v = rk != null && ci >= 0 ? t.rows[rk][ci] : NaN;
+    if (!isFinite(v)) return { miss:'Not found in ' + t.name + '. Type the number.' };
+    return { v:v, where:t.name + ', ' + rk + ' ' + t.cols[ci] };
+  }
+  function setMode(m){ MODE = m; DIV = m === 'list1' ? 100 : 1; $('mode').value = m; }
+  function setFile(text, label, mode){
+    var t = parse(text); if (!t.length) return false;
+    var head = String(text).slice(0, 400);
+    T = t; setMode(mode || (/whole\s+USD/i.test(head) ? 'list1' : /all prices in USD per carat/i.test(head) ? 'final' : 'list100'));
+    $('fstat').textContent = label + ': ' + t.length + ' tables loaded.'; return true;
+  }
+  function autoSheet(){
+    var note = $('look'); FILEP = null;
+    if (!T.length){ note.textContent = ''; return; }
+    var r = lookup(S.shape, num(F.ct), $('color').value, $('clar').value);
+    if (!r){ note.textContent = ''; return; }
+    if (r.miss){ note.textContent = r.miss; return; }
+    if (MODE === 'final'){ if (!typedSheet) FILEP = r; note.textContent = 'From your table: ' + r.where + '.'; return; }
+    if (typedSheet){ note.textContent = 'Using the number you typed. File says ' + (+(r.v / DIV).toFixed(4)) + ' (' + r.where + ').'; return; }
+    F.sheet.value = String(+(r.v / DIV).toFixed(4)); note.textContent = 'From your file: ' + r.where + '.';
+  }
+
+  function num(el){ var v = parseFloat(String(el.value).replace(/[,$\s]/g,'')); return isFinite(v) && v >= 0 ? v : null; }
+  function money(v){ if (v == null) return '-'; var d = (v < 100 && v % 1 !== 0) ? 2 : 0; return v.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}); }
+  function plain(v, d){ return v == null ? '' : String(+v.toFixed(d)); }
+  function put(el, text){ if (document.activeElement !== el) el.value = text; }
+
+  /* Pure rule lookup: what the standing rules say for this stone. */
+  function rule(ct, cert, shape, treated){
+    if (treated) return { kind:'zero', text:'Value is $0', sub:'Laser drilled, clarity enhanced or fracture filled.' };
+    if (ct == null || ct === 0) return { kind:'wait', text:'Enter the carat weight.' };
+    if (ct < 0.40) return flat('p1', 'Under 0.40 ct', 'Same price with or without a cert.');
+    if (ct < 0.70) return flat('p2', '0.40 to under 0.70 ct', 'Same price with or without a cert.');
+    if (cert === 'none'){
+      if (ct < 1) return flat('p3', 'No cert, under 1 ct');
+      return { kind:'refer', text:'Refer to Karan', sub:'1 ct or more with no cert. Do not price.' };
+    }
+    var p = rv((cert === 'gia' ? 'g' : 'o') + (shape === 'round' ? 'r' : 'f')), who = (cert === 'gia' ? 'GIA' : 'Other lab') + ', ' + (shape === 'round' ? 'round' : 'fancy shape');
+    return { kind:'rap', pct:p, text:p == null ? who : who + ': ' + p + '% off list' };
+  }
+
+  function render(){
+    autoSheet();
+    var ct = num(F.ct), sheet = num(F.sheet), list = sheet == null ? null : sheet * 100;
+    var r = rule(ct, S.cert, S.shape, S.treated), pct = null, ppc = null, st = r, cls = '';
+
+    if (S.manual && !S.treated){
+      if (S.manual === 'pct'){ pct = S.pct; ppc = (pct != null && list != null) ? list * (1 - pct/100) : null; }
+      else { ppc = S.ppc; pct = (ppc != null && list) ? (1 - ppc/list) * 100 : null; }
+      st = { text:'Manual price', sub:'Rule: ' + r.text };
+    } else if (r.kind === 'zero'){ ppc = 0; pct = list ? 100 : null; cls = 'stop'; }
+    else if (r.kind === 'flat'){ ppc = r.ppc; pct = list ? (1 - ppc/list) * 100 : null; cls = 'ok'; }
+    else if (r.kind === 'rap' && FILEP){ ppc = FILEP.v; pct = list ? (1 - ppc/list) * 100 : null; cls = 'ok'; st = { text:'Your table: $' + money(ppc) + ' per carat', sub:FILEP.where }; }
+    else if (r.kind === 'rap' && r.pct == null){ st = { text:r.text, sub:'Type a discount or a price, or add your rules below.' }; }
+    else if (r.kind === 'rap'){ pct = r.pct; ppc = list != null ? list * (1 - pct/100) : null; cls = 'ok';
+      if (list == null) st = { text:r.text, sub:'Enter the list number.' }; }
+    else if (r.kind === 'refer'){ cls = 'stop'; }
+
+    var ttl = (ppc != null && ct) ? ppc * ct : null;
+    put(F.pct, plain(pct, 1)); put(F.ppc, plain(ppc, 2)); put(F.ttl, plain(ttl, 2));
+    $('lppc').textContent = money(list);
+    var box = $('status'); box.className = 'status ' + cls;
+    box.textContent = st.text;
+    if (st.sub){ var s = document.createElement('small'); s.textContent = st.sub; box.appendChild(s); }
+  }
+
+  F.ct.addEventListener('input', function(){ typedSheet = false; render(); });
+  F.sheet.addEventListener('input', function(){ typedSheet = F.sheet.value.trim() !== ''; render(); });
+  $('color').addEventListener('change', function(){ typedSheet = false; render(); });
+  $('clar').addEventListener('change', function(){ typedSheet = false; render(); });
+  $('pick').addEventListener('click', function(){ $('file').click(); });
+  $('file').addEventListener('change', function(e){
+    var f = e.target.files && e.target.files[0]; if (!f) return;
+    var rd = new FileReader();
+    rd.onload = function(){
+      var txt = String(rd.result || '');
+      if (!setFile(txt, f.name)){ $('fstat').textContent = 'Could not read that file. It needs table headings like "ROUNDS | 1.00-1.49 CT." and rows starting with the color.'; return; }
+      try { localStorage.setItem(KEY, JSON.stringify({ n:f.name, t:txt, m:MODE })); } catch (err) {}
+      typedSheet = false; render();
+    };
+    rd.readAsText(f); e.target.value = '';
+  });
+  $('forget').addEventListener('click', function(){
+    T = []; try { localStorage.removeItem(KEY); } catch (err) {}
+    $('fstat').textContent = 'No file loaded.'; render();
+  });
+  try { var saved = JSON.parse(localStorage.getItem(KEY) || 'null'); if (saved && saved.t) setFile(saved.t, saved.n || 'Saved file', saved.m); } catch (err) {}
+  $('mode').addEventListener('change', function(e){
+    setMode(e.target.value); typedSheet = false; F.sheet.value = '';
+    try { var sv = JSON.parse(localStorage.getItem(KEY) || 'null'); if (sv){ sv.m = MODE; localStorage.setItem(KEY, JSON.stringify(sv)); } } catch (err) {}
+    render();
+  });
+  F.pct.addEventListener('input', function(){ S.manual = 'pct'; S.pct = num(F.pct); render(); });
+  F.ppc.addEventListener('input', function(){ S.manual = 'ppc'; S.ppc = num(F.ppc); render(); });
+  F.ttl.addEventListener('input', function(){ var t = num(F.ttl), ct = num(F.ct); S.manual = 'ppc'; S.ppc = (t != null && ct) ? t / ct : null; render(); });
+  Object.keys(F).forEach(function(k){ F[k].addEventListener('blur', render); });
+
+  document.querySelectorAll('.seg').forEach(function(g){
+    g.addEventListener('click', function(e){
+      var b = e.target.closest('button'); if (!b) return;
+      S[g.dataset.key] = b.dataset.v; S.manual = null; if (g.dataset.key === 'shape') typedSheet = false;
+      g.querySelectorAll('button').forEach(function(x){ x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+      render();
+    });
+  });
+  RID.forEach(function(k){ var el = $('r_' + k); el.value = R[k] == null ? '' : R[k];
+    el.addEventListener('input', function(){ R[k] = el.value.trim(); try { localStorage.setItem(RKEY, JSON.stringify(R)); } catch (e) {} S.manual = null; render(); }); });
+  $('treated').addEventListener('change', function(e){ S.treated = e.target.checked; render(); });
+  $('rules').addEventListener('click', function(){ S.manual = null; render(); });
+  $('clear').addEventListener('click', function(){
+    Object.keys(F).forEach(function(k){ F[k].value = ''; });
+    $('color').value = ''; $('clar').value = ''; typedSheet = false;
+    S.manual = null; S.treated = false; $('treated').checked = false; render(); F.ct.focus();
+  });
+  render();
+})();
+</script>
+</body>
+</html>
