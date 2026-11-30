@@ -11,6 +11,7 @@
     { id: 'bins', label: 'Bins', href: 'bins.html' },
     { id: 'melt', label: 'Melt', href: 'melt.html' },
     { id: 'pearl', label: 'Pearl Chau', href: 'pearl.html' },
+    { id: 'inv', label: 'SKU finder', href: 'finder.html' },
     { id: 'reg', label: 'Register', href: 'register.html' },
     { id: 'calls', label: 'Requests', href: 'calls.html' },
     { id: 'petty', label: 'Petty cash', href: 'petty.html', sub: 'reg' },

@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<title>JR Team · SKU finder</title><script>window.JR_MOD="inv";</script><script src="jr.js"></script>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://script.google.com"><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
+<meta name="theme-color" content="#1F3D33"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f5f2;--card:#fff;--ink:#1b1d21;--muted:#62666d;--line:#e3e1dc;--gold:#a8790f;--gold-soft:#f6ecd4;--navy:#1f3864;--ok:#1d7a46;--ok-soft:#e3f3e9;--bad:#b3261e;--bad-soft:#fbe6e4}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.wrap{max-width:900px;margin:0 auto;padding:14px 14px calc(40px + env(safe-area-inset-bottom,0px))}
+h1{font-size:28px;margin:4px 0 4px}
+.sub{color:var(--muted);font-size:13px;margin-bottom:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
+input,select{font:inherit;font-size:16px;padding:11px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);width:100%}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.chips button{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:7px 12px;border-radius:999px;font:inherit;font-size:14px}
+.chips button.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.btn{font:inherit;font-weight:600;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:11px 16px;cursor:pointer}
+.btn.primary{background:var(--navy);border-color:var(--navy);color:#fff}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.tog{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--muted)}.tog input{width:auto}
+.mine{display:flex;gap:10px;align-items:center;margin-top:10px}.mine img{width:120px;height:120px;object-fit:cover;border-radius:12px;border:2px solid var(--gold)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
+.it{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;cursor:pointer;display:flex;flex-direction:column}
+.it img{width:100%;aspect-ratio:1;object-fit:cover;background:#eee;display:block}
+.it .b{padding:8px 10px}
+.it .sku{font-weight:800;font-size:16px;letter-spacing:.02em}
+.it .t{font-size:13px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.it .s{font-size:12px;color:var(--muted);margin-top:3px}
+.pill{display:inline-block;font-size:11px;font-weight:700;border-radius:999px;padding:1px 8px;margin-top:4px;background:var(--gold-soft)}
+.pill.sold{background:var(--bad-soft);color:var(--bad)}.pill.memo{background:#e8eefb;color:var(--navy)}
+.msg{padding:12px;border-radius:12px;background:var(--gold-soft);margin:10px 0}.msg.bad{background:var(--bad-soft);color:var(--bad)}
+.empty{color:var(--muted);text-align:center;padding:30px 10px}
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:60;display:flex;align-items:flex-end;justify-content:center}
+.sheet .box{background:var(--card);width:100%;max-width:620px;max-height:94vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom,0px))}
+@media(min-width:700px){.sheet{align-items:center}.sheet .box{border-radius:18px}}
+.cmp{display:grid;grid-template-columns:1fr 1fr;gap:8px}.cmp img{width:100%;border-radius:12px;aspect-ratio:1;object-fit:cover}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:4px 10px;font-size:14px;margin-top:10px}.kv div:nth-child(odd){color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>SKU finder</h1>
+  <div class="sub" id="sub">Find the SKU of a piece with no tag: describe it, weigh it, compare photos.</div>
+  <div class="card">
+    <label for="q">What is it? (words, carats, grams)</label>
+    <input id="q" placeholder="e.g. sapphire ring old european 18k  ·  3ct  ·  5.2g" autocomplete="off" enterkeyhint="search">
+    <label>Type</label><div class="chips" id="cats"></div>
+    <div class="two">
+      <div><label for="w">Weight (g) — if you weighed it</label><input id="w" inputmode="decimal" placeholder="e.g. 5.2"></div>
+      <div><label for="c">Main stone (ct) — if known</label><input id="c" inputmode="decimal" placeholder="e.g. 1.5"></div>
+    </div>
+    <div class="row">
+      <button type="button" class="btn primary" id="go">Find</button>
+      <label class="btn" for="ph" style="margin:0;color:var(--ink);font-size:15px">📷 Photo of the piece</label><input id="ph" type="file" accept="image/*" capture="environment" hidden>
+      <span class="tog"><input type="checkbox" id="sold"> <label for="sold" style="margin:0">Include sold</label></span>
+    </div>
+    <div id="mine"></div>
+  </div>
+  <div id="out"><div class="empty">Loading…</div></div>
+</div>
+<script>
+(function(){
+'use strict';
+var S = { cat: '', me: '', photo: '', items: [] };
+var $ = function(id){ return document.getElementById(id); };
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function call(fn){ var a = [].slice.call(arguments, 1); return JR.rpc('inv', fn, a); }
+function money(n){ n = Number(n); return n ? '$' + n.toLocaleString('en-US', { maximumFractionDigits: 0 }) : ''; }
+var CATS = ['Rings', 'Earrings', 'Necklaces', 'Bracelets', 'Brooches', 'Loose Stones', 'Watches'];
+
+function specs(r){
+  return [r.metals, r.stone ? ((r.carat ? r.carat + 'ct ' : '') + [r.cut, r.stone].filter(Boolean).join(' ')) : '', r.weight ? r.weight + ' g' : '', r.ring ? 'size ' + r.ring : ''].filter(Boolean).join(' · ');
+}
+function pill(st){ var s = String(st || ''); return s ? '<span class="pill' + (/sold/i.test(s) ? ' sold' : /memo/i.test(s) ? ' memo' : '') + '">' + esc(s) + '</span>' : ''; }
+function render(r){
+  if (!r) return;
+  S.items = r.items || [];
+  if (!S.items.length) { $('out').innerHTML = '<div class="empty">No matches. Try fewer words, widen the weight, or tick “Include sold”.</div>'; return; }
+  $('out').innerHTML = '<div class="sub">' + r.count + ' match' + (r.count === 1 ? '' : 'es') + (r.count > S.items.length ? ' · best ' + S.items.length + ' shown' : '') + ' — tap one to compare with your photo.</div><div class="grid">' +
+    S.items.map(function(x, i){ return '<div class="it" data-i="' + i + '">' + (x.img ? '<img loading="lazy" alt="" src="' + esc(x.img) + '">' : '<div style="aspect-ratio:1;background:#eee"></div>') +
+      '<div class="b"><div class="sku">' + esc(x.sku || '—') + '</div><div class="t">' + esc(x.title || x.ititle) + '</div><div class="s">' + esc(specs(x)) + '</div>' + pill(x.status) + (x.bins ? '<div class="s">📦 ' + esc(x.bins) + '</div>' : '') + '</div></div>'; }).join('') + '</div>';
+}
+function find(){
+  var q = { text: $('q').value, cat: S.cat, sold: $('sold').checked };
+  var w = parseFloat($('w').value), c = parseFloat($('c').value);
+  if (w > 0) { q.wMin = w * 0.92; q.wMax = w * 1.08; }
+  if (c > 0) { q.cMin = c * 0.85; q.cMax = c * 1.15; }
+  if (!q.text.trim() && !q.cat && !q.wMin && !q.cMin) { $('out').innerHTML = '<div class="empty">Type something, pick a type, or enter a weight.</div>'; return; }
+  $('go').disabled = true; $('go').textContent = 'Finding…';
+  call('search', q).then(render, function(e){ $('out').innerHTML = '<div class="msg bad">' + esc(e.message) + '</div>'; })
+    .then(function(){ $('go').disabled = false; $('go').textContent = 'Find'; });
+}
+function open(i){
+  var x = S.items[i]; if (!x) return;
+  var d = document.createElement('div'); d.className = 'sheet';
+  d.innerHTML = '<div class="box"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">' + esc(x.sku) + '</h2><button type="button" class="btn" data-x>Close</button></div>' +
+    '<div class="cmp" style="margin-top:10px">' + (S.photo ? '<div><div class="sub" style="margin:0 0 4px">Your photo</div><img alt="Your photo" src="' + S.photo + '"></div>' : '') +
+    '<div' + (S.photo ? '' : ' style="grid-column:1/-1"') + '><div class="sub" style="margin:0 0 4px">Uploadify</div><img alt="" src="' + esc(x.img) + '"></div></div>' +
+    '<div style="font-weight:700;margin-top:10px">' + esc(x.title) + '</div>' + (x.ititle && x.ititle !== x.title ? '<div class="sub">' + esc(x.ititle) + '</div>' : '') +
+    '<div class="kv">' + [['Type', x.cat], ['Metal', x.metals], ['Main stone', [x.carat ? x.carat + 'ct' : '', x.color, x.cut, x.stone].filter(Boolean).join(' ')], ['Other stones', [x.carat2 ? x.carat2 + 'ct' : '', x.stone2].filter(Boolean).join(' ')], ['Weight', x.weight ? x.weight + ' g' : ''], ['Ring size', x.ring], ['Period', x.period], ['Status', x.status], ['Bin', x.bins],
+      ['Price', money(x.price)], ['Cost', money(x.cost)], ['Supplier', x.supplier]].filter(function(p){ return p[1]; }).map(function(p){ return '<div>' + p[0] + '</div><div>' + esc(p[1]) + '</div>'; }).join('') + '</div>' +
+    '<div class="row"><button type="button" class="btn primary" data-copy>Copy SKU</button>' + (S.me === 'Karan' && x.pid ? '<a class="btn" target="_blank" rel="noopener" href="https://app.uploadify.ai/inventory/product/' + encodeURIComponent(x.pid) + '">Open in Uploadify</a>' : '') + '</div></div>';
+  d.addEventListener('click', function(e){
+    if (e.target === d || e.target.hasAttribute('data-x')) d.remove();
+    if (e.target.hasAttribute('data-copy')) { try { navigator.clipboard.writeText(x.sku); e.target.textContent = 'Copied ' + x.sku; } catch (er) {} }
+  });
+  document.body.appendChild(d);
+}
+$('cats').innerHTML = ['All'].concat(CATS).map(function(c){ return '<button type="button" data-c="' + (c === 'All' ? '' : esc(c)) + '"' + (c === 'All' ? ' class="on"' : '') + '>' + esc(c) + '</button>'; }).join('');
+$('cats').addEventListener('click', function(e){ var b = e.target.closest('button'); if (!b) return; S.cat = b.getAttribute('data-c'); [].forEach.call($('cats').children, function(x){ x.classList.toggle('on', x === b); }); });
+$('go').addEventListener('click', find);
+$('q').addEventListener('keydown', function(e){ if (e.key === 'Enter') { e.preventDefault(); find(); } });
+$('out').addEventListener('click', function(e){ var t = e.target.closest('.it'); if (t) open(+t.getAttribute('data-i')); });
+$('ph').addEventListener('change', function(){             // your photo stays on this phone; it's only for side-by-side comparing
+  var f = this.files[0]; if (!f) return; var img = new Image(), u = URL.createObjectURL(f);
+  img.onload = function(){ var s = Math.min(1, 900 / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = img.width * s; c.height = img.height * s; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    S.photo = c.toDataURL('image/jpeg', 0.85); URL.revokeObjectURL(u);
+    $('mine').innerHTML = '<div class="mine"><img alt="Your photo" src="' + S.photo + '"><div class="sub" style="margin:0">Your photo — tap any result to see it side by side.<br><a href="#" id="rmph">Remove</a></div></div>';
+    $('rmph').onclick = function(ev){ ev.preventDefault(); S.photo = ''; $('mine').innerHTML = ''; }; };
+  img.src = u;
+});
+call('meta').then(function(m){
+  S.me = m.me;
+  $('sub').textContent = m.total ? m.total.toLocaleString() + ' pieces from Uploadify · updated ' + (m.synced || '—') + ' · new items are added automatically.' : 'The inventory copy is empty — it fills in after the next Uploadify sync.';
+  $('out').innerHTML = '<div class="empty">Describe the piece and tap Find.</div>';
+}, function(e){ $('out').innerHTML = '<div class="msg bad">' + esc(e.message) + '</div>'; });
+})();
+</script>
+</body>
+</html>
