@@ -32,6 +32,9 @@ h1{font-family:var(--display);font-weight:600;font-size:22px;margin:0}
 .box input:focus{outline:none}
 .box .u{font-size:12px;color:var(--muted);white-space:nowrap}
 select{width:100%;font:500 18px var(--mono);color:var(--fg);background:var(--input);border:1px solid var(--input-line);border-radius:6px;padding:9px 10px}
+.box.ro{background:var(--soft);border-color:var(--line)}
+.rb{display:grid;gap:10px}
+.rb[hidden]{display:none}
 .read{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:8px 10px;display:flex;align-items:baseline;gap:6px}
 .read b{flex:1;font:500 20px var(--mono);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border:1px solid var(--line);border-radius:6px;overflow:hidden}
@@ -124,7 +127,8 @@ td.n{font-family:var(--mono);font-variant-numeric:tabular-nums}
         <option value="list100">List prices, x100</option>
       </select></div>
     <input type="file" id="file" accept=".csv,text/csv,text/plain" hidden>
-    <span class="lab">My rules (saved on this device only)</span>
+    <div id="rulesbox" class="rb" hidden>
+    <span class="lab">Team rules (only you can change these)</span>
     <div class="row">
       <div class="field"><label class="lab" for="r_gr">GIA round, % off</label><div class="box"><input id="r_gr" inputmode="decimal" autocomplete="off"></div></div>
       <div class="field"><label class="lab" for="r_gf">GIA fancy, % off</label><div class="box"><input id="r_gf" inputmode="decimal" autocomplete="off"></div></div>
@@ -141,15 +145,18 @@ td.n{font-family:var(--mono);font-variant-numeric:tabular-nums}
       <div class="field"><label class="lab" for="r_p3">No cert under 1 ct</label><div class="box"><input id="r_p3" inputmode="decimal" autocomplete="off"></div></div>
       <div class="field"><span class="lab">No cert, 1 ct+</span><div class="read"><b style="font-size:14px">Refer to Karan</b></div></div>
     </div>
+    <div class="acts"><button type="button" class="primary" id="rsave">Save rules for the team</button></div>
+    <p class="note" id="rstat"></p>
+    </div>
   </details>
 </div>
 
 <script>
 (function(){
   var RKEY = 'rapcalc_rules', RID = ['gr','gf','or','of','p1','p2','p3'], R = {};
-  try { R = JSON.parse(localStorage.getItem(RKEY) || '{}') || {}; } catch (e) { R = {}; }
+  var CAN = false, NEED = 'ask Karan to set the rules';
   function rv(k){ var v = parseFloat(R[k]); return isFinite(v) && v >= 0 ? v : null; }
-  function flat(k, text, sub){ var p = rv(k); return p == null ? { kind:'need', text:text + ': add your price under "Price file and rules"' } : { kind:'flat', ppc:p, text:text + ': $' + p + ' per carat', sub:sub }; }
+  function flat(k, text, sub){ var p = rv(k); return p == null ? { kind:'need', text:text + ': ' + NEED } : { kind:'flat', ppc:p, text:text + ': $' + p + ' per carat', sub:sub }; }
   var S = { shape:'round', cert:'gia', treated:false, manual:null, pct:null, ppc:null };
   var $ = function(id){ return document.getElementById(id); };
   var F = { ct:$('ct'), sheet:$('sheet'), pct:$('pct'), ppc:$('ppc'), ttl:$('ttl') };
@@ -240,7 +247,7 @@ td.n{font-family:var(--mono);font-variant-numeric:tabular-nums}
     } else if (r.kind === 'zero'){ ppc = 0; pct = list ? 100 : null; cls = 'stop'; }
     else if (r.kind === 'flat'){ ppc = r.ppc; pct = list ? (1 - ppc/list) * 100 : null; cls = 'ok'; }
     else if (r.kind === 'rap' && FILEP){ ppc = FILEP.v; pct = list ? (1 - ppc/list) * 100 : null; cls = 'ok'; st = { text:'Your table: $' + money(ppc) + ' per carat', sub:FILEP.where }; }
-    else if (r.kind === 'rap' && r.pct == null){ st = { text:r.text, sub:'Type a discount or a price, or add your rules below.' }; }
+    else if (r.kind === 'rap' && r.pct == null){ st = { text:r.text, sub:CAN ? 'Type a discount or a price, or add your rules below.' : 'Rules are not set yet. Ask Karan.' }; }
     else if (r.kind === 'rap'){ pct = r.pct; ppc = list != null ? list * (1 - pct/100) : null; cls = 'ok';
       if (list == null) st = { text:r.text, sub:'Enter the list number.' }; }
     else if (r.kind === 'refer'){ cls = 'stop'; }
@@ -279,9 +286,9 @@ td.n{font-family:var(--mono);font-variant-numeric:tabular-nums}
     try { var sv = JSON.parse(localStorage.getItem(KEY) || 'null'); if (sv){ sv.m = MODE; localStorage.setItem(KEY, JSON.stringify(sv)); } } catch (err) {}
     render();
   });
-  F.pct.addEventListener('input', function(){ S.manual = 'pct'; S.pct = num(F.pct); render(); });
-  F.ppc.addEventListener('input', function(){ S.manual = 'ppc'; S.ppc = num(F.ppc); render(); });
-  F.ttl.addEventListener('input', function(){ var t = num(F.ttl), ct = num(F.ct); S.manual = 'ppc'; S.ppc = (t != null && ct) ? t / ct : null; render(); });
+  F.pct.addEventListener('input', function(){ if (!CAN) return; S.manual = 'pct'; S.pct = num(F.pct); render(); });
+  F.ppc.addEventListener('input', function(){ if (!CAN) return; S.manual = 'ppc'; S.ppc = num(F.ppc); render(); });
+  F.ttl.addEventListener('input', function(){ if (!CAN) return; var t = num(F.ttl), ct = num(F.ct); S.manual = 'ppc'; S.ppc = (t != null && ct) ? t / ct : null; render(); });
   Object.keys(F).forEach(function(k){ F[k].addEventListener('blur', render); });
 
   document.querySelectorAll('.seg').forEach(function(g){
@@ -292,8 +299,34 @@ td.n{font-family:var(--mono);font-variant-numeric:tabular-nums}
       render();
     });
   });
-  RID.forEach(function(k){ var el = $('r_' + k); el.value = R[k] == null ? '' : R[k];
-    el.addEventListener('input', function(){ R[k] = el.value.trim(); try { localStorage.setItem(RKEY, JSON.stringify(R)); } catch (e) {} S.manual = null; render(); }); });
+  function applyRole(){
+    ['pct','ppc','ttl'].forEach(function(k){ F[k].readOnly = !CAN; F[k].parentNode.className = CAN ? 'box' : 'box ro'; });
+    $('rulesbox').hidden = !CAN; $('rules').hidden = !CAN;
+    NEED = CAN ? 'add your price under "Price file and rules"' : 'ask Karan to set the rules';
+    if (!CAN) S.manual = null;
+  }
+  function fillRules(){ RID.forEach(function(k){ $('r_' + k).value = R[k] == null ? '' : R[k]; }); }
+  RID.forEach(function(k){ var el = $('r_' + k);
+    el.addEventListener('input', function(){ if (!CAN) return; R[k] = el.value.trim(); try { localStorage.setItem(RKEY, JSON.stringify(R)); } catch (e) {}
+      $('rstat').textContent = 'Not saved for the team yet.'; S.manual = null; render(); }); });
+  $('rsave').addEventListener('click', function(){
+    $('rstat').textContent = 'Saving...';
+    window.JR.rpc('rapcalc', 'saveRules', [R]).then(function(r){ R = (r && r.rules) || R; fillRules(); $('rstat').textContent = 'Saved. The team now prices with these rules.'; render(); },
+      function(e){ $('rstat').textContent = 'Not saved: ' + ((e && e.message) || 'try again') + ' These stay on this device for now.'; });
+  });
+  function boot(){
+    applyRole();
+    var me = window.JR && window.JR.name ? window.JR.name() : '';
+    if (!(window.JR && window.JR.rpc)) return;
+    window.JR.rpc('rapcalc', 'rules', []).then(function(r){
+      R = (r && r.rules) || {}; CAN = !!(r && r.canEdit); fillRules(); applyRole(); render();
+    }, function(){
+      CAN = me === 'Karan';
+      if (CAN){ try { R = JSON.parse(localStorage.getItem(RKEY) || '{}') || {}; } catch (e) { R = {}; }
+        $('rstat').textContent = 'Team rules are not connected yet. These are saved on this device only.'; }
+      fillRules(); applyRole(); render();
+    });
+  }
   $('treated').addEventListener('change', function(e){ S.treated = e.target.checked; render(); });
   $('rules').addEventListener('click', function(){ S.manual = null; render(); });
   $('clear').addEventListener('click', function(){
@@ -301,7 +334,7 @@ td.n{font-family:var(--mono);font-variant-numeric:tabular-nums}
     $('color').value = ''; $('clar').value = ''; typedSheet = false;
     S.manual = null; S.treated = false; $('treated').checked = false; render(); F.ct.focus();
   });
-  render();
+  boot(); render();
 })();
 </script>
 </body>
