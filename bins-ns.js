@@ -61,11 +61,22 @@
   }
   function dressText(it) {
     if (!it || !it._ns || it._nsDressed) return;
-    it._nsDressed = true;
+    it._nsDressed = true; it._nsNote = it.Description || '';
     it.Description = '\ud83c\udff7\ufe0f Non-stock \u00b7 ' + (it.Description || '') + (it.Owner ? ' \u00b7 Owner: ' + it.Owner : '');
   }
   /* Called by the bin page after it draws a list: puts each non-stock photo in its row when it arrives. */
+  var nsItems = {};
   window.nsFillPhotos = function (r) {
+    (r && r.items || []).forEach(function (it) {
+      if (!it._ns) return;
+      nsItems[it.SKU] = { item: it, bin: r.bin };
+      document.querySelectorAll('.cl-item').forEach(function (row) {
+        var b = row.querySelector('.tx b'); if (!b || b.textContent !== it.SKU || row.querySelector('[data-act="nsEdit"]')) return;
+        var out = row.querySelector('[data-act="go"]');
+        var ed = document.createElement('button'); ed.type = 'button'; ed.className = 'btn'; ed.setAttribute('data-act', 'nsEdit'); ed.setAttribute('data-sku', it.SKU); ed.textContent = 'Edit';
+        if (out) out.parentNode.insertBefore(ed, out); else row.appendChild(ed);
+      });
+    });
     (r && r.items || []).forEach(function (it) {
       if (!it._ns || !it._nsPhoto) return;
       getPhoto(it.SKU).then(function (d) {
@@ -101,6 +112,83 @@
     return p;
   };
 
+  // 3b) Edit a non-stock item, or use its details for a new Uploadify item
+  var NS_TA = 'width:100%;font:inherit;font-size:17px;padding:10px;border-radius:12px;border:1px solid var(--line)';
+  function nsEdit(sku) {
+    var x = nsItems[sku]; if (!x) return;
+    var it = x.item; cur.photo = null; cur.nsEditing = sku;
+    $('body').innerHTML =
+      '<h3 style="margin-top:0">Edit ' + esc(sku) + '</h3>' +
+      (it._photo ? '<img class="photo-prev" src="' + esc(it._photo) + '" alt="Current photo">' : '') +
+      '<label>What is it? <span class="req">required</span></label><textarea id="nsNote" rows="3" style="' + NS_TA + '">' + esc(it._nsNote || '') + '</textarea>' +
+      '<label>Whose is it? (optional)</label><input id="nsOwner" value="' + esc(it.Owner || '') + '" placeholder="Customer / owner name">' +
+      photoField(false, it._nsPhoto ? 'Replace the photo' : 'Add a photo') +
+      '<div style="height:14px"></div><button type="button" class="btn primary" data-act="nsEditSave" data-sku="' + esc(sku) + '">Save changes</button>' +
+      (S.me && S.me.isAdmin ? '<div style="height:10px"></div><button type="button" class="btn" data-act="nsUpl" data-sku="' + esc(sku) + '">Use these details for a new Uploadify item</button>' : '') +
+      '<div style="height:10px"></div><button type="button" class="btn ghost" data-act="go" data-to="bin" data-sku="' + esc(x.bin) + '">Back to ' + esc(x.bin) + '</button>';
+    window.scrollTo(0, 0);
+  }
+  function nsEditSave(btn, sku) {
+    var x = nsItems[sku]; if (!x) return;
+    var note = $('nsNote').value.trim(), owner = $('nsOwner').value.trim();
+    if (!note) { $('nsNote').focus(); return bad('Write what it is'); }
+    btn.disabled = true; btn.textContent = 'Saving…';
+    var p = { sku: sku, note: note, owner: owner }; if (cur.photo) p.photo = cur.photo;
+    call('BT_editNonStock', p).then(function (r) {
+      if (cur.photo) { delete nsPhotos[sku]; try { localStorage.removeItem('jr_nsph_' + sku); } catch (e) {} }
+      good(r.msg); start('bin', x.bin);
+    }).catch(function (e) { bad(e.message); btn.disabled = false; btn.textContent = 'Save changes'; });
+  }
+  var NS_KINDS = ['Ring', 'Necklace', 'Pendant', 'Earrings', 'Bracelet', 'Brooch', 'Watch', 'Loose stone', 'Other'];
+  function nsUpl(sku) {
+    var x = nsItems[sku]; if (!x) return;
+    var it = x.item;
+    $('body').innerHTML =
+      '<h3 style="margin-top:0">New Uploadify item from ' + esc(sku) + '</h3>' +
+      '<div class="msg info">Claude makes the listing in Uploadify with these details and the photo, then tells you the new SKU. Nothing is changed in this bin.</div>' +
+      '<label>Title / description <span class="req">required</span></label><textarea id="uTitle" rows="3" style="' + NS_TA + '">' + esc(it._nsNote || '') + '</textarea>' +
+      '<label>Type</label>' + choices('uKind', NS_KINDS, '') +
+      '<label>Price (USD) <span class="req">required</span></label><input id="uPrice" inputmode="decimal" placeholder="e.g. 2500">' +
+      '<label>Gross weight in grams <span class="req">required</span></label><input id="uWeight" inputmode="decimal" placeholder="e.g. 6.4">' +
+      '<label>Metal and stamp <span class="req">required</span></label><input id="uMetal" placeholder="e.g. 18K yellow gold, stamped 750">' +
+      '<label>Stones</label>' + choices('uNat', ['Natural', 'Lab-grown', 'No stones', 'Not sure'], '') +
+      '<input id="uStones" placeholder="Stone details, e.g. 1.02 ct round diamond, G VS2" style="margin-top:8px">' +
+      '<label>Anything else for Claude (optional)</label><input id="uMore" placeholder="e.g. circa 1950s, signed Cartier, SKU to use">' +
+      '<div style="height:14px"></div><button type="button" class="btn primary" data-act="nsUplGo" data-sku="' + esc(sku) + '">Send to Claude to list in Uploadify</button>' +
+      '<div style="height:10px"></div><button type="button" class="btn ghost" data-act="nsEdit" data-sku="' + esc(sku) + '">Back</button><div id="res"></div>';
+    window.scrollTo(0, 0);
+  }
+  function nsUplGo(btn, sku) {
+    var x = nsItems[sku]; if (!x) return;
+    var v = function (id) { return $(id).value.trim(); };
+    var title = v('uTitle'), price = v('uPrice').replace(/[$,\s]/g, ''), weight = v('uWeight'), metal = v('uMetal');
+    if (!title) return bad('Write a title');
+    if (!/^\d+(\.\d+)?$/.test(price)) return bad('Enter the price as a number');
+    if (!/^\d+(\.\d+)?$/.test(weight)) return bad('Enter the gross weight in grams');
+    if (!metal) return bad('Enter the metal and stamp');
+    var nat = choiceVal('uNat') || 'Not given', kind = choiceVal('uKind') || 'Not given';
+    var tok = JR.token();
+    var text = 'List ' + sku + ' in Uploadify';
+    var notes = 'From bin ' + x.bin + ' (non-stock item ' + sku + ').';
+    var req = 'Create ONE new inventory item in Uploadify (follow the photo-item-uploadify skill; do not make an invoice). Details: ' +
+      'Title: ' + title.slice(0, 250) + ' | Type: ' + kind + ' | Price: $' + price + ' | Gross weight: ' + weight + ' g | Metal/stamp: ' + metal.slice(0, 80) +
+      ' | Stones: ' + nat + (v('uStones') ? ', ' + v('uStones').slice(0, 120) : '') + (v('uMore') ? ' | Notes: ' + v('uMore').slice(0, 150) : '') +
+      ' | Photo: the photo of non-stock item ' + sku + ' in the Bin Tracker sheet (Items tab, Photo Link column), if there is one. Reply with the new SKU.';
+    btn.disabled = true; btn.textContent = 'Sending…';
+    JR.rpc('tasks', 'api', [tok, 'add', { owner: 'Karan', category: 'Urgent Admin', text: text, notes: notes }]).then(function (r) {
+      var t = (r && r.tasks || []).filter(function (t) { return t.text === text && !t.done; }).pop();
+      if (!t) throw new Error(r && r.error || 'Could not make the task for Claude.');
+      return JR.rpc('tasks', 'askClaude', [tok, t.id, req.slice(0, 1000)]);
+    }).then(function (r) {
+      if (r && r.error) throw new Error(r.error);
+      var msg = r && r.chatUrl ? 'Sent. Claude is making the listing now — the new SKU will show on the task "' + text + '" in Tasks.'
+        : r && r.needsLink ? 'Saved as a task, but the Claude link isn\'t set up. Open Tasks and use Ask Claude on "' + text + '".'
+        : 'Saved. Claude will pick it up shortly — see the task "' + text + '" in Tasks.';
+      $('res').innerHTML = '<div class="msg ok" style="margin-top:12px">' + esc(msg) + '</div>';
+      btn.textContent = 'Sent';
+    }).catch(function (e) { bad(e.message); btn.disabled = false; btn.textContent = 'Send to Claude to list in Uploadify'; });
+  }
+
   // 4) Tap a non-stock photo to see it big
   function bigPhoto(src) {
     var o = document.createElement('div');
@@ -118,5 +206,9 @@
     var act = b.getAttribute('data-act');
     if (act === 'nsNew') { e.stopPropagation(); return nsForm(choiceVal('pbin') || b.getAttribute('data-sku')); }
     if (act === 'nsSave') { e.stopPropagation(); return nsSave(b); }
+    if (act === 'nsEdit') { e.stopPropagation(); return nsEdit(b.getAttribute('data-sku')); }
+    if (act === 'nsEditSave') { e.stopPropagation(); return nsEditSave(b, b.getAttribute('data-sku')); }
+    if (act === 'nsUpl') { e.stopPropagation(); return nsUpl(b.getAttribute('data-sku')); }
+    if (act === 'nsUplGo') { e.stopPropagation(); return nsUplGo(b, b.getAttribute('data-sku')); }
   }, true);
 })();
