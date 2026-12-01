@@ -204,9 +204,90 @@
       var was = get('jr_apps'), now = JSON.stringify(r.apps);
       set('jr_apps', now);
       if (was !== now) { var old = document.getElementById('jrbar'); if (old) { old.remove(); bar(); } }   // redraw the menu
-    }).catch(function () {});
+    }).catch(function () {}).then(function () { if (typeof pushOnce === 'function') pushOnce(); });
   };
   if (JR.token()) setTimeout(JR.refreshMenu, get('jr_apps') ? 4000 : 0);   // after the page's own loading
+
+  /* ---- Phone alerts: Leo, Shivansh and DD get a notification when a task is given to them (backend/Push.gs) ---- */
+  function u8(b64) {
+    var s = atob(String(b64).replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((String(b64).length + 3) % 4));
+    var a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a;
+  }
+  var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var standalone = window.navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  var canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && location.protocol === 'https:';
+  function pushCard(text, buttons) {
+    var old = document.getElementById('jrpush'); if (old) old.remove();
+    if (!text) return;
+    var c = document.createElement('div'); c.id = 'jrpush'; c.setAttribute('role', 'region'); c.setAttribute('aria-label', 'Phone alerts');
+    c.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:9999;max-width:460px;margin:0 auto;' +
+      'background:var(--surface,#fff);color:var(--ink,#1b2130);border:1px solid var(--line,#dfe2e9);border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.18);padding:14px 16px;font:15px/1.4 -apple-system,system-ui,sans-serif';
+    var p = document.createElement('div'); p.textContent = text; p.style.marginBottom = buttons.length ? '10px' : '0'; c.appendChild(p);
+    var row = document.createElement('div'); row.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end';
+    buttons.forEach(function (b) {
+      var x = document.createElement('button'); x.type = 'button'; x.textContent = b[0];
+      x.style.cssText = 'min-height:44px;padding:0 16px;border-radius:8px;font:inherit;cursor:pointer;' +
+        (b[2] ? 'background:var(--accent,#24508f);color:var(--bg,#fff);border:1px solid var(--accent,#24508f);font-weight:600' : 'background:var(--surface,#fff);color:var(--accent,#24508f);border:1px solid var(--line,#dfe2e9)');
+      x.onclick = b[1]; row.appendChild(x);
+    });
+    c.appendChild(row); document.body.appendChild(c);
+  }
+  function later(days) { set('jr_push_later', String(Date.now() + days * 864e5)); pushCard(''); }
+  function subInfo(sub) { var j = sub.toJSON(); return { endpoint: j.endpoint, keys: j.keys, ua: (isIOS ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android' : 'Computer') }; }
+  JR.pushTurnOn = function (key) {
+    pushCard('Turning alerts on…', []);
+    Notification.requestPermission().then(function (perm) {   // must be the first thing after the tap (iPhone)
+      if (perm !== 'granted') throw new Error(perm === 'denied' ? 'Alerts are blocked for this app. Allow them in the phone\'s Settings, then try again.' : 'Alerts were not allowed.');
+      return navigator.serviceWorker.register('sw.js').then(function () { return navigator.serviceWorker.ready; });
+    }).then(function (reg) {
+      return reg.pushManager.getSubscription().then(function (s) { return s || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8(key) }); });
+    }).then(function (sub) {
+      return JR.rpc('push', 'subscribe', [subInfo(sub)]);
+    }).then(function () {
+      set('jr_push_on', JR.name());
+      return JR.rpc('push', 'test', []).then(function () {
+        pushCard('Alerts are on. A test alert was just sent to this phone.', [['OK', function () { pushCard(''); }, true]]);
+      }, function () {
+        pushCard('Alerts are on for this phone.', [['OK', function () { pushCard(''); }, true]]);
+      });
+    }).catch(function (e) {
+      pushCard(String(e && e.message || 'Could not turn alerts on.'), [['Close', function () { pushCard(''); }]]);
+    });
+  };
+  JR.pushTurnOff = function () {
+    if (!canPush) return Promise.resolve();
+    return navigator.serviceWorker.getRegistration().then(function (reg) { return reg && reg.pushManager.getSubscription(); }).then(function (sub) {
+      if (!sub) return;
+      var ep = sub.endpoint; return sub.unsubscribe().then(function () { return JR.rpc('push', 'unsubscribe', [ep]); });
+    }).then(function () { set('jr_push_on', null); });
+  };
+  JR.pushCheck = function () {
+    if (MOD !== 'tasks' || !JR.token() || !canPush && !isIOS) return;
+    if (Number(get('jr_push_later') || 0) > Date.now()) return;
+    JR.rpc('push', 'key', []).then(function (k) {
+      if (!k || !k.team) return;                                   // only Leo, Shivansh and DD
+      if (isIOS && !standalone) {
+        pushCard('To get task alerts on this iPhone: tap the Share button, then "Add to Home Screen". Open JR Team from your home screen and turn alerts on.',
+          [['Not now', function () { later(3); }]]);
+        return;
+      }
+      if (!canPush) return;
+      if (Notification.permission === 'denied') return;
+      return navigator.serviceWorker.register('sw.js').then(function () { return navigator.serviceWorker.ready; }).then(function (reg) {
+        return reg.pushManager.getSubscription();
+      }).then(function (sub) {
+        if (sub && Notification.permission === 'granted') {         // already on: make sure the server still has this phone
+          if (!k.phones || get('jr_push_on') !== JR.name()) return JR.rpc('push', 'subscribe', [subInfo(sub)]).then(function () { set('jr_push_on', JR.name()); });
+          return;
+        }
+        pushCard('Get an alert on this phone when a task is given to you.',
+          [['Not now', function () { later(3); }], ['Turn on alerts', function () { JR.pushTurnOn(k.key); }, true]]);
+      });
+    }).catch(function () {});
+  };
+  var pushChecked = false;
+  function pushOnce() { if (!pushChecked && JR.token()) { pushChecked = true; JR.pushCheck(); } }
+  if (JR.token()) setTimeout(pushOnce, 2500);
 
   /* lets the phone add it to the home screen */
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
