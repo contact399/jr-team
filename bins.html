@@ -1000,8 +1000,42 @@ function binContents(name) {
         '<div class="tx"><b>' + esc(it.SKU) + '</b><span>' + esc(it.Description) + '</span>' + (it['Updated At'] ? '<small>In since ' + esc(it['Updated At']) + (it['Updated By'] ? ' · ' + esc(it['Updated By']) : '') + '</small>' : '') + '</div>' +
         '<button class="btn" data-act="go" data-to="takeout" data-sku="' + esc(it.SKU) + '">Take out</button></div>';
     }).join('') + '</div>';
+    h += '<div style="height:18px"></div><button type="button" class="btn red" data-act="emptyBin" data-sku="' + esc(r.bin) + '">Take ALL ' + r.items.length + ' items out of ' + esc(r.bin) + '</button>';
     $('body').innerHTML = h;
+    binNow = r;
   }).catch(function (e) { $('body').innerHTML = '<div class="msg bad">' + esc(e.message) + '</div>'; });
+}
+/* Empty a whole bin: step 1 pick the reason, step 2 confirm, then each item is taken out one by one. */
+var binNow = null;
+function emptyBinAsk(name) {
+  var r = binNow; if (!r || r.bin !== name || !r.items.length) return;
+  $('pickBox').innerHTML = '<h3 style="margin-top:0">Take everything out of ' + esc(name) + '?</h3>' +
+    '<div class="meta" style="margin-bottom:10px">' + r.items.length + ' item' + (r.items.length === 1 ? '' : 's') + ' will be marked as taken out.</div>' +
+    '<label>Reason</label>' + choices('ereason', (S.bins && S.bins.reasons) || [], '') +
+    '<label>Note (optional)</label><input id="enote" placeholder="e.g. moved to the HK safe">' +
+    '<div style="height:12px"></div><button type="button" class="btn red" data-act="emptyBinGo" data-sku="' + esc(name) + '">Continue</button>' +
+    '<div style="height:8px"></div><button type="button" class="btn" data-act="pickClose">Cancel</button>';
+  $('pick').classList.remove('hidden');
+}
+function emptyBinGo(btn, name) {
+  var r = binNow; if (!r || r.bin !== name) return;
+  var reason = choiceVal('ereason'), note = $('enote').value.trim();
+  if (!reason) return bad('Pick a reason');
+  if (!window.confirm('Are you sure?\n\nThis takes ALL ' + r.items.length + ' items out of ' + name + '.\nReason: ' + reason + (note ? '\nNote: ' + note : '') + '\n\nEach item will have to be put back one by one.')) return;
+  btn.disabled = true;
+  var skus = r.items.map(function (it) { return it.SKU; }), failed = [];
+  var step = function (i) {
+    if (i >= skus.length) return Promise.resolve();
+    btn.textContent = 'Taking out ' + (i + 1) + ' of ' + skus.length + '…';
+    return call('BT_takeOut', { sku: skus[i], reason: reason, note: (note ? note + ' · ' : '') + 'Emptied ' + name, source: 'manual' })
+      .catch(function (e) { failed.push(skus[i] + ' (' + (e.message || e) + ')'); }).then(function () { return step(i + 1); });
+  };
+  step(0).then(function () {
+    $('pick').classList.add('hidden');
+    if (failed.length) bad(failed.length + ' could not be taken out: ' + failed.join(', '));
+    else good('All ' + skus.length + ' items taken out of ' + name);
+    load(); binContents(name);
+  });
 }
 function binsManage() {
   var h = S.bins.bins.map(function (b) {
@@ -1029,6 +1063,8 @@ document.addEventListener('click', function (e) {
   if (act === 'pickSku') { $('pick').classList.add('hidden'); return cur.onCode && cur.onCode(b.getAttribute('data-sku'), 'tag'); }
   if (act === 'pickClose') return $('pick').classList.add('hidden');
   if (act === 'takeoutGo') return takeoutSubmit(b);
+  if (act === 'emptyBin') return emptyBinAsk(sku);
+  if (act === 'emptyBinGo') return emptyBinGo(b, sku);
   if (act === 'addBin') {
     return call('BT_addBin', { name: $('bname').value, notes: $('bnotes').value })
       .then(function (r) { good(r.msg); return load().then(binsManage); }).catch(function (err) { bad(err.message); });
