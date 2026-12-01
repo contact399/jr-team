@@ -124,7 +124,10 @@
       '<label>Whose is it? (optional)</label><input id="nsOwner" value="' + esc(it.Owner || '') + '" placeholder="Customer / owner name">' +
       photoField(false, it._nsPhoto ? 'Replace the photo' : 'Add a photo') +
       '<div style="height:14px"></div><button type="button" class="btn primary" data-act="nsEditSave" data-sku="' + esc(sku) + '">Save changes</button>' +
-      (S.me && S.me.isAdmin ? '<div style="height:10px"></div><button type="button" class="btn" data-act="nsUpl" data-sku="' + esc(sku) + '">Use these details for a new Uploadify item</button>' : '') +
+      (S.me && S.me.isAdmin ? '<div style="height:10px"></div><button type="button" class="btn" data-act="nsUpl" data-sku="' + esc(sku) + '">Use these details for a new Uploadify item</button>' +
+        '<h3>Already in Uploadify?</h3><div class="meta" style="margin:-4px 0 8px">Type its Uploadify SKU to make this a stock item. It stays in ' + esc(x.bin) + '.</div>' +
+        '<div class="row" style="display:flex;gap:8px"><input id="nsLinkSku" placeholder="Uploadify SKU" autocapitalize="characters" autocomplete="off" style="flex:1">' +
+        '<button type="button" class="btn" data-act="nsLink" data-sku="' + esc(sku) + '" style="width:auto;padding:0 18px">Link</button></div>' : '') +
       '<div style="height:10px"></div><button type="button" class="btn ghost" data-act="go" data-to="bin" data-sku="' + esc(x.bin) + '">Back to ' + esc(x.bin) + '</button>';
     window.scrollTo(0, 0);
   }
@@ -139,13 +142,24 @@
       good(r.msg); start('bin', x.bin);
     }).catch(function (e) { bad(e.message); btn.disabled = false; btn.textContent = 'Save changes'; });
   }
+  function nsLink(btn, sku) {
+    var x = nsItems[sku]; if (!x) return;
+    var nk = $('nsLinkSku').value.trim().toUpperCase();
+    if (!nk) { $('nsLinkSku').focus(); return bad('Type the Uploadify SKU'); }
+    if (!window.confirm('Make ' + sku + ' the stock item ' + nk + '?\n\nIt stays in ' + x.bin + ' and stops being non-stock.')) return;
+    btn.disabled = true;
+    call('BT_linkNonStock', { sku: sku, newSku: nk }).then(function (r) {
+      try { localStorage.removeItem('jr_nsph_' + sku); } catch (e) {}
+      good(r.msg); start('bin', x.bin);
+    }).catch(function (e) { bad(e.message); btn.disabled = false; });
+  }
   var NS_KINDS = ['Ring', 'Necklace', 'Pendant', 'Earrings', 'Bracelet', 'Brooch', 'Watch', 'Loose stone', 'Other'];
   function nsUpl(sku) {
     var x = nsItems[sku]; if (!x) return;
     var it = x.item;
     $('body').innerHTML =
       '<h3 style="margin-top:0">New Uploadify item from ' + esc(sku) + '</h3>' +
-      '<div class="msg info">Claude makes the listing in Uploadify with these details and the photo, then tells you the new SKU. Nothing is changed in this bin.</div>' +
+      '<div class="msg info">Claude makes the listing in Uploadify with these details and the photo, then turns ' + esc(sku) + ' into that new stock item (same bin) and tells you the SKU.</div>' +
       '<label>Title / description <span class="req">required</span></label><textarea id="uTitle" rows="3" style="' + NS_TA + '">' + esc(it._nsNote || '') + '</textarea>' +
       '<label>Type</label>' + choices('uKind', NS_KINDS, '') +
       '<label>Price (USD) <span class="req">required</span></label><input id="uPrice" inputmode="decimal" placeholder="e.g. 2500">' +
@@ -173,7 +187,7 @@
     var req = 'Create ONE new inventory item in Uploadify (follow the photo-item-uploadify skill; do not make an invoice). Details: ' +
       'Title: ' + title.slice(0, 250) + ' | Type: ' + kind + ' | Price: $' + price + ' | Gross weight: ' + weight + ' g | Metal/stamp: ' + metal.slice(0, 80) +
       ' | Stones: ' + nat + (v('uStones') ? ', ' + v('uStones').slice(0, 120) : '') + (v('uMore') ? ' | Notes: ' + v('uMore').slice(0, 150) : '') +
-      ' | Photo: the photo of non-stock item ' + sku + ' in the Bin Tracker sheet (Items tab, Photo Link column), if there is one. Reply with the new SKU.';
+      ' | Photo: the Photo Link of ' + sku + ' in the Bin Tracker sheet, Bin Items tab, if there is one. Then link ' + sku + ' to the new SKU (see LINK NON-STOCK in your instructions) and reply with the new SKU.';
     btn.disabled = true; btn.textContent = 'Sending…';
     JR.rpc('tasks', 'api', [tok, 'add', { owner: 'Karan', category: 'Urgent Admin', text: text, notes: notes }]).then(function (r) {
       var t = (r && r.tasks || []).filter(function (t) { return t.text === text && !t.done; }).pop();
@@ -209,6 +223,7 @@
     if (act === 'nsEdit') { e.stopPropagation(); return nsEdit(b.getAttribute('data-sku')); }
     if (act === 'nsEditSave') { e.stopPropagation(); return nsEditSave(b, b.getAttribute('data-sku')); }
     if (act === 'nsUpl') { e.stopPropagation(); return nsUpl(b.getAttribute('data-sku')); }
+    if (act === 'nsLink') { e.stopPropagation(); return nsLink(b, b.getAttribute('data-sku')); }
     if (act === 'nsUplGo') { e.stopPropagation(); return nsUplGo(b, b.getAttribute('data-sku')); }
   }, true);
 })();
