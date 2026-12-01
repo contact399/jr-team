@@ -923,12 +923,12 @@ function binsPdf(names, btn) {
   var next = function (i) {
     if (i >= names.length) return Promise.resolve();
     busy('Reading ' + names[i] + ' (' + (i + 1) + '/' + names.length + ')…');
-    return call('BT_binContents', names[i]).then(function (r) { groups.push(r); return next(i + 1); });
+    return call('BT_binContents', names[i]).then(function (r) { return (r._photosLoaded || Promise.resolve()).then(function () { groups.push(r); return next(i + 1); }); });
   };
   jrPdfLib().then(function () { return next(0); }).then(function () {
     busy('Adding photos…');
     var all = []; groups.forEach(function (g) { g.items.forEach(function (it) { all.push(it); }); });
-    var urls = all.map(function (it) { return it._photo; }).filter(Boolean), got = {};
+    var urls = all.map(function (it) { return it._photo; }).filter(function (u) { return u && !/^data:/.test(u); }), got = {};
     var chunks = []; for (var i = 0; i < urls.length; i += 40) chunks.push(urls.slice(i, i + 40));
     var step = function (k) {
       if (k >= chunks.length) return Promise.resolve();
@@ -987,23 +987,46 @@ document.addEventListener('click', function (e) {
   binsPdf(names, b);
 });
 
+/* Opening a bin: show the copy saved on this device at once, then the fresh one from the server. */
+function binCacheKey(name) { return 'jr_bin_' + (localStorage.getItem('jr_name') || '') + '_' + name; }
 function binContents(name) {
-  $('body').innerHTML = '<div class="loading">Loading…</div>';
+  var cached = null;
+  try { cached = JSON.parse(localStorage.getItem(binCacheKey(name)) || 'null'); } catch (e) {}
+  if (cached && cached.bin === name) { binRender(cached, true); } else $('body').innerHTML = '<div class="loading">Loading…</div>';
+  var asked = cur.action;
   call('BT_binContents', name).then(function (r) {
+    try {
+      var slim = JSON.parse(JSON.stringify(r));
+      slim.items.forEach(function (it) { if (/^data:/.test(it._photo || '')) delete it._photo; });   // big photos stay out of storage
+      localStorage.setItem(binCacheKey(name), JSON.stringify(slim));
+    } catch (e) {}
+    if (cur.action !== asked || !$('body')) return;          // they already moved on
+    var f = $('clfilter') ? $('clfilter').value : '';
+    binRender(r, false);
+    if (f && $('clfilter')) { $('clfilter').value = f; $('clfilter').dispatchEvent(new Event('input', { bubbles: true })); }
+  }).catch(function (e) {
+    if (cached) toast('Showing the last saved list — couldn\'t refresh: ' + e.message, 'info');
+    else $('body').innerHTML = '<div class="msg bad">' + esc(e.message) + '</div>';
+  });
+}
+function binRender(r, stale) {
+  {
     var h = (r.notes ? '<div class="meta" style="margin:-6px 0 12px;color:var(--mute)">' + esc(r.notes) + '</div>' : '') +
       '<div class="cl-two"><button class="btn primary" data-act="go" data-to="putbin" data-sku="' + esc(r.bin) + '">' + clSvg(CL_ICON.putbin, 20) + 'Put items in</button>' +
       (r.items.length ? '<button class="btn" data-act="binpdf" data-bin="' + esc(r.bin) + '">' + clSvg(CL_DOC, 20) + 'PDF of this bin</button>' : '<span></span>') + '</div>';
-    if (!r.items.length) { $('body').innerHTML = h + '<div class="msg info">This bin is empty.</div>'; return; }
+    if (!r.items.length) { $('body').innerHTML = h + '<div class="msg info">' + (stale ? 'Updating…' : 'This bin is empty.') + '</div>'; return; }
     if (r.items.length > 6) h += '<label class="cl-filter">' + clSvg(CL_ICON.lookup, 18) + '<input id="clfilter" placeholder="Filter this bin by SKU or word" autocomplete="off"></label>';
     h += '<div class="cl-list"><div class="cl-head"><span>IN THIS BIN · ' + r.items.length + '</span></div>' + r.items.map(function (it) {
       return '<div class="cl-item">' + (it._photo ? '<img class="ph" src="' + esc(it._photo) + '" alt="" loading="lazy">' : '<div class="ph"></div>') +
         '<div class="tx"><b>' + esc(it.SKU) + '</b><span>' + esc(it.Description) + '</span>' + (it['Updated At'] ? '<small>In since ' + esc(it['Updated At']) + (it['Updated By'] ? ' · ' + esc(it['Updated By']) : '') + '</small>' : '') + '</div>' +
         '<button class="btn" data-act="go" data-to="takeout" data-sku="' + esc(it.SKU) + '">Take out</button></div>';
     }).join('') + '</div>';
-    h += '<div style="height:18px"></div><button type="button" class="btn red" data-act="emptyBin" data-sku="' + esc(r.bin) + '">Take ALL ' + r.items.length + ' items out of ' + esc(r.bin) + '</button>';
+    if (!stale) h += '<div style="height:18px"></div><button type="button" class="btn red" data-act="emptyBin" data-sku="' + esc(r.bin) + '">Take ALL ' + r.items.length + ' items out of ' + esc(r.bin) + '</button>';
+    else h += '<div class="meta" style="margin-top:10px;text-align:center">Updating…</div>';
     $('body').innerHTML = h;
-    binNow = r;
-  }).catch(function (e) { $('body').innerHTML = '<div class="msg bad">' + esc(e.message) + '</div>'; });
+    if (!stale) binNow = r;
+    if (typeof nsFillPhotos === 'function') nsFillPhotos(r);
+  }
 }
 /* Empty a whole bin: step 1 pick the reason, step 2 confirm, then each item is taken out one by one. */
 var binNow = null;

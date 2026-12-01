@@ -49,27 +49,53 @@
     }).catch(function (e) { bad(e.message); btn.disabled = false; btn.textContent = 'Save into bin'; });
   }
 
-  // 3) Show non-stock items clearly, with their own photo, wherever items are listed
+  // 3) Show non-stock items clearly; their photos load after the list is on screen (and are kept on this device)
   var nsPhotos = {};
   function getPhoto(sku) {
     if (nsPhotos[sku]) return Promise.resolve(nsPhotos[sku]);
-    return call('BT_nsPhoto', sku).then(function (d) { if (d) nsPhotos[sku] = d; return d; }).catch(function () { return ''; });
+    try { var c = localStorage.getItem('jr_nsph_' + sku); if (c) { nsPhotos[sku] = c; return Promise.resolve(c); } } catch (e) {}
+    return call('BT_nsPhoto', sku).then(function (d) {
+      if (d) { nsPhotos[sku] = d; try { localStorage.setItem('jr_nsph_' + sku, d); } catch (e) {} }
+      return d;
+    }).catch(function () { return ''; });
   }
-  function dress(it) {
-    if (!it || !it._ns) return Promise.resolve(it);
-    if (!it._nsDressed) {
-      it._nsDressed = true;
-      it.Description = '\ud83c\udff7\ufe0f Non-stock \u00b7 ' + (it.Description || '') + (it.Owner ? ' \u00b7 Owner: ' + it.Owner : '');
-    }
-    return it._nsPhoto ? getPhoto(it.SKU).then(function (d) { if (d) it._photo = d; return it; }) : Promise.resolve(it);
+  function dressText(it) {
+    if (!it || !it._ns || it._nsDressed) return;
+    it._nsDressed = true;
+    it.Description = '\ud83c\udff7\ufe0f Non-stock \u00b7 ' + (it.Description || '') + (it.Owner ? ' \u00b7 Owner: ' + it.Owner : '');
   }
+  /* Called by the bin page after it draws a list: puts each non-stock photo in its row when it arrives. */
+  window.nsFillPhotos = function (r) {
+    (r && r.items || []).forEach(function (it) {
+      if (!it._ns || !it._nsPhoto) return;
+      getPhoto(it.SKU).then(function (d) {
+        if (!d) return; it._photo = d;
+        document.querySelectorAll('.cl-item').forEach(function (row) {
+          var b = row.querySelector('.tx b'); if (!b || b.textContent !== it.SKU) return;
+          var ph = row.querySelector('.ph'); if (!ph) return;
+          if (ph.tagName === 'IMG') ph.src = d; else { var im = document.createElement('img'); im.className = 'ph'; im.alt = ''; im.src = d; ph.replaceWith(im); }
+        });
+      });
+    });
+  };
   var _call = call;
   call = function (fn) {
     var p = _call.apply(null, arguments);
-    if (fn === 'BT_binContents') return p.then(function (r) { return Promise.all((r.items || []).map(dress)).then(function () { return r; }); });
-    if (fn === 'BT_lookupSku') return p.then(function (r) { return r ? dress(r) : r; });
+    if (fn === 'BT_binContents') return p.then(function (r) {
+      (r.items || []).forEach(dressText);
+      var need = (r.items || []).filter(function (it) { return it._ns && it._nsPhoto; });
+      // for the PDF: a promise that settles when every non-stock photo is in
+      Object.defineProperty(r, '_photosLoaded', { enumerable: false, get: function () {
+        return Promise.all(need.map(function (it) { return getPhoto(it.SKU).then(function (d) { if (d) it._photo = d; }); }));
+      } });
+      return r;
+    });
+    if (fn === 'BT_lookupSku') return p.then(function (r) {
+      if (!r || !r._ns) return r; dressText(r);
+      return r._nsPhoto ? getPhoto(r.SKU).then(function (d) { if (d) r._photo = d; return r; }) : r;
+    });
     if (fn === 'BT_bootstrap') return p.then(function (r) {
-      (r && r.out || []).concat(r && r.needsBin || []).forEach(function (it) { if (it._ns && !it._nsDressed) { it._nsDressed = true; it.Description = '\ud83c\udff7\ufe0f Non-stock \u00b7 ' + (it.Description || '') + (it.Owner ? ' \u00b7 Owner: ' + it.Owner : ''); } });
+      (r && r.out || []).concat(r && r.needsBin || []).forEach(dressText);
       return r;
     });
     return p;
