@@ -184,10 +184,14 @@
     var tok = JR.token();
     var text = 'List ' + sku + ' in Uploadify';
     var notes = 'From bin ' + x.bin + ' (non-stock item ' + sku + ').';
-    var req = 'Create ONE new inventory item in Uploadify (follow the photo-item-uploadify skill; do not make an invoice). Details: ' +
-      'Title: ' + title.slice(0, 250) + ' | Type: ' + kind + ' | Price: $' + price + ' | Gross weight: ' + weight + ' g | Metal/stamp: ' + metal.slice(0, 80) +
-      ' | Stones: ' + nat + (v('uStones') ? ', ' + v('uStones').slice(0, 120) : '') + (v('uMore') ? ' | Notes: ' + v('uMore').slice(0, 150) : '') +
-      ' | Photo: the Photo Link of ' + sku + ' in the Bin Tracker sheet, Bin Items tab, if there is one. Then link ' + sku + ' to the new SKU (see LINK NON-STOCK in your instructions) and reply with the new SKU.';
+    var API = 'https://script.google.com/macros/s/AKfycbxOzbHurdAYRDZyKhhbwucdx2fFdLX2hLass8LcaIbxJeYs9rIwNgJMqJIfPhRh2y8C/exec';
+    var head = 'Create ONE new inventory item in Uploadify (photo-item-uploadify skill; not an invoice) from the details below. ' +
+      'Photo: Photo Link of ' + sku + ' in sheet 1xImEE1iav8eNYMHkfbst-if4q06dG_AN5-c0prwfrDU, Bin Items tab (skip if none). ' +
+      'Then link ' + sku + ' to the new SKU: key = that sheet\'s \'Sync Key\'!A2 (never show it); in an app.uploadify.ai tab run fetch(\'' + API +
+      '\',{method:\'POST\',body:JSON.stringify({m:\'sync\',f:\'linkNS\',k:KEY,a:[{sku:\'' + sku + '\',newSku:NEWSKU}]})}) and report its reply. Reply with the new SKU. ';
+    var det = 'Price: $' + price + ' | Gross weight: ' + weight + ' g | Metal/stamp: ' + metal.slice(0, 60) + ' | Type: ' + kind +
+      ' | Stones: ' + nat + (v('uStones') ? ', ' + v('uStones').slice(0, 80) : '') + (v('uMore') ? ' | Notes: ' + v('uMore').slice(0, 100) : '') + ' | Title: ';
+    var req = head + det + title.slice(0, Math.max(40, 1000 - head.length - det.length));
     btn.disabled = true; btn.textContent = 'Sending…';
     JR.rpc('tasks', 'api', [tok, 'add', { owner: 'Karan', category: 'Urgent Admin', text: text, notes: notes }]).then(function (r) {
       var t = (r && r.tasks || []).filter(function (t) { return t.text === text && !t.done; }).pop();
