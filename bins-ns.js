@@ -199,7 +199,8 @@
       return JR.rpc('tasks', 'askClaude', [tok, t.id, req.slice(0, 1000)]);
     }).then(function (r) {
       if (r && r.error) throw new Error(r.error);
-      var msg = r && r.chatUrl ? 'Sent. Claude is making the listing now — the new SKU will show on the task "' + text + '" in Tasks.'
+      var msg = r && r.queued ? 'Queued for the office computer. Claude will make the listing within the hour and link ' + sku + ' to it; the new SKU will show on the task "' + text + '" in Tasks.'
+        : r && r.chatUrl ? 'Sent. Claude is making the listing now — the new SKU will show on the task "' + text + '" in Tasks.'
         : r && r.needsLink ? 'Saved as a task, but the Claude link isn\'t set up. Open Tasks and use Ask Claude on "' + text + '".'
         : 'Saved. Claude will pick it up shortly — see the task "' + text + '" in Tasks.';
       $('res').innerHTML = '<div class="msg ok" style="margin-top:12px">' + esc(msg) + '</div>';
