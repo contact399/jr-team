@@ -183,6 +183,7 @@ input,select,textarea{font-size:16px}
 <div id="reader-file" class="hidden"></div>
 <input type="file" id="scanFile" accept="image/*" capture="environment" class="hidden">
 <input type="file" id="photoFile" accept="image/*" capture="environment" class="hidden">
+<input type="file" id="photoUpload" accept="image/*" class="hidden">
 <input type="file" id="tagFile" accept="image/*" capture="environment" class="hidden">
 <div id="pick" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:45;display:flex;align-items:flex-end"><div id="pickBox" style="background:#fff;width:100%;max-height:80%;overflow:auto;border-radius:18px 18px 0 0;padding:16px"></div></div>
 
@@ -331,6 +332,7 @@ var CL_CHEV = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" strok
 var CL_DOC = 'M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6';
 var CL_CAM = 'M4 8h3l2-3h6l2 3h3v11H4zM12 16.5a3.5 3.5 0 100-7 3.5 3.5 0 000 7z';
 var CL_TAG = 'M3 12V4h8l10 10-8 8zM7.5 7.5h.01';
+var CL_UP = 'M12 16V4M7 9l5-5 5 5M4 16v4h16v-4';
 var CL_EMOJI = /(\p{Extended_Pictographic}|\u2190|\u2192)\uFE0F?\s?/gu;
 function clStrip(root) {
   (root || document.getElementById('app')).querySelectorAll('h2,h3,button,label,.msg,.alert b,.foot').forEach(function (el) {
@@ -475,9 +477,11 @@ function historyBlock(sku, isImportant) {
 // photo picker shared by forms
 function photoField(required, label) {
   return '<label>' + esc(label || 'Photo') + (required ? ' <span class="req">required</span>' : ' (optional)') + '</label>' +
-    '<button type="button" class="btn" data-act="photo">' + clSvg(CL_CAM, 20) + 'Take photo</button><img id="photoPrev" class="photo-prev hidden" alt="">';
+    '<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><button type="button" class="btn" data-act="photo">' + clSvg(CL_CAM, 20) + 'Take photo</button>' +
+    '<button type="button" class="btn" data-act="photoUp">' + clSvg(CL_UP, 20) + 'Upload photo</button></div><img id="photoPrev" class="photo-prev hidden" alt="">';
 }
 $('photoFile').addEventListener('change', function () { var f = this.files[0]; this.value = ''; photoGot(f); });
+$('photoUpload').addEventListener('change', function () { var f = this.files[0]; this.value = ''; photoGot(f); });
 function photoGot(f) {
   if (!f) return;
   shrink(f).then(function (d) { cur.photo = d; var p = $('photoPrev'); if (p) { p.src = d; p.classList.remove('hidden'); } good('Photo ready'); })
@@ -767,7 +771,7 @@ function snapPhoto(inputId, onFile) {
     '<button type="button" class="btn" id="snapX" style="flex:1 1 120px">Cancel</button></div>';
   document.body.appendChild(o);
   $('snapX').onclick = snapClose;
-  $('snapFile').onclick = function () { snapClose(); $(inputId).click(); };
+  $('snapFile').onclick = function () { snapClose(); $(inputId === 'photoFile' ? 'photoUpload' : inputId).click(); };
   navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }).then(function (st) {
     if (!$('snap')) { st.getTracks().forEach(function (t) { t.stop(); }); return; }
     snapStream = st; var v = $('snapVid'); v.srcObject = st;
@@ -1030,6 +1034,7 @@ document.addEventListener('click', function (e) {
     return call('BT_removeBin', bn).then(function (r) { good(r.msg); return load().then(binsManage); }).catch(function (err) { bad(err.message); });
   }
   if (act === 'photo') return snapPhoto('photoFile', photoGot);
+  if (act === 'photoUp') return $('photoUpload').click();
   if (act === 'submit') return submit(b);
   if (act === 'countBegin') return countBegin();
   if (act === 'countFinish') return countFinish(b);
