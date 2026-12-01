@@ -909,6 +909,11 @@ function jrImg(url) {
     im.src = url;
   });
 }
+/* PDF fonts only know plain letters: drop emoji/symbols, keep normal punctuation. */
+function pdfTxt(v) {
+  return String(v == null ? '' : v).replace(CL_EMOJI, '').replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2013\u2014]/g, '-').replace(/\u2026/g, '...').replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF]/g, '').replace(/^\s+/, '');
+}
 function binsPdf(names, btn) {
   if (!names.length) return toast('No bins to export.', 'info');
   var old = btn ? btn.innerHTML : '';
@@ -943,16 +948,16 @@ function binsPdf(names, btn) {
     doc.setFont('helvetica', 'bold'); doc.setFontSize(16);
     doc.text('Jupiter Rain · Bin contents', 14, 16);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(90);
-    doc.text((groups.length === 1 ? groups[0].bin : groups.length + ' bins') + ' · ' + total + ' item' + (total === 1 ? '' : 's') + ' · ' + stamp + (S.me && S.me.name ? ' · ' + S.me.name : ''), 14, 22);
+    doc.text(pdfTxt(groups.length === 1 ? groups[0].bin : groups.length + ' bins') + ' · ' + total + ' item' + (total === 1 ? '' : 's') + ' · ' + stamp + (S.me && S.me.name ? ' · ' + S.me.name : ''), 14, 22);
     var y = 28;
     groups.forEach(function (g) {
       doc.setTextColor(20); doc.setFont('helvetica', 'bold'); doc.setFontSize(12);
       if (y > 270) { doc.addPage(); y = 16; }
-      doc.text(g.bin + '  (' + g.items.length + ')', 14, y + 4);
-      if (g.notes) { doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(90); doc.text(String(g.notes).slice(0, 110), 14, y + 9); y += 4; }
-      var hasPrice = g.items.some(function (it) { return it._price !== undefined; });
+      doc.text(pdfTxt(g.bin) + '  (' + g.items.length + ')', 14, y + 4);
+      if (g.notes) { doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(90); doc.text(pdfTxt(g.notes).slice(0, 110), 14, y + 9); y += 4; }
+      var hasPrice = g.items.some(function (it) { return it._price !== undefined && it._price !== null && String(it._price).trim() !== ''; });
       var money = function (v) { var n = Number(String(v || '').replace(/[^0-9.\-]/g, '')); return v === '' || v == null || isNaN(n) ? '' : '$' + n.toLocaleString('en-US', { maximumFractionDigits: 0 }); };
-      var body = g.items.map(function (it, n) { var row = ['', String(n + 1), String(it.SKU || ''), String(it.Description || '')]; if (hasPrice) row.push(money(it._price)); row.push(String(it['Updated At'] || '') + (it['Updated By'] ? '\n' + it['Updated By'] : '')); return row; });
+      var body = g.items.map(function (it, n) { var row = ['', String(n + 1), pdfTxt(it.SKU), pdfTxt(it.Description)]; if (hasPrice) row.push(money(it._price)); row.push(String(it['Updated At'] || '') + (it['Updated By'] ? '\n' + it['Updated By'] : '')); return row; });
       if (!body.length) body = [hasPrice ? ['', '', '', 'Empty bin', '', ''] : ['', '', '', 'Empty bin', '']];
       var sum = g.items.reduce(function (t, it) { var n = Number(String(it._price || '').replace(/[^0-9.\-]/g, '')); return t + (isNaN(n) ? 0 : n); }, 0);
       doc.autoTable({
