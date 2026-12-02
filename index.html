@@ -295,7 +295,8 @@ function row(t,{mine=false}={}){
     PEOPLE.filter(p=>p!==me).forEach(p=>{const b=el("button",null,p);b.type="button";b.setAttribute("aria-label","Pass to "+p+": "+t.text);b.addEventListener("click",()=>sendTo(t,p));s.append(b)});meta.append(s)}
   if(boss){const ed=el("button","link",openEd.has(t.id)?"Close":"Edit");ed.type="button";
     ed.addEventListener("click",()=>{openEd.has(t.id)?openEd.delete(t.id):openEd.add(t.id);render()});meta.append(ed)}
-  if(boss&&!t.done){const cu=chatUrlOf(t.id);const ak=el("button","link",cu?"Open Claude chat":"Ask Claude");ak.type="button";ak.addEventListener("click",()=>cu?window.open(cu,"_blank","noopener"):startChat(t.id));meta.append(ak)}
+  if(boss&&!t.done){loadTaskChats();const cu=taskChatMap&&taskChatMap[t.id];const ak=el("button","link",cu?"Open Claude chat":"Ask Claude");ak.type="button";ak.addEventListener("click",()=>cu?window.open(cu,"_blank","noopener"):linkChat(t.id));meta.append(ak);
+      if(cu){const ch=el("button","link","change chat");ch.type="button";ch.style.opacity=".6";ch.addEventListener("click",()=>linkChat(t.id));meta.append(ch)}}
   const af=el("button","link",fl.length?"Add more":"Add photo / file");af.type="button";af.addEventListener("click",()=>pickFiles(t));meta.append(af);
   body.append(meta);li.append(cb,body);
   if(boss&&openEd.has(t.id))li.append(panel(t));
@@ -551,6 +552,24 @@ function linkify(node,text){String(text).split(/(https?:\/\/\S+)/).forEach((part
 function reqEl(q){const d=el("div","req"+(q.status==="Failed"?" failed":""));
   d.append(el("strong",null,q.status==="Queued"?"Claude · queued: ":q.status==="Sent to Claude"?"Claude · working on it: ":q.status==="Failed"?"Claude · couldn't finish: ":"Claude · done: "));
   d.append(document.createTextNode(q.request));if(q.result){const r=el("div","sub");linkify(r,q.result);d.append(r)}return d}
+/* ---------- Claude app chat per task (Karan only): first time opens a new chat with the task filled in, then its link is saved so every tap reopens it ---------- */
+let taskChatMap=null,taskChatLoading=false;
+function loadTaskChats(){if(taskChatMap||taskChatLoading||!token)return;taskChatLoading=true;call("taskChats",token).then(r=>{taskChatMap=(r&&r.chats)||{};render()}).catch(()=>{taskChatMap={}}).finally(()=>{taskChatLoading=false})}
+function taskPrompt(t){return "Jupiter Rain task: "+t.text+"\nOwner: "+t.owner+(t.notes?"\nNotes: "+t.notes:"")+(t.due?"\nDue: "+t.due:"")+"\n\nHelp me get this done. Check my email and anything related, give me a short summary, then wait for my instructions. Write drafts only until I say send."}
+function linkChat(id){const t=tasks.find(x=>x.id===id);if(!t)return;
+  let c=$("chat");if(c)c.remove();c=el("div","chat");c.id="chat";c.addEventListener("click",e=>{if(e.target===c)c.remove()});document.body.append(c);
+  const box=el("div","box");c.append(box);const hd=el("div","hd");const ti=el("div");ti.append(el("b",null,"Claude chat · "+t.text));ti.append(el("div","sub",t.owner+(t.notes?" · "+t.notes:"")));
+  const x=el("button","btn","Close");x.type="button";x.addEventListener("click",()=>c.remove());hd.append(ti,x);box.append(hd);
+  const ms=el("div","msgs");const pr=taskPrompt(t);
+  ms.append(el("div","b cl","1. Tap Open in Claude. A new chat opens in the Claude app with this task already written in. Send it."));
+  const op=el("button","btn primary","Open in Claude");op.type="button";op.addEventListener("click",()=>{try{navigator.clipboard&&navigator.clipboard.writeText(pr).catch(()=>{})}catch(e){}window.open("https://claude.ai/new?q="+encodeURIComponent(pr),"_blank","noopener")});
+  const w1=el("div");w1.style.margin="0 0 12px";w1.append(op);ms.append(w1);
+  ms.append(el("div","b cl","2. In that chat, copy its link (on a computer it's the address bar; in the app use the chat menu or share) and paste it below. From then on, tapping this task opens that same chat. If the box in Claude is empty, just paste: the task text is already copied."));
+  box.append(ms);
+  const ft=el("div","ft"),row=el("div","row"),inp=document.createElement("input");inp.placeholder="Paste the chat link (https://claude.ai/chat/…)";inp.value=(taskChatMap&&taskChatMap[id])||"";inp.style.flex="1";
+  const sv=el("button","btn primary","Save");sv.type="button";
+  sv.addEventListener("click",async()=>{sv.disabled=true;try{const r=await call("setTaskChat",token,id,inp.value);if(r&&r.error)say(r.error);else if(r&&r.chats){taskChatMap=r.chats;c.remove();render();say(inp.value.trim()?"Saved. Tapping this task now opens that chat.":"Chat link removed.")}else handle(r)}catch(e){say("Couldn't save. Try again.")}sv.disabled=false});
+  row.append(inp,sv);ft.append(row);box.append(ft)}
 /* ---------- One Claude chat per task: first tap starts it, later taps reopen the same chat ---------- */
 function chatUrlOf(id){const q=requests.filter(x=>x.taskId===id&&/^https:\/\/claude\.ai\//.test(String(x.chat||"")));return q.length?q[q.length-1].chat:""}
 function startChat(id){const t=tasks.find(x=>x.id===id);if(!t)return;
