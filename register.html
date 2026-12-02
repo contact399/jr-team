@@ -135,7 +135,7 @@ function renderTabs(){
     return '<button type="button" data-tab="' + t[0] + '"' + (S.tab === t[0] ? ' class="on" aria-current="page"' : '') + '>' + t[1] + (n ? '<span class="badge">' + n + '</span>' : '') + '</button>';
   }).join('') + '<button type="button" onclick="location.href=\'petty.html\'">Petty cash</button><button type="button" onclick="location.href=\'payroll.html\'">Payroll</button>';
 }
-function render(){ renderTabs(); var f = VIEWS[S.tab] || VIEWS.register; $('main').innerHTML = f(); window.scrollTo(0, 0); after(); }
+function render(){ renderTabs(); var f = VIEWS[S.tab] || VIEWS.register; $('main').innerHTML = (S.tab !== 'import' && S.accounts.length ? upNag() : '') + f(); window.scrollTo(0, 0); after(); }
 function after(){ var fi = $('files'); if (fi) fi.addEventListener('change', function(){ readFiles(this.files); }); }
 
 /* ---------- a transaction line ---------- */
@@ -420,8 +420,45 @@ function othersSection(){
     }).join('') : '<div class="msg info">Nothing yet. When you pay for something on someone else’s behalf, add it here so it stays out of your expenses and you can see what to bill.</div>');
 }
 
+/* Upload log: per account, which Fridays' weeks had an upload, and which dates the uploaded files don't cover yet. */
+function dIso(d){ return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+function dAdd(s, n){ var d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return dIso(d); }
+function dShort(s){ var d = new Date(s + 'T12:00:00'); return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); }
+function upLog(key){
+  var today = dIso(new Date()), imps = S.imports.filter(function(i){ return i.account === key && i.from && i.to; });
+  var ranges = imps.map(function(i){ return [String(i.from).slice(0, 10), String(i.to).slice(0, 10)]; }).sort(function(a, b){ return a[0] < b[0] ? -1 : 1; }), merged = [];
+  ranges.forEach(function(r){ var m = merged[merged.length - 1]; if (m && r[0] <= dAdd(m[1], 1)) { if (r[1] > m[1]) m[1] = r[1]; } else merged.push([r[0], r[1]]); });
+  var gaps = []; for (var i = 1; i < merged.length; i++) gaps.push([dAdd(merged[i - 1][1], 1), dAdd(merged[i][0], -1)]);
+  var through = merged.length ? merged[merged.length - 1][1] : '';
+  if (through && through < dAdd(today, -1)) gaps.push([dAdd(through, 1), today]);
+  var weeks = [], fri = new Date(), first = imps.map(function(i){ return String(i.at).slice(0, 10); }).sort()[0] || today;
+  fri.setDate(fri.getDate() + ((5 - fri.getDay() + 7) % 7));           // this week's Friday (weeks run Sat–Fri)
+  for (var w = 0; w < 8; w++) { var end = dIso(fri), start = dAdd(end, -6);
+    if (end < first) break;                                             // nothing to check before the first upload
+    var done = imps.some(function(i){ var at = String(i.at).slice(0, 10); return at >= start && at <= end; });
+    weeks.unshift({ fri: end, done: done, current: w === 0 }); fri.setDate(fri.getDate() - 7); }
+  var last = imps.map(function(i){ return String(i.at).slice(0, 16); }).sort().pop() || '';
+  var days = last ? Math.round((new Date(today + 'T12:00:00') - new Date(last.slice(0, 10) + 'T12:00:00')) / 864e5) : null;
+  return { last: last, days: days, through: through, gaps: gaps, weeks: weeks, n: imps.length };
+}
+function upAccounts(){ var keys = {}; S.imports.forEach(function(i){ keys[i.account] = 1; }); keys.CH7081 = 1;
+  return S.accounts.filter(function(a){ return keys[a.key] && a.kind !== 'cash'; }); }
+function upCard(){
+  return '<div class="card"><h2>Upload log</h2><p class="small muted" style="margin:0 0 8px">Every bank file you import is recorded here. ✓ = uploaded that week (weeks end Friday). Red dates = days no uploaded file covers yet.</p>' +
+    upAccounts().map(function(a){ var L = upLog(a.key);
+      return '<div style="padding:8px 0;border-bottom:1px solid var(--line)"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(a.name) + '</b><span class="small' + (L.days == null || L.days > 7 ? ' out' : '') + '">' +
+        (L.last ? 'last ' + esc(dShort(L.last.slice(0, 10))) + ' (' + (L.days === 0 ? 'today' : L.days + 'd ago') + ')' : 'never uploaded') + '</span></div>' +
+        '<div style="display:flex;gap:4px;flex-wrap:wrap;margin:6px 0">' + L.weeks.map(function(w){ return '<span title="Week ending ' + esc(w.fri) + '" style="font-size:12px;padding:2px 7px;border-radius:999px;border:1px solid var(--line);' +
+          (w.done ? 'background:#e3f3e9;color:#1d7a46' : w.current ? 'color:var(--muted)' : 'background:#fbe6e4;color:#b3261e') + '">' + esc(dShort(w.fri)) + ' ' + (w.done ? '✓' : w.current ? '…' : '✗') + '</span>'; }).join('') + '</div>' +
+        (L.through ? '<div class="small">Covered through <b>' + esc(dShort(L.through)) + '</b>' + (L.gaps.length ? ' · <span class="out">not covered: ' + L.gaps.map(function(g){ return esc(dShort(g[0])) + (g[1] !== g[0] ? '–' + esc(dShort(g[1])) : ''); }).join(', ') + '</span>' : ' · no gaps') + '</div>' : '') + '</div>';
+    }).join('') + '</div>';
+}
+function upNag(){                                  // banner when Chase hasn't been uploaded for over a week
+  var L = upLog('CH7081'); if (L.days != null && L.days <= 7) return '';
+  return '<div class="msg warn" style="cursor:pointer" data-tab="import">⚠ Chase …7081 not uploaded ' + (L.last ? 'since ' + esc(dShort(L.last.slice(0, 10))) + ' (' + L.days + ' days)' : 'yet') + '. Tap to upload.</div>';
+}
 VIEWS.import = function(){
-  var h = '<div class="card"><h2>Weekly bank import</h2>' +
+  var h = upCard() + '<div class="card"><h2>Weekly bank import</h2>' +
     '<p class="small muted" style="margin:0 0 10px">Download the last 7 days (or any period) as CSV from Chase and Bank of America, then pick the files here. Lines already in the register are skipped, so overlapping dates are fine.</p>' +
     '<label class="drop" for="files"><b>Choose CSV files</b><br><span class="small muted">Chase checking / savings / card · Bank of America checking / savings / card</span></label>' +
     '<input type="file" id="files" accept=".csv,text/csv" multiple class="hidden"></div><div id="imp"></div>';
