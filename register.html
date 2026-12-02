@@ -143,11 +143,13 @@ function pillFor(r){
   var c = r.category || 'Not sorted', cls = c === 'Sales' ? 's' : c === 'Bills' ? 'b' : !r.category ? 'r' : '';
   return '<span class="pill ' + cls + '">' + esc(c) + '</span>';
 }
+function zohoTag(r){ if (!C.needsZoho(r.category)) return ''; var z = C.zohoStatus(r.notes); return z === 'recorded' ? ' · Zoho ✓' : z === 'not_yet' ? ' · <b>Zoho: not yet</b>' : ''; }
 function txLine(r, extra){
   return '<div class="tx" data-act="edit" data-id="' + esc(r.id) + '">' +
     '<div class="p">' + esc(r.party || r.description || '—') + '</div>' +
     '<div class="a ' + r.dir + '">' + (r.dir === 'in' ? '+' : '−') + money(r.amount).replace('$','$') + '</div>' +
-    '<div class="m">' + esc(r.date) + ' · ' + esc(short(r.account)) + ' · ' + pillFor(r) + (r.type ? ' ' + esc(r.type) : '') + (r.uploadify === 'to_record' ? ' · <b>to Uploadify</b>' : /^bill_(expense|nonstock)$/.test(r.uploadify) ? ' · <b>Uploadify bill queued</b>' : r.uploadify === 'bill_done' ? ' · Uploadify bill entered' : '') + '</div>' +
+    '<div class="m">' + esc(r.date) + ' · ' + esc(short(r.account)) + ' · ' + pillFor(r) + (r.type ? ' ' + esc(r.type) : '') + (r.uploadify === 'to_record' ? ' · <b>to Uploadify</b>' : /^bill_(expense|nonstock)$/.test(r.uploadify) ? ' · <b>Uploadify bill queued</b>' : r.uploadify === 'bill_done' ? ' · Uploadify bill entered' : '') + zohoTag(r) + '</div>' +
+    (r.category ? '<div class="m small muted">→ ' + esc(C.goesTo(r.category, r.type)) + '</div>' : '') +
     '<div class="r">' + (extra || '') + '</div></div>';
 }
 
@@ -404,12 +406,12 @@ function othersSection(){
     by[k].net += (r.type === 'Paid back to us' ? -1 : 1) * Number(r.amount);
     if (r.type !== 'Paid back to us' && r.billed !== 'billed') by[k].unbilled += Number(r.amount); by[k].rows.push(r); });
   var people = Object.keys(by).map(function(k){ return by[k]; }).sort(function(a,b){ return b.net - a.net; });
-  var owed = 0, unb = 0; people.forEach(function(p){ if (p.net > 0.004) owed += p.net; unb += p.unbilled; });
+  var owed = 0, unb = 0, held = 0; people.forEach(function(p){ if (p.net > 0.004) owed += p.net; else if (p.net < -0.004) held -= p.net; unb += p.unbilled; });
   return '<h2 style="font-size:17px;margin:18px 0 8px">Paid for others — to bill</h2>' +
-    '<div class="stats"><div class="stat"><div class="l">Owed back to us</div><div class="n in">' + money(owed) + '</div></div><div class="stat"><div class="l">Not billed yet</div><div class="n out">' + money(unb) + '</div></div></div>' +
+    '<div class="stats"><div class="stat"><div class="l">Owed back to us</div><div class="n in">' + money(owed) + '</div></div><div class="stat"><div class="l">Their money we hold</div><div class="n out">' + money(held) + '</div></div><div class="stat"><div class="l">Not billed yet</div><div class="n out">' + money(unb) + '</div></div></div>' +
     '<button type="button" class="btn full" data-act="add" data-kind="others" style="margin:0 0 10px">+ Paid for someone</button>' +
     (people.length ? people.map(function(p){
-      var st = p.net > 0.004 ? '<span class="pill s">owes us ' + money(p.net) + '</span>' : '<span class="pill">settled</span>';
+      var st = p.net > 0.004 ? '<span class="pill s">owes us ' + money(p.net) + '</span>' : p.net < -0.004 ? '<span class="pill r">we hold ' + money(-p.net) + ' of theirs</span>' : '<span class="pill">settled</span>';
       return '<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b>' + esc(p.name) + '</b>' + st + '</div>' +
         (p.unbilled > 0.004 ? '<div class="small out" style="margin-top:4px">' + money(p.unbilled) + ' not billed yet</div>' : '') +
         p.rows.sort(function(a,b){ return a.date < b.date ? 1 : -1; }).map(function(r){
@@ -787,6 +789,8 @@ function editForm(id){
     '<div class="row"><div><label>Category</label>' + catSelect('e-cat', r.category) + '</div><div><label>Type</label>' + typeSelect('e-type', r.category, r.type) + '</div></div>' +
     ppHtml('e-party', r.party || '', 'Who', function(){ return r.dir === 'in'; }) +
     '<div class="row"><div><label>Check # / ref</label><input id="e-ref" value="' + esc(r.ref) + '"></div><div><label>Uploadify</label><select id="e-upl">' + [['','Not for Uploadify'],['to_record','To record'],['recorded','Recorded'],['bill_expense','Bill queued · expense'],['bill_nonstock','Bill queued · non-stock'],['bill_done','Bill entered']].map(function(o){ return '<option value="' + o[0] + '"' + (r.uploadify === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div></div>' +
+    (r.category ? '<div class="small muted" style="margin-top:6px">Goes to: <b>' + esc(C.goesTo(r.category, r.type)) + '</b></div>' : '') +
+    '<label>Zoho</label><select id="e-zoho">' + [['','—'],['not_yet','Not yet in Zoho'],['recorded','Recorded in Zoho']].map(function(o){ return '<option value="' + o[0] + '"' + (C.zohoStatus(r.notes) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
     (r.category === 'Paid for others' && r.type !== 'Paid back to us' ? '<label>Billed to them?</label><select id="e-billed"><option value="">Not billed yet</option><option value="billed"' + (r.billed === 'billed' ? ' selected' : '') + '>Billed</option></select>' : '') +
     '<label>Notes</label><textarea id="e-notes">' + esc(r.notes) + '</textarea>' +
     (r.dir === 'out' && !/^bill_/.test(r.uploadify) && r.uploadify !== 'to_record' && r.uploadify !== 'recorded' ? '<div class="card" style="margin-top:10px;background:var(--gold-soft)"><b class="small">Send to Uploadify as a bill</b><div class="row" style="margin-top:6px"><button type="button" class="btn sm" data-act="billQueue" data-v="bill_expense">Expense</button><button type="button" class="btn ghost sm" data-act="billQueue" data-v="bill_nonstock">Non-stock bill</button></div><div class="small muted" style="margin-top:4px">Saves your changes and puts it in the Uploadify bills queue. Claude enters it as a purchase when you ask.</div></div>' : '') +
@@ -813,7 +817,9 @@ function editSave(btn, extra, okMsg){
   var p = { date: $('e-date').value, amount: C.num($('e-amt').value), account: $('e-acct').value, dir: $('e-dir').value, category: $('e-cat').value, type: $('e-type').value,
     party: $('e-party').value.trim(), ref: $('e-ref').value.trim(), uploadify: $('e-upl').value, notes: $('e-notes').value.trim(), review: '' };
   if (!(p.amount > 0)) return toast('Amount must be above 0', 1);
-  if ((p.category === 'Sales' || p.category === 'Bills') && !p.uploadify && r.category !== p.category) p.uploadify = 'to_record';
+  if (C.needsUploadify(p.category, p.type) && !p.uploadify && (r.category !== p.category || r.type !== p.type)) p.uploadify = 'to_record';
+  if (C.ZOHO_ONLY_TYPES.indexOf(p.type) >= 0 && (p.uploadify === 'to_record' || /^bill_/.test(p.uploadify))) p.uploadify = '';
+  if ($('e-zoho')) p.notes = C.withZoho(p.notes, $('e-zoho').value);
   if (p.category !== 'Sales' && p.category !== 'Bills' && !/^bill_/.test(p.uploadify)) p.uploadify = '';
   if ($('e-billed')) p.billed = $('e-billed').value;
   if (extra) Object.keys(extra).forEach(function(k){ p[k] = extra[k]; });
@@ -828,6 +834,8 @@ function reviewOk(id, btn){
   if (!cat) return toast('Pick a category', 1);
   var always = $('a-' + id) && $('a-' + id).checked, p = { category: cat, type: type, party: party, review: '', notes: String(r.notes || '').replace(/^Suggested:.*$/, '').trim() };
   if (cat === 'Loans') { p.type = type || (r.dir === 'out' ? 'Lent money' : 'Borrowed'); }
+  if (C.ZOHO_ONLY_TYPES.indexOf(p.type) >= 0) p.uploadify = '';
+  if (C.needsZoho(cat) && !C.zohoStatus(p.notes)) p.notes = C.withZoho(p.notes, 'not_yet');
   btn.disabled = true;
   call('update', [id], p).then(function(u){ upsert(u); return cashMirror(r, p); }).then(function(){ return always ? saveRuleFor(r, cat, p.type, party) : null; })
     .then(function(){ var c = $('rv-' + id); if (c) c.remove(); renderTabs(); if (!S.counts.review) render(); })
