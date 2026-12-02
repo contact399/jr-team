@@ -460,8 +460,8 @@ function upNag(){                                  // banner when Chase hasn't b
 VIEWS.import = function(){
   var h = upCard() + '<div class="card"><h2>Weekly bank import</h2>' +
     '<p class="small muted" style="margin:0 0 10px">Download the last 7 days (or any period) as CSV from Chase and Bank of America, then pick the files here. Lines already in the register are skipped, so overlapping dates are fine.</p>' +
-    '<label class="drop" for="files"><b>Choose CSV files</b><br><span class="small muted">Chase checking / savings / card · Bank of America checking / savings / card</span></label>' +
-    '<input type="file" id="files" accept=".csv,text/csv" multiple class="hidden"></div><div id="imp"></div>';
+    '<label class="drop" for="files"><b>Choose CSV files or PDF statements</b><br><span class="small muted">Chase checking / savings / card · Bank of America checking / savings / card · PDF statements downloaded from the bank (not scans)</span></label>' +
+    '<input type="file" id="files" accept=".csv,text/csv,.pdf,application/pdf" multiple class="hidden"></div><div id="imp"></div>';
   h += '<div class="card"><h2>Last bank balances</h2><div class="tbl"><table><tr><th>Account</th><th>Register</th><th>Bank said</th><th>On</th></tr>' +
     S.accounts.filter(function(a){ return a.kind !== 'card'; }).map(function(a){ var rb = S.balances[a.key] || 0, bb = a.lastBalance;
       var off = bb !== '' && bb != null && Math.abs(rb - Number(bb)) > 0.009;
@@ -506,17 +506,77 @@ VIEWS.accounts = function(){
 /* ---------- import ---------- */
 var IMP = [];
 function guessAccount(info){
-  var m = (info.fileName.match(/\d{4}/g) || []), byL4 = S.accounts.filter(function(a){ return a.last4 && m.indexOf(a.last4) >= 0; })[0];
+  var m = (info.fileName.match(/\d{4}/g) || []).concat(info.last4 ? [info.last4] : []), byL4 = S.accounts.filter(function(a){ return a.last4 && m.indexOf(a.last4) >= 0; })[0];
   if (byL4) return byL4.key;
   var kind = /card/.test(info.format) ? 'card' : null, bank = /^chase/.test(info.format) ? 'Chase' : /^bofa/.test(info.format) ? 'Bank of America' : '';
   var c = S.accounts.filter(function(a){ return (!bank || a.bank === bank) && (kind ? a.kind === 'card' : a.kind === 'checking'); })[0];
   return c ? c.key : '';
 }
+/* ---------- PDF bank statements (text PDFs from Chase / Bank of America; scanned images can't be read) ---------- */
+var PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+function loadPdfJs(){
+  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  if (loadPdfJs.p) return loadPdfJs.p;
+  return (loadPdfJs.p = new Promise(function(ok, no){ var s = document.createElement('script'); s.src = PDFJS + 'pdf.min.js';
+    s.onload = function(){ window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js'; ok(window.pdfjsLib); };
+    s.onerror = function(){ loadPdfJs.p = null; no(new Error('Couldn’t load the PDF reader. Check the connection and try again.')); }; document.head.appendChild(s); }));
+}
+function pdfLines(buf){                             // text of every page, rebuilt line by line (left to right)
+  return loadPdfJs().then(function(lib){ return lib.getDocument({ data: buf }).promise; }).then(function(doc){
+    var pages = []; for (var p = 1; p <= doc.numPages; p++) pages.push(doc.getPage(p).then(function(pg){ return pg.getTextContent(); }));
+    return Promise.all(pages).then(function(cs){ var out = [];
+      cs.forEach(function(c){ var rows = {};
+        c.items.forEach(function(it){ if (!String(it.str).trim()) return; var y = Math.round(it.transform[5] / 2.5); (rows[y] = rows[y] || []).push({ x: it.transform[4], w: it.width || 0, s: it.str }); });
+        Object.keys(rows).map(Number).sort(function(a, b){ return b - a; }).forEach(function(y){
+          var its = rows[y].sort(function(a, b){ return a.x - b.x; }), line = '', end = null;
+          its.forEach(function(it){ line += (end != null && it.x - end > 6 ? '  ' : (end != null && it.x - end > 0.5 ? ' ' : '')) + it.s; end = it.x + it.w; });
+          out.push(line.replace(/\s+$/, '')); }); });
+      return out; }); });
+}
+var MONTHS = { january: 1, february: 2, march: 3, april: 4, may: 5, june: 6, july: 7, august: 8, september: 9, october: 10, november: 11, december: 12 };
+function longDate(s){ var m = String(s).match(/([A-Za-z]+)\s+(\d{1,2}),\s*(\d{4})/); if (!m || !MONTHS[m[1].toLowerCase()]) return ''; return m[3] + '-' + ('0' + MONTHS[m[1].toLowerCase()]).slice(-2) + '-' + ('0' + m[2]).slice(-2); }
+function readPdfStatement(lines, fileName){
+  var out = { format: 'pdf_bank', label: 'Bank statement (PDF)', lines: [], balance: null, problems: [], fileName: fileName }, all = lines.join('\n');
+  var bank = /bank of america/i.test(all) ? 'bofa' : /chase|jpmorgan/i.test(all) ? 'chase' : '';
+  out.format = 'pdf_' + (bank || 'bank'); out.label = (bank === 'chase' ? 'Chase' : bank === 'bofa' ? 'Bank of America' : 'Bank') + ' statement (PDF)';
+  var acc = all.match(/account\s*(?:number|no\.?|#)\s*:?\s*([\dXx*•\- ]{4,30})/i), dg = acc ? acc[1].replace(/[^\d]/g, '') : ''; if (dg.length >= 4) out.last4 = dg.slice(-4);
+  var per = all.match(/([A-Z][a-z]+ \d{1,2}, \d{4})\s*(?:through|thru|to|-|–)\s*([A-Z][a-z]+ \d{1,2}, \d{4})/), endD = per ? longDate(per[2]) : '', startD = per ? longDate(per[1]) : '';
+  var endY = endD ? +endD.slice(0, 4) : new Date().getFullYear(), endM = endD ? +endD.slice(5, 7) : 12;
+  var sec = null, money = /\(?-?\$?\d{1,3}(?:,\d{3})*\.\d{2}\)?-?/g;
+  lines.forEach(function(raw){
+    var line = raw.trim(), L = line.toLowerCase();
+    var eb = line.match(/ending balance\s*(?:on [A-Za-z]+ \d{1,2}, \d{4})?\s*\$?\s*(-?[\d,]+\.\d{2})/i); if (eb && !out.balance) out.balance = { amount: C.num(eb[1]), date: endD };
+    if (/^(deposits and additions|deposits and other (additions|credits)|deposits|other credits|credits|additions)\b/.test(L)) { sec = 'in'; return; }
+    if (/^(checks paid|checks\b|withdrawals|other withdrawals|withdrawals and other (subtractions|debits)|electronic withdrawals|atm\s*&\s*debit|card purchases|debits|other debits|fees|service fees|other subtractions)/.test(L)) { sec = 'out'; return; }
+    if (/^transaction detail/.test(L)) { sec = 'sign'; return; }
+    if (/^daily (ending )?balance|^service charge summary|^overdraft|^interest/.test(L)) { sec = null; return; }
+    if (!sec || /^total\b|beginning balance|ending balance|^date\b/.test(L)) return;
+    var m = line.match(/^(?:(\d{3,7})\s+[\^*]?\s*)?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\s+(.*)$/); if (!m) return;
+    var toks = [], t; money.lastIndex = 0; while ((t = money.exec(m[5]))) toks.push({ s: t[0], i: t.index });
+    if (!toks.length) return;
+    var amtTok = sec === 'sign' && toks.length >= 2 ? toks[toks.length - 2] : toks[toks.length === 1 ? 0 : (sec === 'sign' ? toks.length - 2 : toks.length - 1)];
+    if (sec !== 'sign' && toks.length >= 2 && bank === 'chase') amtTok = toks[toks.length - 1];
+    var v = C.num(amtTok.s.replace(/[$()]/g, '').replace(/-$/, '')), neg = /^\(|^-|-$/.test(amtTok.s); if (!isFinite(v)) return; v = Math.abs(v);
+    var mo = +m[2], y = m[4] ? (m[4].length === 2 ? 2000 + +m[4] : +m[4]) : (mo > endM ? endY - 1 : endY);
+    var desc = m[5].slice(0, toks[0].i).replace(/\s+/g, ' ').trim() ;
+    out.lines.push({ date: y + '-' + ('0' + mo).slice(-2) + '-' + ('0' + m[3]).slice(-2), amount: sec === 'in' ? v : sec === 'out' ? -v : (neg ? -v : v),
+      description: (m[1] ? 'Check #' + m[1] + (desc ? ' ' + desc : '') : desc), bankType: '', checkNo: m[1] || '' });
+  });
+  if (startD) out.period = [startD, endD];
+  if (!out.lines.length) out.problems.push(lines.join('').trim().length < 40 ? 'This PDF has no readable text (it’s probably a scan). Download the CSV, or the statement PDF from the bank’s website.' : 'Couldn’t find transactions in this PDF. Send Claude the file so the reader can be taught this layout, or use the CSV.');
+  return out;
+}
 function readFiles(files){
-  IMP = []; var n = files.length, done = 0;
+  IMP = []; var n = files.length, done = 0, el = $('imp');
+  var fin = function(info){ info.account = guessAccount(info); IMP.push(info); if (++done === n) showImport(); };
+  if (el && [].some.call(files, function(f){ return /pdf$/i.test(f.name) || /pdf/.test(f.type); })) el.innerHTML = '<div class="msg info">Reading the PDF…</div>';
   [].forEach.call(files, function(f){
     var rd = new FileReader();
-    rd.onload = function(){ var info = C.readFile(String(rd.result), f.name); info.account = guessAccount(info); IMP.push(info); if (++done === n) showImport(); };
+    if (/\.pdf$/i.test(f.name) || /pdf/.test(f.type)) {
+      rd.onload = function(){ pdfLines(new Uint8Array(rd.result)).then(function(ls){ fin(readPdfStatement(ls, f.name)); }, function(e){ fin({ fileName: f.name, lines: [], problems: [e.message || 'Couldn’t open this PDF.'], label: 'PDF' }); }); };
+      return rd.readAsArrayBuffer(f);
+    }
+    rd.onload = function(){ fin(C.readFile(String(rd.result), f.name)); };
     rd.readAsText(f);
   });
 }
@@ -524,12 +584,14 @@ function prepare(info){
   var a = acct(info.account), rules = rulesForMatch(), existing = {};
   S.rows.forEach(function(r){ if (r.hash) existing[r.hash] = 1; });
   C.hashLines(info.account, info.lines);
-  var b = { upl: 0, cash: 0, bank: 0, transfer: 0, review: 0, dupe: 0 };
+  var b = { upl: 0, cash: 0, bank: 0, transfer: 0, review: 0, dupe: 0 }, isPdf = /^pdf_/.test(info.format), same = {};
+  if (isPdf) S.rows.forEach(function(r){ if (r.account === info.account && r.status !== 'void') { var k = r.date + '|' + r.dir + '|' + Number(r.amount).toFixed(2); same[k] = (same[k] || 0) + 1; } });
   info.prepared = info.lines.map(function(l){
     var s = C.classify(l, a, rules), dir = l.amount >= 0 ? 'in' : 'out';
     var o = { hash: l.hash, date: l.date, dir: dir, amount: Math.abs(l.amount), description: l.description, ref: l.checkNo ? 'Check #' + l.checkNo : '',
       category: s.category, type: s.type, party: s.party, review: s.review, cash: s.type === 'To cash register' && !s.review, why: s.why };
-    if (existing[l.hash]) { b.dupe++; o.dupe = 1; }
+    var sk = o.date + '|' + o.dir + '|' + o.amount.toFixed(2);
+    if (existing[l.hash] || (isPdf && same[sk] > 0)) { b.dupe++; o.dupe = 1; if (isPdf && same[sk] > 0) same[sk]--; }   // PDF wording differs from the CSV: match on date + amount
     else if (s.review) b.review++; else if (s.category === 'Sales' || s.category === 'Bills') b.upl++; else if (o.cash) b.cash++; else if (s.category === 'Transfers' || s.category === 'Credit card payments') b.transfer++; else b.bank++;
     return o;
   });
@@ -564,7 +626,7 @@ function impSave(i, btn){
   var meta = { account: info.account, file: info.fileName, format: info.format, balance: info.balance, total: info.lines.length };
   var p = Promise.resolve();
   parts.forEach(function(part, j){ p = p.then(function(){ btn.textContent = 'Saving ' + (j + 1) + ' of ' + parts.length + '…';
-    return call('importBatch', Object.assign({}, meta, { part: parts.length > 1, last: j === parts.length - 1, prev: { added: added, matched: matched, dupes: dupes }, from: info.prepared.reduce(function(m, o){ return !m || o.date < m ? o.date : m; }, ''), to: info.prepared.reduce(function(m, o){ return o.date > m ? o.date : m; }, '') }), part).then(function(r){ added += r.added.length; matched += r.matched; dupes += r.dupes; upsert(r.added); }); }); });
+    return call('importBatch', Object.assign({}, meta, { part: parts.length > 1, last: j === parts.length - 1, prev: { added: added, matched: matched, dupes: dupes }, from: info.period ? info.period[0] : info.prepared.reduce(function(m, o){ return !m || o.date < m ? o.date : m; }, ''), to: info.period ? info.period[1] : info.prepared.reduce(function(m, o){ return o.date > m ? o.date : m; }, '') }), part).then(function(r){ added += r.added.length; matched += r.matched; dupes += r.dupes; upsert(r.added); }); }); });
   p.then(function(){ info.saved = 1; info.result = added + ' lines added · ' + matched + ' matched to entries you typed · ' + dupes + ' were already there.'; toast('Imported ' + info.fileName); return call('boot', S.year); })
    .then(function(r){ if (r) { S.rows = r.rows; S.counts = r.counts; S.balances = r.balances; S.loans = r.loans || []; S.imports = r.imports || []; S.accounts = r.accounts.sort(function(a,b){ return (a.order||99)-(b.order||99); }); renderTabs(); } showImport(); })
    .catch(function(e){ toast(e.message, 1); btn.disabled = false; btn.textContent = 'Try again'; });
