@@ -463,7 +463,7 @@ VIEWS.import = function(){
   var h = upCard() + '<div class="card"><h2>Weekly bank import</h2>' +
     '<p class="small muted" style="margin:0 0 10px">Download the last 7 days (or any period) as CSV from Chase and Bank of America, then pick the files here. Lines already in the register are skipped, so overlapping dates are fine.</p>' +
     '<label class="drop" for="files"><b>Choose CSV files or PDF statements</b><br><span class="small muted">Chase checking / savings / card · Bank of America checking / savings / card · PDF statements downloaded from the bank (not scans)</span></label>' +
-    '<input type="file" id="files" accept=".csv,text/csv,.pdf,application/pdf" multiple class="hidden"></div><div id="imp"></div>';
+    '<input type="file" id="files" multiple class="hidden"></div><div id="imp"></div>';
   h += '<div class="card"><h2>Last bank balances</h2><div class="tbl"><table><tr><th>Account</th><th>Register</th><th>Bank said</th><th>On</th></tr>' +
     S.accounts.filter(function(a){ return a.kind !== 'card'; }).map(function(a){ var rb = S.balances[a.key] || 0, bb = a.lastBalance;
       var off = bb !== '' && bb != null && Math.abs(rb - Number(bb)) > 0.009;
