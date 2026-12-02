@@ -114,6 +114,21 @@ details summary{cursor:pointer;color:var(--muted);font-size:14px;font-weight:500
 .phi{grid-template-columns:0 1fr}.tag.ok{color:var(--accent)}.tag.bad{color:var(--hi)}
 button.appbtn{font:inherit;cursor:pointer}
 .appbtn{display:inline-flex;align-items:center;padding:9px 14px;border-radius:10px;border:1px solid var(--accent);color:var(--accent);background:var(--accent-soft);font-weight:600;text-decoration:none}
+.chat{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center}
+.chat .box{background:var(--card,#fff);width:100%;max-width:640px;height:88vh;border-radius:18px 18px 0 0;display:flex;flex-direction:column;overflow:hidden}
+@media(min-width:760px){.chat{align-items:stretch;justify-content:flex-end}.chat .box{height:100vh;border-radius:0;max-width:460px}}
+.chat .hd{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--line,#e3e1dc)}
+.chat .hd b{display:block;font-size:16px}.chat .hd .sub{font-size:13px;color:var(--muted,#666)}
+.chat .msgs{flex:1;overflow:auto;padding:14px 12px;display:flex;flex-direction:column;gap:10px;background:var(--bg,#f6f5f2)}
+.chat .b{max-width:86%;padding:9px 12px;border-radius:14px;font-size:15px;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere}
+.chat .me{align-self:flex-end;background:var(--accent,#1F3D33);color:#fff;border-bottom-right-radius:4px}
+.chat .cl{align-self:flex-start;background:var(--card,#fff);border:1px solid var(--line,#e3e1dc);border-bottom-left-radius:4px}
+.chat .cl a{color:var(--accent,#1F3D33);font-weight:600}
+.chat .cl.wait{color:var(--muted,#666);font-style:italic}.chat .cl.bad{border-color:#e7b4ae;background:#fbe6e4}
+.chat .t{font-size:11px;opacity:.7;margin-top:3px}
+.chat .ft{border-top:1px solid var(--line,#e3e1dc);padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));display:grid;gap:8px;background:var(--card,#fff)}
+.chat .row{display:flex;gap:8px}.chat textarea{flex:1;font:inherit;font-size:16px;padding:10px;border:1px solid var(--line,#e3e1dc);border-radius:12px;resize:none;min-height:44px;max-height:140px}
+.chat .chips{display:flex;gap:6px;overflow-x:auto}.chat .chips button{white-space:nowrap}
 .req{margin-top:6px;font-size:13px;padding:6px 10px;border-radius:8px;background:var(--accent-soft);overflow-wrap:anywhere}
 .req.failed{background:transparent;border:1px solid var(--hi)}
 .req a{color:var(--accent);font-weight:600;margin-left:4px}
@@ -280,7 +295,7 @@ function row(t,{mine=false}={}){
     PEOPLE.filter(p=>p!==me).forEach(p=>{const b=el("button",null,p);b.type="button";b.setAttribute("aria-label","Pass to "+p+": "+t.text);b.addEventListener("click",()=>sendTo(t,p));s.append(b)});meta.append(s)}
   if(boss){const ed=el("button","link",openEd.has(t.id)?"Close":"Edit");ed.type="button";
     ed.addEventListener("click",()=>{openEd.has(t.id)?openEd.delete(t.id):openEd.add(t.id);render()});meta.append(ed)}
-  if(boss&&!t.done){const ak=el("button","link",askOpen.has(t.id)?"Close":"Ask Claude");ak.type="button";ak.addEventListener("click",()=>{askOpen.has(t.id)?askOpen.delete(t.id):askOpen.add(t.id);render();const f=$("ask-"+t.id);if(f)f.focus()});meta.append(ak)}
+  if(boss&&!t.done){const n=requests.filter(q=>q.taskId===t.id).length;const ak=el("button","link",n?"Chat with Claude ("+n+")":"Ask Claude");ak.type="button";ak.addEventListener("click",()=>openChat(t.id));meta.append(ak)}
   const af=el("button","link",fl.length?"Add more":"Add photo / file");af.type="button";af.addEventListener("click",()=>pickFiles(t));meta.append(af);
   body.append(meta);li.append(cb,body);
   if(boss&&openEd.has(t.id))li.append(panel(t));
@@ -536,6 +551,36 @@ function linkify(node,text){String(text).split(/(https?:\/\/\S+)/).forEach((part
 function reqEl(q){const d=el("div","req"+(q.status==="Failed"?" failed":""));
   d.append(el("strong",null,q.status==="Queued"?"Claude · queued: ":q.status==="Sent to Claude"?"Claude · working on it: ":q.status==="Failed"?"Claude · couldn't finish: ":"Claude · done: "));
   d.append(document.createTextNode(q.request));if(q.result){const r=el("div","sub");linkify(r,q.result);d.append(r)}return d}
+/* ---------- Ask Claude chat pop-up: the whole conversation for a task, with a reply box ---------- */
+let chatId=null,chatTimer=null;
+function chatWorking(){return requests.some(q=>q.taskId===chatId&&(q.status==="Queued"||q.status==="Sent to Claude"))}
+function openChat(id){chatId=id;drawChat(true);clearInterval(chatTimer);
+  chatTimer=setInterval(()=>{if(!chatId){clearInterval(chatTimer);return}if(!document.hidden&&chatWorking())api("list").then(()=>drawChat())},10000)}
+function closeChat(){chatId=null;clearInterval(chatTimer);const c=$("chat");if(c)c.remove();render()}
+function drawChat(focus){
+  const t=tasks.find(x=>x.id===chatId);if(!t){closeChat();return}
+  let c=$("chat"),draft="";if(c){const ta=c.querySelector("textarea");draft=ta?ta.value:""}else{c=el("div","chat");c.id="chat";c.addEventListener("click",e=>{if(e.target===c)closeChat()});document.body.append(c)}
+  c.innerHTML="";const box=el("div","box");c.append(box);
+  const hd=el("div","hd");const ti=el("div");ti.append(el("b",null,"Claude · "+t.text));ti.append(el("div","sub",t.owner+(t.notes?" · "+t.notes:"")));
+  const x=el("button","btn","Close");x.type="button";x.addEventListener("click",closeChat);hd.append(ti,x);box.append(hd);
+  const ms=el("div","msgs");const qs=requests.filter(q=>q.taskId===t.id);
+  if(!qs.length)ms.append(el("div","b cl","Hi! Tell me what to do for this task: draft an email or WhatsApp, look something up, or make an Uploadify invoice. You can reply to my answers to change them."));
+  qs.forEach(q=>{const m=el("div","b me");m.textContent=q.request;m.append(el("div","t",(q.at||"").slice(5)));ms.append(m);
+    if(q.result){const r=el("div","b cl"+(q.status==="Failed"?" bad":""));linkify(r,q.result);if(q.doneAt)r.append(el("div","t",String(q.doneAt).slice(5)));ms.append(r)}
+    else ms.append(el("div","b cl wait",q.status==="Failed"?"Couldn't finish this one.":q.status==="Queued"?"Queued, Claude will pick it up shortly…":"Claude is working on it… (usually a few minutes)"))});
+  box.append(ms);
+  const ft=el("div","ft");const ch=el("div","chips");
+  (qs.length?["Make it shorter","More formal","Send me the final version","Change the date"]:["Write a follow-up email","Draft a WhatsApp message","Find the latest email about this"]).forEach(s=>{const b=el("button",null,s);b.type="button";b.addEventListener("click",()=>{ta.value=s+(qs.length?"":" ");ta.focus()});ch.append(b)});
+  const row=el("div","row");const ta=document.createElement("textarea");ta.rows=1;ta.placeholder=qs.length?"Reply to Claude…":"What should Claude do?";ta.value=draft;
+  ta.addEventListener("input",()=>{ta.style.height="auto";ta.style.height=Math.min(140,ta.scrollHeight)+"px"});
+  const go=el("button","btn primary","Send");go.type="button";
+  const send=async()=>{const v=ta.value.trim();if(!v){ta.focus();return}go.disabled=true;go.textContent="Sending…";
+    try{const r=await call("askClaude",token,t.id,v);ta.value="";handle(r,r&&r.chatUrl?"Sent. Claude is on it.":r&&r.fireError?r.fireError:"Saved. Claude will pick it up shortly.");if(r&&r.needsLink)claudeLinkSetup()}catch(e){say("Couldn't send. Try again.")}
+    go.disabled=false;go.textContent="Send";drawChat(true)};
+  go.addEventListener("click",send);ta.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send()}});
+  row.append(ta,go);ft.append(ch,row);box.append(ft);
+  ms.scrollTop=ms.scrollHeight;if(focus)setTimeout(()=>ta.focus(),50);
+}
 function askPanel(t){const p=el("div","panel");p.append(el("div","l","What should Claude do?"));
   const inp=document.createElement("input");inp.id="ask-"+t.id;inp.placeholder="e.g. Write a follow-up email to Max Farber about the weight breakdown";
   const c=el("div","chips");["Write a follow-up email","Draft a WhatsApp message","Find the latest email about this"].forEach(s=>{const b=el("button",null,s);b.type="button";b.addEventListener("click",()=>{inp.value=s+" ";inp.focus()});c.append(b)});
