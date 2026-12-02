@@ -91,8 +91,35 @@ main{padding-bottom:calc(60px + env(safe-area-inset-bottom,0px))}
 
   <!-- FORM -->
   <section id="formView" class="card hidden">
-    <label for="sku">SKU (optional)</label>
-    <input id="sku" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="e.g. 1697431 or AX2532">
+    <label>Item</label>
+    <div class="chips" id="modeChips">
+      <span class="chip on" data-v="sku">In Uploadify (SKU)</span>
+      <span class="chip" data-v="ns">Not in stock: details + photo</span>
+    </div>
+    <div id="skuBox">
+      <label for="sku">SKU</label>
+      <input id="sku" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="e.g. 1697431 or AX2532">
+    </div>
+    <div id="nsBox" class="hidden">
+      <p class="small" style="margin:8px 0 0">Claude writes only what you fill in here and what the photos clearly show. Leave anything you're not sure of empty.</p>
+      <label for="ns_what">What is it? <span style="color:#a8790f">required</span></label>
+      <input id="ns_what" type="text" placeholder="e.g. Ring, Earrings, Brooch, Necklace">
+      <label for="ns_metal">Metal</label>
+      <input id="ns_metal" type="text" placeholder="e.g. 18K yellow gold, Platinum">
+      <label for="ns_stone">Main stone</label>
+      <input id="ns_stone" type="text" placeholder="e.g. 2.10ct old European cut diamond">
+      <div class="chips" id="nsNat" style="margin-top:6px">
+        <span class="chip" data-v="natural">Natural</span>
+        <span class="chip" data-v="lab-grown">Lab-grown</span>
+        <span class="chip" data-v="treated">Treated</span>
+      </div>
+      <label for="ns_other">Other stones</label>
+      <input id="ns_other" type="text" placeholder="e.g. 0.80ctw single-cut diamonds">
+      <label for="ns_era">Era / maker</label>
+      <input id="ns_era" type="text" placeholder="e.g. circa 1920s, Art Deco · signed Cartier">
+      <label for="ns_cert">Certificate</label>
+      <input id="ns_cert" type="text" placeholder="e.g. GIA, AGL (leave empty if none)">
+    </div>
 
     <label>Video or photos</label>
     <div id="drop" class="drop">Tap to choose a video or photos</div>
@@ -254,14 +281,28 @@ async function videoFrames(file, n) {
 
 /* ---------- Generate ---------- */
 $('sku').addEventListener('input', updateGo); $('notes').addEventListener('input', updateGo);
-function updateGo() { $('goBtn').disabled = !(FRAMES.length && ($('sku').value.trim() || $('notes').value.trim() || document.querySelector('#noteChips .chip.on'))); }
+function isNs() { return document.querySelector('#modeChips .chip.on').dataset.v === 'ns'; }
+function updateGo() { $('goBtn').disabled = !(FRAMES.length && (isNs() ? $('ns_what').value.trim() : ($('sku').value.trim() || $('notes').value.trim() || document.querySelector('#noteChips .chip.on')))); }
+/* Not-in-stock pieces: the details become the facts Claude writes from (the no-SKU rules in the caption task). */
+document.getElementById('modeChips').addEventListener('click', e => { const c = e.target.closest('.chip'); if (!c) return;
+  document.querySelectorAll('#modeChips .chip').forEach(x => x.classList.toggle('on', x === c));
+  $('skuBox').classList.toggle('hidden', isNs()); $('nsBox').classList.toggle('hidden', !isNs()); if (isNs()) $('sku').value = ''; updateGo(); });
+document.getElementById('nsNat').addEventListener('click', e => { const c = e.target.closest('.chip'); if (!c) return; const on = !c.classList.contains('on');
+  document.querySelectorAll('#nsNat .chip').forEach(x => x.classList.remove('on')); c.classList.toggle('on', on); });
+['ns_what','ns_metal','ns_stone','ns_other','ns_era','ns_cert'].forEach(id => $(id).addEventListener('input', updateGo));
+function nsDetails() {
+  const nat = document.querySelector('#nsNat .chip.on'), v = id => $(id).value.trim();
+  const parts = [['Item', v('ns_what')], ['Metal', v('ns_metal')], ['Main stone', v('ns_stone') + (nat ? ' (' + nat.dataset.v + ')' : '')], ['Other stones', v('ns_other')], ['Era / maker', v('ns_era')], ['Certificate', v('ns_cert')]]
+    .filter(p => p[1].replace(/\(.*\)/, '').trim());
+  return v('ns_what') + ' — ' + parts.slice(1).map(p => p[0] + ': ' + p[1]).join('; ') + (parts.length > 1 ? '. ' : '') + '(Not in stock: no Uploadify listing; these details are from the team.)';
+}
 
 $('goBtn').onclick = () => {
   $('formErr').classList.add('hidden');
   $('goBtn').disabled = true;
   $('status').textContent = 'Checking the SKU and sending…';
   const format = document.querySelector('#formatChips .chip.on').dataset.v;
-  const notes = [...document.querySelectorAll('#noteChips .chip.on')].map(c => c.dataset.v)
+  const notes = (isNs() ? [nsDetails()] : []).concat([...document.querySelectorAll('#noteChips .chip.on')].map(c => c.dataset.v))
     .concat($('notes').value.trim() ? [$('notes').value.trim()] : []).join('; ');
   google.script.run
     .withSuccessHandler(r => {
@@ -329,7 +370,7 @@ function render(r) {
 }
 
 function clearForm() {
-  $('sku').value = ''; $('notes').value = ''; FRAMES = []; $('thumbs').innerHTML = '';
+  $('sku').value = ''; $('notes').value = ''; ['ns_what','ns_metal','ns_stone','ns_other','ns_era','ns_cert'].forEach(id => $(id).value = ''); document.querySelectorAll('#nsNat .chip').forEach(x => x.classList.remove('on')); FRAMES = []; $('thumbs').innerHTML = '';
   $('file').value = ''; $('drop').textContent = 'Tap to choose a video or photos'; $('drop').classList.remove('has');
   document.querySelectorAll('#noteChips .chip').forEach(c => c.classList.remove('on'));
   updateGo();
