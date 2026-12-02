@@ -565,7 +565,7 @@ function linkChat(id){const t=tasks.find(x=>x.id===id);if(!t)return;
   ms.append(el("div","b cl","1. Tap Open in Claude. It opens your JR Tasks project in the Claude app and copies this task. Start a new chat there, paste, and send."));
   const op=el("button","btn primary","Open in Claude");op.type="button";op.addEventListener("click",()=>{try{navigator.clipboard&&navigator.clipboard.writeText(pr).catch(()=>{})}catch(e){}window.open(JR_TASKS_PROJECT,"_blank","noopener")});
   const w1=el("div");w1.style.margin="0 0 12px";w1.append(op);ms.append(w1);
-  ms.append(el("div","b cl","2. The chat gets linked to this task automatically. Or, if you're on a computer, paste the chat's link (claude.ai/chat/…) below to link it now."));
+  ms.append(el("div","b cl","2. To make this task reopen that chat every time, paste the chat's link below once. On a computer it's in the address bar (claude.ai/chat/…). Until then, tapping the task just opens JR Tasks again."));
   box.append(ms);
   const ft=el("div","ft"),row=el("div","row"),inp=document.createElement("input");inp.placeholder="Paste the chat link (https://claude.ai/chat/…)";inp.value=(taskChatMap&&taskChatMap[id])||"";inp.style.flex="1";
   const sv=el("button","btn primary","Save");sv.type="button";
