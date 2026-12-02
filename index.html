@@ -232,7 +232,7 @@ async function api(action,data,okMsg){
   }catch(e){say("Couldn't reach the server. Check your connection and try again.")}
 }
 const patch=(t,fields,msg)=>{Object.assign(t,fields);render();return api("update",{id:t.id,fields},msg)};
-const sendTo=(t,p)=>{openEd.delete(t.id);return patch(t,{owner:p},p===BOSS?"Back on your list: "+t.text:"Sent to "+p+": "+t.text)};
+const sendTo=(t,p)=>{openEd.delete(t.id);return patch(t,{owner:p},me!==BOSS?"Passed to "+p+": "+t.text:p===BOSS?"Back on your list: "+t.text:"Sent to "+p+": "+t.text)};
 
 /* ---------- login ---------- */
 function loginView(msg){hideRail();
@@ -276,6 +276,8 @@ function row(t,{mine=false}={}){
   if(t.done)meta.append(el("span","due","Done "+fmt(t.doneAt)));
   if(boss&&mine&&!t.done){const s=el("div","send");s.append(el("span","lbl","Send to"));
     TEAM.forEach(p=>{const b=el("button",null,p);b.type="button";b.setAttribute("aria-label","Send to "+p+": "+t.text);b.addEventListener("click",()=>sendTo(t,p));s.append(b)});meta.append(s)}
+  if(!boss&&t.owner===me&&!t.done){const s=el("div","send");s.append(el("span","lbl","Pass to"));
+    PEOPLE.filter(p=>p!==me).forEach(p=>{const b=el("button",null,p);b.type="button";b.setAttribute("aria-label","Pass to "+p+": "+t.text);b.addEventListener("click",()=>sendTo(t,p));s.append(b)});meta.append(s)}
   if(boss){const ed=el("button","link",openEd.has(t.id)?"Close":"Edit");ed.type="button";
     ed.addEventListener("click",()=>{openEd.has(t.id)?openEd.delete(t.id):openEd.add(t.id);render()});meta.append(ed)}
   if(boss&&!t.done){const ak=el("button","link",askOpen.has(t.id)?"Close":"Ask Claude");ak.type="button";ak.addEventListener("click",()=>{askOpen.has(t.id)?askOpen.delete(t.id):askOpen.add(t.id);render();const f=$("ask-"+t.id);if(f)f.focus()});meta.append(ak)}
@@ -321,6 +323,24 @@ function list(items,opts,emptyText,section){const ul=el("ul","list"+(opts.big?" 
   sortable(ul,{section});return ul}
 
 /* ---------- views ---------- */
+/* Team members add tasks for themselves or for anyone else on the team. */
+let teamFor=null;
+function teamAddBox(){
+  if(!teamFor)teamFor=me;
+  const f=el("form","add");f.autocomplete="off";
+  const top=el("div","top");const inp=document.createElement("input");inp.id="newText-team";inp.placeholder=teamFor===me?"Add a task for yourself…":"Add a task for "+teamFor+"…";
+  inp.setAttribute("aria-label","New task");inp.enterKeyHint="send";
+  const go=el("button","btn primary","Add");go.type="submit";top.append(inp,go);f.append(top);
+  const opts=el("div","opts");const who=el("div","chips");
+  const drawW=()=>{who.innerHTML="";[me].concat(PEOPLE.filter(p=>p!==me)).forEach(p=>{const b=el("button",null,p===me?"Me":p);b.type="button";b.setAttribute("aria-pressed",String(p===teamFor));
+    b.addEventListener("click",()=>{teamFor=p;drawW();inp.placeholder=p===me?"Add a task for yourself…":"Add a task for "+p+"…";inp.focus()});who.append(b)})};drawW();
+  const notes=document.createElement("input");notes.id="newNotes-team";notes.placeholder="Notes (optional)";
+  opts.append(who,notes);f.append(opts);
+  f.addEventListener("submit",async e=>{e.preventDefault();const text=inp.value.trim();if(!text)return;const to=teamFor;
+    inp.value="";const n=notes.value.trim();notes.value="";
+    await api("add",{owner:to,text,notes:n},to===me?"Added to your list.":"Sent to "+to+".")});
+  return f;
+}
 function addBox(forWho){
   const f=el("form","add");f.autocomplete="off";
   const top=el("div","top");const inp=document.createElement("input");inp.id="newText-"+forWho;inp.placeholder=forWho===BOSS?"Add a task…":"Add a task for "+forWho+"…";
@@ -362,7 +382,7 @@ function personView(m,p){
   const theirs=tasks.filter(t=>t.owner===p);
   const bar=el("div","bar");bar.append(el("h2",null,me===BOSS?p+"'s tasks":"Hi "+p+" — your tasks"));
   const pr=el("button","btn","Print my sheet");if(me===BOSS)pr.textContent="Print "+p+"'s sheet";pr.type="button";pr.addEventListener("click",()=>printSheets([p]));bar.append(pr);m.append(bar);
-  if(me===BOSS)m.append(addBox(p));
+  if(me===BOSS)m.append(addBox(p));else if(p===me)m.append(teamAddBox());
   const isUv=t=>t.category==="Unvault email";
   m.append(list(theirs.filter(t=>!t.done&&!isUv(t)).sort(sortOpen),{big:true},me===BOSS?"Nothing extra for "+p+".":"Nothing extra right now. Nice work!"));
   const uv=theirs.filter(t=>!t.done&&isUv(t)).sort(sortOpen);
