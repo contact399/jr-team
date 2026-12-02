@@ -7,8 +7,8 @@
   var CATEGORIES = ['Sales', 'Bills', 'Expenses', 'Taxes', 'Owner / personal', 'Transfers',
     'Credit card payments', 'Other income / refunds', 'Loans', 'Paid for others', 'Adjustments'];
   var TYPES = {
-    'Sales': ['Sales receipt', 'Platform payout', 'Returned deposit'],
-    'Bills': ['Supplier invoice', 'Auction purchase', 'Memo / consignment'],
+    'Sales': ['Sales receipt', 'Platform payout', 'Returned deposit', 'Melt lot'],
+    'Bills': ['Supplier invoice', 'Auction purchase', 'Memo / consignment', 'Unvault PO', 'Melt lot'],
     'Expenses': ['Software & subscriptions', 'Travel', 'Travel & local transport', 'Meals', 'Shipping & insurance',
       'Bank fees', 'Card processing fees', 'Payroll', 'Trade shows', 'Phone', 'Advertising', 'Tools & supplies',
       'Grading / lab fees', 'Petty cash — office expenses', 'Rent / office', 'Office supplies', 'Dues & memberships',
@@ -25,6 +25,41 @@
   };
   var LOAN_DIR = { 'Lent money': 'out', 'Borrowed': 'in', 'Repayment received': 'in', 'We repaid': 'out', 'Paid for them': 'out', 'Paid back to us': 'in' };
   var UPLOADIFY_CATS = ['Sales', 'Bills'];
+  var ZOHO_ONLY_TYPES = ['Melt lot'];   // Sales/Bills types that never go to Uploadify (melt goes in lots, not items)
+
+  /* ---------- where each line gets recorded ---------- */
+  // Rule: anything physical → Uploadify (then synced to Zoho); everything else → Zoho only.
+  function goesTo(category, type) {
+    if (type === 'Melt lot') return category === 'Sales' ? 'Zoho only · invoice to refinery, per lot #' : 'Zoho only · bill from Sonalore, per lot #';
+    switch (category) {
+      case 'Sales': return type === 'Platform payout' ? 'Zoho · match to the platform payout' : 'Uploadify invoice → syncs to Zoho';
+      case 'Bills':
+        if (type === 'Unvault PO') return 'Uploadify items + purchase (PO #) → Zoho bill';
+        if (type === 'Memo / consignment') return 'Uploadify purchase from consignor → Zoho bill';
+        return 'Uploadify purchase → Zoho bill';
+      case 'Loans': return 'Zoho only · Loans Given / Loans Taken';
+      case 'Paid for others': return 'Zoho only · Client Funds Held (your fee = Zoho invoice)';
+      case 'Expenses': case 'Taxes': return 'Zoho only · expense';
+      case 'Owner / personal': return 'Zoho only · owner draw';
+      case 'Transfers': return 'Zoho transfer · not income';
+      case 'Credit card payments': return 'Zoho · card payment';
+      case 'Other income / refunds': return 'Zoho only · other income';
+      case 'Adjustments': return 'Register only';
+      default: return '';
+    }
+  }
+  function needsUploadify(category, type) { return UPLOADIFY_CATS.indexOf(category) >= 0 && ZOHO_ONLY_TYPES.indexOf(type) < 0 && type !== 'Platform payout'; }
+  function needsZoho(category) { return !!category && category !== 'Adjustments'; }
+  // Zoho status lives at the start of the notes: "Zoho: Recorded · …" or "Zoho: Not yet · …"
+  function zohoStatus(notes) {
+    var m = String(notes || '').match(/^\s*Zoho:\s*(Recorded|Not yet)/i);
+    return m ? (/^rec/i.test(m[1]) ? 'recorded' : 'not_yet') : '';
+  }
+  function withZoho(notes, status) {
+    var rest = String(notes || '').replace(/^\s*Zoho:\s*(Recorded|Not yet)\s*(·\s*)?/i, '').trim();
+    if (!status) return rest;
+    return (status === 'recorded' ? 'Zoho: Recorded' : 'Zoho: Not yet') + (rest ? ' · ' + rest : '');
+  }
 
   /* ---------- CSV ---------- */
   function parseCSV(text) {
@@ -354,7 +389,8 @@
     });
   }
 
-  var api = { CATEGORIES: CATEGORIES, TYPES: TYPES, LOAN_DIR: LOAN_DIR, UPLOADIFY_CATS: UPLOADIFY_CATS,
+  var api = { CATEGORIES: CATEGORIES, TYPES: TYPES, LOAN_DIR: LOAN_DIR, UPLOADIFY_CATS: UPLOADIFY_CATS, ZOHO_ONLY_TYPES: ZOHO_ONLY_TYPES,
+    goesTo: goesTo, needsUploadify: needsUploadify, needsZoho: needsZoho, zohoStatus: zohoStatus, withZoho: withZoho,
     parseCSV: parseCSV, readFile: readFile, counterparty: counterparty, keyOf: keyOf, classify: classify,
     hashOf: hashOf, hashLines: hashLines, learn: learn, isoDate: isoDate, num: num, titleCase: titleCase };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.JRReg = api;
