@@ -453,9 +453,11 @@ function upCard(){
         (L.through ? '<div class="small">Covered through <b>' + esc(dShort(L.through)) + '</b>' + (L.gaps.length ? ' · <span class="out">not covered: ' + L.gaps.map(function(g){ return esc(dShort(g[0])) + (g[1] !== g[0] ? '–' + esc(dShort(g[1])) : ''); }).join(', ') + '</span>' : ' · no gaps') + '</div>' : '') + '</div>';
     }).join('') + '</div>';
 }
-function upNag(){                                  // banner when Chase hasn't been uploaded for over a week
-  var L = upLog('CH7081'); if (L.days != null && L.days <= 7) return '';
-  return '<div class="msg warn" style="cursor:pointer" data-tab="import">⚠ Chase …7081 not uploaded ' + (L.last ? 'since ' + esc(dShort(L.last.slice(0, 10))) + ' (' + L.days + ' days)' : 'yet') + '. Tap to upload.</div>';
+function upNag(){                                  // always-visible strip: when Chase was last uploaded; orange after a week
+  var L = upLog('CH7081'), late = L.days == null || L.days > 7;
+  return '<div class="msg ' + (late ? 'warn' : 'ok') + '" style="cursor:pointer;display:flex;justify-content:space-between;gap:10px;align-items:center" data-tab="import">' +
+    '<span>' + (late ? '⚠ ' : '✓ ') + 'Chase …7081 ' + (L.last ? 'uploaded ' + esc(dShort(L.last.slice(0, 10))) + ' (' + (L.days === 0 ? 'today' : L.days + 'd ago') + ')' + (L.through ? ' · covered to ' + esc(dShort(L.through)) : '') : 'never uploaded') + '</span>' +
+    '<b style="white-space:nowrap">Upload CSV / PDF ›</b></div>';
 }
 VIEWS.import = function(){
   var h = upCard() + '<div class="card"><h2>Weekly bank import</h2>' +
