@@ -295,7 +295,7 @@ function row(t,{mine=false}={}){
     PEOPLE.filter(p=>p!==me).forEach(p=>{const b=el("button",null,p);b.type="button";b.setAttribute("aria-label","Pass to "+p+": "+t.text);b.addEventListener("click",()=>sendTo(t,p));s.append(b)});meta.append(s)}
   if(boss){const ed=el("button","link",openEd.has(t.id)?"Close":"Edit");ed.type="button";
     ed.addEventListener("click",()=>{openEd.has(t.id)?openEd.delete(t.id):openEd.add(t.id);render()});meta.append(ed)}
-  if(boss&&!t.done){const n=requests.filter(q=>q.taskId===t.id).length;const ak=el("button","link",n?"Chat with Claude ("+n+")":"Ask Claude");ak.type="button";ak.addEventListener("click",()=>openChat(t.id));meta.append(ak)}
+  if(boss&&!t.done){const cu=chatUrlOf(t.id);const ak=el("button","link",cu?"Open Claude chat":"Ask Claude");ak.type="button";ak.addEventListener("click",()=>cu?window.open(cu,"_blank","noopener"):startChat(t.id));meta.append(ak)}
   const af=el("button","link",fl.length?"Add more":"Add photo / file");af.type="button";af.addEventListener("click",()=>pickFiles(t));meta.append(af);
   body.append(meta);li.append(cb,body);
   if(boss&&openEd.has(t.id))li.append(panel(t));
@@ -551,6 +551,22 @@ function linkify(node,text){String(text).split(/(https?:\/\/\S+)/).forEach((part
 function reqEl(q){const d=el("div","req"+(q.status==="Failed"?" failed":""));
   d.append(el("strong",null,q.status==="Queued"?"Claude · queued: ":q.status==="Sent to Claude"?"Claude · working on it: ":q.status==="Failed"?"Claude · couldn't finish: ":"Claude · done: "));
   d.append(document.createTextNode(q.request));if(q.result){const r=el("div","sub");linkify(r,q.result);d.append(r)}return d}
+/* ---------- One Claude chat per task: first tap starts it, later taps reopen the same chat ---------- */
+function chatUrlOf(id){const q=requests.filter(x=>x.taskId===id&&/^https:\/\/claude\.ai\//.test(String(x.chat||"")));return q.length?q[q.length-1].chat:""}
+function startChat(id){const t=tasks.find(x=>x.id===id);if(!t)return;
+  let c=$("chat");if(c)c.remove();c=el("div","chat");c.id="chat";c.addEventListener("click",e=>{if(e.target===c)c.remove()});document.body.append(c);
+  const box=el("div","box");c.append(box);const hd=el("div","hd");const ti=el("div");ti.append(el("b",null,"New Claude chat · "+t.text));ti.append(el("div","sub",t.owner+(t.notes?" · "+t.notes:"")));
+  const x=el("button","btn","Close");x.type="button";x.addEventListener("click",()=>c.remove());hd.append(ti,x);box.append(hd);
+  const ms=el("div","msgs");ms.append(el("div","b cl","This opens a Claude chat for this task with the task details loaded. Every time you tap this task again, the same chat opens. Add a first instruction, or leave it blank."));box.append(ms);
+  const ft=el("div","ft"),row=el("div","row"),ta=document.createElement("textarea");ta.rows=2;ta.placeholder="First instruction (optional)";
+  const go=el("button","btn primary","Start chat");go.type="button";
+  go.addEventListener("click",async()=>{const w=window.open("about:blank","_blank");go.disabled=true;go.textContent="Starting…";
+    const v=ta.value.trim()||"Get up to speed on this task (check my email and notes for anything related), give me a short summary, then wait for my instructions in this chat.";
+    try{const r=await call("askClaude",token,t.id,v);handle(r);
+      if(r&&r.chatUrl){if(w&&!w.closed)w.location.href=r.chatUrl;else window.open(r.chatUrl,"_blank");c.remove();render();say("Claude chat started.")}
+      else{if(w)w.close();if(r&&r.needsLink){c.remove();claudeLinkSetup()}else{say(r&&r.fireError||r&&r.error||"Claude didn't start. Try again.");go.disabled=false;go.textContent="Start chat"}}}
+    catch(e){if(w)w.close();say("Couldn't start. Try again.");go.disabled=false;go.textContent="Start chat"}});
+  row.append(ta,go);ft.append(row);box.append(ft);setTimeout(()=>ta.focus(),50)}
 /* ---------- Ask Claude chat pop-up: the whole conversation for a task, with a reply box ---------- */
 let chatId=null,chatTimer=null;
 function chatWorking(){return requests.some(q=>q.taskId===chatId&&(q.status==="Queued"||q.status==="Sent to Claude"))}
