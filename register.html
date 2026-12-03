@@ -93,7 +93,7 @@ tr.tot td{font-weight:800;border-top:2px solid var(--ink)}
 <script>
 (function(){
 'use strict';
-var C = window.JRReg, S = { tab: 'review', rows: [], accounts: [], rules: [], years: [], counts: {}, balances: {}, loans: [], imports: [] };
+var C = window.JRReg, S = { tab: 'week', rows: [], accounts: [], rules: [], years: [], counts: {}, balances: {}, loans: [], imports: [] };
 var F = { acct: '', cat: '', month: '', q: '', upl: 'to_record', limit: 200 };
 var $ = function (id) { return document.getElementById(id); };
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -121,17 +121,16 @@ function load(year){
     S.sheetUrl = r.sheetUrl; S.today = r.today;
     var ys = S.years.slice(); if (ys.indexOf(String(new Date().getFullYear())) < 0) ys.push(String(new Date().getFullYear()));
     $('year').innerHTML = ys.sort().reverse().map(function(y){ return '<option' + (y === S.year ? ' selected' : '') + '>' + y + '</option>'; }).join('');
-    if (S.tab === 'review' && !S.counts.review) S.tab = 'register';
     render(); loadDocs();
   }).catch(function(e){ $('main').innerHTML = '<div class="msg bad">' + esc(e.message) + '</div><button type="button" class="btn" data-act="reload">Try again</button>'; });
 }
 $('year').addEventListener('change', function(){ load(this.value); });
 
 /* ---------- tabs ---------- */
-var TABS = [['review','Review'],['register','Register'],['uploadify','Uploadify'],['docs','Invoices & bills'],['cash','Rokar'],['loans','Loans & owed'],['import','Import'],['reports','Reports'],['guide','Guide'],['accounts','Accounts']];
+var TABS = [['week','This week'],['review','Review'],['register','Register'],['uploadify','Uploadify'],['docs','Invoices & bills'],['cash','Rokar'],['loans','Loans & owed'],['import','Import'],['reports','Reports'],['guide','Guide'],['accounts','Accounts']];
 function renderTabs(){
   $('tabs').innerHTML = TABS.map(function(t){
-    var n = t[0] === 'review' ? S.counts.review : t[0] === 'uploadify' ? S.counts.uploadify : 0;
+    var n = t[0] === 'week' ? weekChecks().filter(function(c){ return c.st === 'bad'; }).length : t[0] === 'review' ? S.counts.review : t[0] === 'uploadify' ? S.counts.uploadify : 0;
     return '<button type="button" data-tab="' + t[0] + '"' + (S.tab === t[0] ? ' class="on" aria-current="page"' : '') + '>' + t[1] + (n ? '<span class="badge">' + n + '</span>' : '') + '</button>';
   }).join('') + '<button type="button" onclick="location.href=\'petty.html\'">Petty cash</button><button type="button" onclick="location.href=\'payroll.html\'">Payroll</button>';
 }
@@ -221,7 +220,7 @@ VIEWS.uploadify = function(){
 /* ---------- Invoices & bills: link several payments to one Uploadify invoice (money in) or bill (money out) ---------- */
 S.docs = [];
 var DF = { kind: 'invoice', st: 'open' }, GRP = null;
-function loadDocs(){ return call('docs').then(function(r){ S.docs = r.docs || []; if (S.tab === 'docs' || S.tab === 'uploadify') render(); }).catch(function(){}); }
+function loadDocs(){ return call('docs').then(function(r){ S.docs = r.docs || []; if (S.tab === 'docs' || S.tab === 'uploadify' || S.tab === 'week') render(); }).catch(function(){}); }
 function nm(s){ return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
 function sameParty(a, b){ a = nm(a); b = nm(b); if (!a || !b) return false; if (a === b || a.indexOf(b) >= 0 || b.indexOf(a) >= 0) return true; return a.split(' ')[0].length > 2 && a.split(' ')[0] === b.split(' ')[0]; }
 function docOf(payId){ for (var i = 0; i < S.docs.length; i++) if (S.docs[i].pays.some(function(p){ return p.id === payId; })) return S.docs[i]; return null; }
@@ -475,6 +474,61 @@ VIEWS.import = function(){
   return h;
 };
 
+/* ---------- This week: a checklist that ticks itself from the register's own data ---------- */
+// Weeks run Saturday–Friday (same as the upload log). Each check is done / warn / bad and links to the tab that fixes it.
+function weekBounds(){ var d = new Date(today() + 'T12:00:00'); d.setDate(d.getDate() + ((5 - d.getDay() + 7) % 7)); var fri = dIso(d); return { start: dAdd(fri, -6), fri: fri }; }
+function weekChecks(){
+  if (!S.accounts.length) return [];
+  var W = weekBounds(), live = S.rows.filter(function(r){ return r.status !== 'void'; }), out = [];
+  function add(id, st, title, detail, tab){ out.push({ id: id, st: st, title: title, detail: detail, tab: tab }); }
+  // 1. bank files uploaded this week, no uncovered days
+  var miss = [], gaps = [];
+  upAccounts().forEach(function(a){ var L = upLog(a.key), cur = L.weeks.filter(function(w){ return w.current; })[0];
+    if (!cur || !cur.done) miss.push(a.name); else if (L.gaps.length) gaps.push(a.name); });
+  add('import', miss.length ? 'bad' : gaps.length ? 'warn' : 'ok', 'Bank files uploaded',
+    miss.length ? 'Not uploaded this week: ' + miss.join(', ') : gaps.length ? 'Uploaded, but some days are not covered: ' + gaps.join(', ') : 'All accounts uploaded this week', 'import');
+  // 2. register balance = bank balance
+  var off = S.accounts.filter(function(a){ var bb = a.lastBalance; return a.kind !== 'card' && a.kind !== 'cash' && bb !== '' && bb != null && Math.abs((S.balances[a.key] || 0) - Number(bb)) > 0.009; });
+  add('balance', off.length ? 'bad' : 'ok', 'Balances match the bank', off.length ? 'Does not match: ' + off.map(function(a){ return a.name; }).join(', ') + ' — a line is missing or doubled. Tell Karan.' : 'Register and bank agree', 'import');
+  // 3. every line sorted
+  var nr = S.counts.review || 0;
+  add('review', nr ? 'bad' : 'ok', 'Every line sorted', nr ? nr + ' line' + (nr === 1 ? '' : 's') + ' still to sort in Review' : 'Review is empty', 'review');
+  // 4. Uploadify matched
+  var tr = live.filter(function(r){ return r.uploadify === 'to_record'; }).length, qb = live.filter(function(r){ return /^bill_(expense|nonstock)$/.test(r.uploadify); }).length;
+  add('uploadify', tr ? 'bad' : qb ? 'warn' : 'ok', 'Uploadify matched',
+    tr ? tr + ' line' + (tr === 1 ? '' : 's') + ' still “To record” in Uploadify' + (qb ? ' · ' + qb + ' bill' + (qb === 1 ? '' : 's') + ' queued' : '') : qb ? qb + ' bill' + (qb === 1 ? '' : 's') + ' queued — ask Claude to “do my Uploadify bills”' : 'Nothing left to record', 'uploadify');
+  // 5. payments linked to their invoice / bill (last 60 days, sales receipts and stock bills only)
+  var since = dAdd(today(), -60), unl = live.filter(function(r){ return r.date >= since && ((r.category === 'Sales' && r.type === 'Sales receipt') || (r.category === 'Bills' && r.type && r.type !== 'Melt lot')) && !docOf(r.id); }).length;
+  add('docs', unl ? 'warn' : 'ok', 'Payments linked to invoices & bills', unl ? unl + ' payment' + (unl === 1 ? '' : 's') + ' from the last 60 days not linked to an invoice or bill' : 'All recent payments linked', 'docs');
+  // 6. Rokar counted this week
+  var cnt = live.filter(function(r){ return r.account === 'CASH' && r.type === 'Cash count' && r.date >= W.start && r.date <= W.fri; }).length;
+  add('rokar', cnt ? 'ok' : 'bad', 'Rokar counted', cnt ? 'Counted this week' : 'Not counted this week — tap Count Rokar', 'cash');
+  // 7. Zoho up to date (last 4 weeks)
+  var z4 = dAdd(W.start, -21), nz = live.filter(function(r){ return r.date >= z4 && C.needsZoho(r.category) && C.zohoStatus(r.notes) !== 'recorded'; }).length;
+  add('zoho', nz ? 'warn' : 'ok', 'Zoho up to date', nz ? nz + ' line' + (nz === 1 ? '' : 's') + ' from the last 4 weeks not marked “Recorded in Zoho”' : 'Last 4 weeks all in Zoho', 'register');
+  // 8. paid-for-others not billed
+  var nb = S.loans.filter(function(r){ return r.status !== 'void' && r.category === 'Paid for others' && r.type === 'Paid for them' && r.billed !== 'billed'; }).length;
+  add('others', nb ? 'warn' : 'ok', 'Clients billed for money we paid', nb ? nb + ' payment' + (nb === 1 ? '' : 's') + ' made for clients not billed yet' : 'Nothing waiting to bill', 'loans');
+  return out;
+}
+VIEWS.week = function(){
+  var W = weekBounds(), list = weekChecks(), done = list.filter(function(c){ return c.st === 'ok'; }).length, bad = list.filter(function(c){ return c.st === 'bad'; }).length;
+  var ico = { ok: ['✓', 'var(--ok)', 'var(--ok-soft)'], warn: ['!', 'var(--warn)', 'var(--warn-soft)'], bad: ['✗', 'var(--bad)', 'var(--bad-soft)'] };
+  return '<div class="msg ' + (bad ? 'bad' : done === list.length ? 'ok' : 'warn') + '"><b>' + (bad ? 'Week not finished' : done === list.length ? 'All done for the week' : 'Done, with things to look at') + '</b> · ' + done + ' of ' + list.length + ' checks green · week ' + esc(dShort(W.start)) + '–' + esc(dShort(W.fri)) + '</div>' +
+    '<div class="card">' + list.map(function(c){ var i = ico[c.st];
+      return '<div style="display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)">' +
+        '<span aria-hidden="true" style="flex:none;width:28px;height:28px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-weight:700;background:' + i[2] + ';color:' + i[1] + '">' + i[0] + '</span>' +
+        '<div style="flex:1;min-width:0"><b>' + esc(c.title) + '</b><div class="small muted">' + esc(c.detail) + '</div></div>' +
+        (c.st === 'ok' ? '' : '<button type="button" class="btn ghost sm" data-tab="' + c.tab + '">Fix ›</button>') + '</div>'; }).join('') + '</div>' +
+    '<button type="button" class="btn full" data-act="weekCopy">Copy summary for WhatsApp</button>' +
+    '<p class="small muted">Red must be fixed before the week counts as done. Orange means look at it, or leave it for Karan. Everything updates on its own as you work — nothing to tick by hand.</p>';
+};
+function weekCopy(){
+  var W = weekBounds(), list = weekChecks(), mk = { ok: '✅', warn: '🟠', bad: '❌' };
+  var t = 'Register · week ' + dShort(W.start) + '–' + dShort(W.fri) + '\n' + list.map(function(c){ return mk[c.st] + ' ' + c.title + ': ' + c.detail; }).join('\n');
+  (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function(){ toast('Copied — paste it in WhatsApp'); }, function(){ openSheet('<h3>Summary</h3><textarea rows="10" style="width:100%">' + esc(t) + '</textarea><button type="button" class="btn ghost" data-act="close" style="margin-top:8px">Close</button>'); });
+}
+
 VIEWS.reports = function(){
   var rows = S.rows.filter(function(r){ return r.date.slice(0,4) === S.year && r.status !== 'void'; });
   var cats = ['Sales','Bills','Expenses','Taxes','Owner / personal','Credit card payments','Other income / refunds'], m = {}, mons = [];
@@ -499,7 +553,7 @@ VIEWS.reports = function(){
 VIEWS.guide = function(){
   function sec(t, items){ return '<div class="card"><h2>' + esc(t) + '</h2><ul style="margin:0;padding-left:18px;line-height:1.55">' + items.map(function(x){ return '<li style="margin:0 0 6px">' + x + '</li>'; }).join('') + '</ul></div>'; }
   var h = '<div class="card"><h2>The one rule</h2><p style="margin:0;line-height:1.55"><b>Anything physical goes in Uploadify</b> (it then syncs to Zoho). <b>Everything else goes to Zoho only.</b> The register tracks the money and tells you where each line goes; it never creates Uploadify items itself.</p></div>';
-  h = '<div class="card"><h2>Where to add, where to review</h2>' + '<div class="tbl"><table>' + [['Import','Where you <b>add</b> bank and card statements (Chase CSV or PDF, Bank of America). Pick which account the file is from. Every Friday.'],['+ Add (bottom right)','Where you <b>add</b> anything that isn’t in a bank file: Rokar cash in/out, a loan, money paid for someone, or a check / wire you want in before the statement arrives.'],['Review','Where you <b>review</b> new lines from imports. Give each one a category and type; the number on the tab is how many are left.'],['Register','Every line, with search and filters. Tap a line to fix it, void it, or change where it goes.'],['Uploadify','Lines that still need matching in Uploadify (to record), plus bills queued to enter there. Review and tick them off here.'],['Invoices & bills','Where you <b>add</b> an invoice or bill record, attach the PDF or photo, link payments to it and see the balance still owed. Also group several payments into one invoice.'],['Rokar','The cash book: cash in and out, and Count Rokar to check the cash on hand matches.'],['Loans & owed','Who owes us, who we owe, and money paid for others that still needs billing.'],['Reports','Year totals by month, expenses by type, top customers and suppliers, and the CSV for the accountant.'],['Guide','This page.'],['Accounts','Your bank, card, wallet and cash accounts, plus the monthly backup.']].map(function(r){ return '<tr><td style="white-space:normal;width:38%"><b>' + r[0] + '</b></td><td style="white-space:normal">' + r[1] + '</td></tr>'; }).join('') + '</table></div>' + '</div>' + h;
+  h = '<div class="card"><h2>Where to add, where to review</h2>' + '<div class="tbl"><table>' + [['This week','<b>Start here.</b> A checklist that ticks itself from the register: files uploaded, lines sorted, Uploadify matched, Rokar counted, Zoho done. Red = must fix; Fix › takes you there. Copy summary sends the status to Karan.'],['Import','Where you <b>add</b> bank and card statements (Chase CSV or PDF, Bank of America). Pick which account the file is from. Every Friday.'],['+ Add (bottom right)','Where you <b>add</b> anything that isn’t in a bank file: Rokar cash in/out, a loan, money paid for someone, or a check / wire you want in before the statement arrives.'],['Review','Where you <b>review</b> new lines from imports. Give each one a category and type; the number on the tab is how many are left.'],['Register','Every line, with search and filters. Tap a line to fix it, void it, or change where it goes.'],['Uploadify','Lines that still need matching in Uploadify (to record), plus bills queued to enter there. Review and tick them off here.'],['Invoices & bills','Where you <b>add</b> an invoice or bill record, attach the PDF or photo, link payments to it and see the balance still owed. Also group several payments into one invoice.'],['Rokar','The cash book: cash in and out, and Count Rokar to check the cash on hand matches.'],['Loans & owed','Who owes us, who we owe, and money paid for others that still needs billing.'],['Reports','Year totals by month, expenses by type, top customers and suppliers, and the CSV for the accountant.'],['Guide','This page.'],['Accounts','Your bank, card, wallet and cash accounts, plus the monthly backup.']].map(function(r){ return '<tr><td style="white-space:normal;width:38%"><b>' + r[0] + '</b></td><td style="white-space:normal">' + r[1] + '</td></tr>'; }).join('') + '</table></div>' + '</div>' + h;
   h += '<div class="card"><h2>What each box means · a line (tap any line)</h2>' + '<div class="tbl"><table>' + [['Date','The day the money moved (as on the statement).'],['Amount ($)','Always a positive number. Money in / Money out says which way it went.'],['Account','Which bank, card, wallet or the Rokar the money went through.'],['In / out','Money in = received. Money out = paid.'],['Category','The big group (Sales, Bills, Expenses, Loans…). It decides where the line gets recorded.'],['Type','The detail inside the category (e.g. Bills → Unvault PO). The <i>Goes to</i> line under it shows where to record it.'],['Who','Customer, vendor or person. Start typing to pick an existing name; + Add for a new one.'],['Check # / ref','Check number or wire reference, so the payment can be matched.'],['Uploadify','Not for Uploadify · To record (still to match in Uploadify) · Recorded (matched) · Bill queued (expense / non-stock, still to enter as an Uploadify purchase) · Bill entered.'],['Zoho','Not yet in Zoho / Recorded in Zoho. Set it once the line is in Zoho.'],['Billed to them?','Only for Paid for others: whether you’ve invoiced the person yet.'],['Notes','Anything useful: invoice #, SKUs, what it was for.'],['Always sort … like this','Tick it to save a rule, so future lines from the same payee get the same category, type and name.'],['Send to Uploadify as a bill','For a payment out: queue it to be entered in Uploadify as an expense or non-stock purchase.'],['Void this line','Cancels a wrong or duplicate line without deleting it. Un-void brings it back.']].map(function(r){ return '<tr><td style="white-space:normal;width:38%"><b>' + r[0] + '</b></td><td style="white-space:normal">' + r[1] + '</td></tr>'; }).join('') + '</table></div>' + '</div>';
   h += '<div class="card"><h2>What each box means · other forms</h2>' + '<div class="tbl"><table>' + [['Rokar / Loan / Paid for others / Check-wire','(+ Add) Picks what kind of entry you’re adding; the boxes below change to match.'],['What happened?','(Loan) Lent money, Borrowed, Repayment received, We repaid. in / out shows the money direction.'],['Paid from / into','(Loan, Paid for others) Which account the money left or arrived in. A bank entry is matched to the statement line later, not added twice.'],['Uploadify invoice / bill # (if made)','(Invoices & bills) The number from Uploadify, if it already exists there.'],['Total ($)','(Invoices & bills) The full invoice or bill amount; payments linked to it count down the balance.'],['Attach / upload the bill','(Invoices & bills) Photo or PDF of the document, kept with the record.'],['Counted amount ($)','(Count Rokar) The cash you actually counted; the difference is saved as an adjustment.'],['Which account is this?','(Import) The account the statement file belongs to.'],['Short code / Kind / Personal card?','(Accounts) A short ID like CH4417; checking, savings, card, wallet or cash; and whether it’s a personal card where only business lines count.']].map(function(r){ return '<tr><td style="white-space:normal;width:38%"><b>' + r[0] + '</b></td><td style="white-space:normal">' + r[1] + '</td></tr>'; }).join('') + '</table></div>' + '</div>';
   h += '<div class="card"><h2>The number boxes</h2>' + '<div class="tbl"><table>' + [['Money in / Money out / Lines','Totals for what’s shown on screen.'],['Sales · Bills · Sales − bills','(Reports) Sales received, purchases paid, and the gap between them for the year.'],['Expenses · Taxes paid','(Reports) Business expenses and taxes paid for the year.'],['Owed to us · We owe','(Loans & owed) Open loan balances each way.'],['Their money we hold · Owed back to us · Not billed yet','(Loans & owed) Paid for others: what we hold for clients, what they still owe us back, and what hasn’t been invoiced.']].map(function(r){ return '<tr><td style="white-space:normal;width:38%"><b>' + r[0] + '</b></td><td style="white-space:normal">' + r[1] + '</td></tr>'; }).join('') + '</table></div>' + '</div>';
@@ -812,7 +866,9 @@ function countForm(){
 function countSave(btn){
   var c = C.num($('f-count').value); if (!isFinite(c)) return toast('Type the counted amount', 1);
   var diff = Math.round((c - (S.balances.CASH || 0)) * 100) / 100;
-  if (Math.abs(diff) < 0.005) { closeSheet(); return toast('Matches the register. Nothing to change.'); }
+  if (Math.abs(diff) < 0.005) { btn.disabled = true;               // still log the count (as $0) so This week sees it
+    return call('add', [{ date: $('f-date').value, account: 'CASH', dir: 'in', amount: 0, category: 'Adjustments', type: 'Cash count', party: 'Cash count', notes: 'Counted ' + money(c) + ', matches the register', uploadify: '', source: 'manual' }])
+      .then(function(r){ upsert(r); closeSheet(); toast('Matches the register. Count saved.'); render(); }, function(){ closeSheet(); toast('Matches the register.'); }); }
   btn.disabled = true;
   call('add', [{ date: $('f-date').value, account: 'CASH', dir: diff > 0 ? 'in' : 'out', amount: Math.abs(diff), category: 'Adjustments', type: 'Cash count', party: 'Cash count', notes: 'Counted ' + money(c) + ', register said ' + money(S.balances.CASH || 0), uploadify: '', source: 'manual' }])
     .then(function(r){ upsert(r); bumpBal(r); closeSheet(); toast('Rokar set to ' + money(c)); render(); }).catch(function(x){ toast(x.message, 1); btn.disabled = false; });
@@ -950,6 +1006,7 @@ document.addEventListener('click', function(e){
   if (/^(dfk|dfs|doc)/.test(act)) return docAct(act, b);
   if (act === 'ppPick' || act === 'ppAdd') return ppAct(act, b);
   if (act === 'reload') return load(S.year);
+  if (act === 'weekCopy') return weekCopy();
   if (act === 'add') return addForm(b.getAttribute('data-kind') || (S.tab === 'loans' ? 'loan' : 'cash'), { party: b.getAttribute('data-party') || '', back: b.getAttribute('data-back') === '1' });
   if (act === 'otype') { ED.othersType = b.getAttribute('data-v'); b.parentNode.querySelectorAll('button').forEach(function(x){ x.classList.toggle('on', x === b); }); return; }
   if (act === 'billed') return quickSet(id, { billed: 'billed' }, 'Marked billed');
