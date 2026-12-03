@@ -137,12 +137,15 @@ var MOD_PUSH = (function () {
     }).filter(function (t) { return t.id && t.text && !t.done && TEAM.indexOf(t.owner) >= 0; });
   }
   /* quiet = true marks everything as already announced (first setup). Returns what was sent. */
+  /* No shared lock here: this runs every minute, and holding the script lock made every save in the app
+     wait behind it. Only this trigger writes push.SEEN, so it needs no lock; notify_ locks briefly itself. */
   function scan(quiet) {
-    return lock_(function () {
+    return (function () {
       var open = openTeamTasks_(), seen = json_('push.SEEN', null), first = !Array.isArray(seen);
       seen = first ? [] : seen;
       var fresh = open.filter(function (t) { return seen.indexOf(t.id + '|' + t.owner) < 0; });
-      P.setProperty('push.SEEN', JSON.stringify(open.map(function (t) { return t.id + '|' + t.owner; })));   // only open tasks are kept
+      var next = JSON.stringify(open.map(function (t) { return t.id + '|' + t.owner; }));   // only open tasks are kept
+      if (first || fresh.length || next !== JSON.stringify(seen)) P.setProperty('push.SEEN', next);
       if (quiet || first) return { announced: 0, marked: open.length };
       var by = {}; fresh.forEach(function (t) { (by[t.owner] = by[t.owner] || []).push(t); });
       var out = { announced: 0, people: {} };
@@ -156,7 +159,7 @@ var MOD_PUSH = (function () {
         var r = notify_(who, msgs); out.people[who] = r; out.announced += list.length;
       });
       return out;
-    });
+    })();
   }
   return { key: key, subscribe: subscribe, unsubscribe: unsubscribe, test: test, scan: scan, _notify: notify_ };
 })();
