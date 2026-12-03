@@ -1,7 +1,30 @@
-/* Service worker: lets the phone add the app to the home screen and shows task alerts. Always uses the network. */
-self.addEventListener('install', function () { self.skipWaiting(); });
-self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim()); });
-self.addEventListener('fetch', function () { /* network only */ });
+/* Service worker: home-screen app, task alerts, and offline opening.
+   Pages always come fresh from the network; the last copy is kept so the app still opens with no signal. */
+var CACHE = 'jr-pages-v1';
+var PAGES = ['index.html', 'register.html', 'petty.html', 'payroll.html', 'calls.html', 'captions.html', 'bins.html', 'melt.html', 'pearl.html',
+  'auction.html', 'jr.js', 'register-core.js', 'bins-ns.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+self.addEventListener('install', function (e) {
+  self.skipWaiting();
+  e.waitUntil(caches.open(CACHE).then(function (c) { return Promise.all(PAGES.map(function (u) { return c.add(u).catch(function () {}); })); }));
+});
+self.addEventListener('activate', function (e) {
+  e.waitUntil(caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return /^jr-pages-/.test(k) && k !== CACHE; }).map(function (k) { return caches.delete(k); })); })
+    .then(function () { return self.clients.claim(); }));
+});
+self.addEventListener('fetch', function (e) {
+  var r = e.request;
+  if (r.method !== 'GET') return;
+  var u = new URL(r.url);
+  if (u.origin !== self.location.origin) return;               // server calls and other sites: untouched
+  e.respondWith(fetch(r).then(function (res) {
+    if (res && res.ok) { var cp = res.clone(); caches.open(CACHE).then(function (c) { c.put(u.origin + u.pathname, cp); }); }
+    return res;
+  }).catch(function () {
+    return caches.match(u.origin + u.pathname).then(function (m) {
+      return m || (r.mode === 'navigate' ? caches.match(u.origin + '/index.html') : undefined) || new Response('Offline', { status: 503 });
+    });
+  }));
+});
 
 /* A task alert from the JR Team server (see backend/Push.gs). */
 self.addEventListener('push', function (e) {

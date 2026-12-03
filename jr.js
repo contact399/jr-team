@@ -18,6 +18,23 @@
     { id: 'payroll', label: 'Payroll', href: 'payroll.html', sub: 'reg' }   // shown on its own only to people without Register
   ];
   var PENDING = ['jr_outbox', 'jr_outbox_failed', 'jr_bag_draft', 'jr_prescan_sess', 'jr_p2_draft'];   // unsaved work
+  /* Offline: read calls keep their last answer on this phone (cleared at sign-out) */
+  var READS = /^(boot|getAll|docs|uploadStatus|readNotes|yearRows|II_bootstrap|II_countList|BT_binContents|taskChats|meta|list)$/;
+  function cacheKey(mod, fn, args) { return 'jr_rc_' + mod + '_' + fn + '_' + JSON.stringify(args || []).slice(0, 200); }
+  function offlineBar(on) {
+    try {
+      var b = document.getElementById('jr-offline');
+      if (!on) { if (b) b.remove(); return; }
+      if (b) return;
+      b = document.createElement('div'); b.id = 'jr-offline';
+      b.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:9999;background:#7a5b12;color:#fff;font:600 13px system-ui,sans-serif;padding:9px 12px calc(9px + env(safe-area-inset-bottom,0px));text-align:center';
+      b.textContent = 'No signal · showing what was last loaded. Changes won’t save until you’re back online.';
+      document.body.appendChild(b);
+    } catch (e) {}
+  }
+  window.addEventListener('online', function () { offlineBar(false); });
+  window.addEventListener('offline', function () { offlineBar(true); });
+  if (navigator.onLine === false) setTimeout(function () { offlineBar(true); }, 0);
   function get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} }
 
@@ -50,8 +67,12 @@
         if (!r.ok) throw new Error('Server error (' + r.status + '). Try again.');
         return r.json();
       }, function () {
+        var c = READS.test(fn) ? get(cacheKey(mod, fn, args)) : null;   // no signal: show the last copy we have
+        if (c) { offlineBar(true); try { var o = JSON.parse(c); o._offline = true; return { ok: true, r: o }; } catch (e) {} }
+        offlineBar(true);
         throw new Error('No connection. Check your internet and try again.');
       }).then(function (j) {
+        if (j.ok && !(j.r && j.r._offline)) { offlineBar(false); if (READS.test(fn)) set(cacheKey(mod, fn, args), JSON.stringify(j.r)); }
         if (j.ok) return j.r;
         if (j.e === 'AUTH' || /SESSION_EXPIRED|PIN: Please sign in/.test(j.e || '')) { JR.signOut(); throw new Error('Please sign in again.'); }
         throw new Error(j.e || 'Something went wrong.');
@@ -290,7 +311,7 @@
   if (JR.token()) setTimeout(pushOnce, 2500);
 
   /* lets the phone add it to the home screen */
-  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
   }
 })();
