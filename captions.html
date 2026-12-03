@@ -135,6 +135,9 @@ main{padding-bottom:calc(60px + env(safe-area-inset-bottom,0px))}
       <span class="chip" data-v="Story">Story</span>
     </div>
 
+    <label for="price">Price for WhatsApp (optional)</label>
+    <input id="price" type="text" inputmode="decimal" placeholder="e.g. 2,450 — leave empty for “DM for details”">
+
     <label>Notes (optional)</label>
     <div class="chips" id="noteChips">
       <span class="chip" data-v="new arrival">New arrival</span>
@@ -282,6 +285,13 @@ async function videoFrames(file, n) {
 /* ---------- Generate ---------- */
 $('sku').addEventListener('input', updateGo); $('notes').addEventListener('input', updateGo);
 function isNs() { return document.querySelector('#modeChips .chip.on').dataset.v === 'ns'; }
+function priceNote() {
+  const raw = $('price').value.trim().replace(/^\$/, '');
+  if (!raw) return 'WhatsApp caption: no price given, so end the key specs with "Price: DM for details" (no price anywhere)';
+  const n = Number(raw.replace(/,/g, ''));
+  const shown = isFinite(n) && n > 0 ? '$' + n.toLocaleString('en-US', { maximumFractionDigits: 2 }) : raw;
+  return 'WhatsApp caption: Karan OKs showing the price. Add a line "Price: ' + shown + '" right after the key specs line. Keep prices out of the Post, Reel and Story';
+}
 function updateGo() { $('goBtn').disabled = !(FRAMES.length && (isNs() ? $('ns_what').value.trim() : ($('sku').value.trim() || $('notes').value.trim() || document.querySelector('#noteChips .chip.on')))); }
 /* Not-in-stock pieces: the details become the facts Claude writes from (the no-SKU rules in the caption task). */
 document.getElementById('modeChips').addEventListener('click', e => { const c = e.target.closest('.chip'); if (!c) return;
@@ -303,7 +313,8 @@ $('goBtn').onclick = () => {
   $('status').textContent = 'Checking the SKU and sending…';
   const format = document.querySelector('#formatChips .chip.on').dataset.v;
   const notes = (isNs() ? [nsDetails()] : []).concat([...document.querySelectorAll('#noteChips .chip.on')].map(c => c.dataset.v))
-    .concat($('notes').value.trim() ? [$('notes').value.trim()] : []).join('; ');
+    .concat($('notes').value.trim() ? [$('notes').value.trim()] : [])
+    .concat([priceNote()]).join('; ');
   google.script.run
     .withSuccessHandler(r => {
       updateGo();
@@ -370,7 +381,7 @@ function render(r) {
 }
 
 function clearForm() {
-  $('sku').value = ''; $('notes').value = ''; ['ns_what','ns_metal','ns_stone','ns_other','ns_era','ns_cert'].forEach(id => $(id).value = ''); document.querySelectorAll('#nsNat .chip').forEach(x => x.classList.remove('on')); FRAMES = []; $('thumbs').innerHTML = '';
+  $('sku').value = ''; $('notes').value = ''; $('price').value = ''; ['ns_what','ns_metal','ns_stone','ns_other','ns_era','ns_cert'].forEach(id => $(id).value = ''); document.querySelectorAll('#nsNat .chip').forEach(x => x.classList.remove('on')); FRAMES = []; $('thumbs').innerHTML = '';
   $('file').value = ''; $('drop').textContent = 'Tap to choose a video or photos'; $('drop').classList.remove('has');
   document.querySelectorAll('#noteChips .chip').forEach(c => c.classList.remove('on'));
   updateGo();
