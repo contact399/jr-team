@@ -128,7 +128,7 @@ function load(year){
 $('year').addEventListener('change', function(){ load(this.value); });
 
 /* ---------- tabs ---------- */
-var TABS = [['review','Review'],['register','Register'],['uploadify','Uploadify'],['docs','Invoices & bills'],['cash','Rokar'],['loans','Loans & owed'],['import','Import'],['reports','Reports'],['accounts','Accounts']];
+var TABS = [['review','Review'],['register','Register'],['uploadify','Uploadify'],['docs','Invoices & bills'],['cash','Rokar'],['loans','Loans & owed'],['import','Import'],['reports','Reports'],['guide','Guide'],['accounts','Accounts']];
 function renderTabs(){
   $('tabs').innerHTML = TABS.map(function(t){
     var n = t[0] === 'review' ? S.counts.review : t[0] === 'uploadify' ? S.counts.uploadify : 0;
@@ -494,6 +494,40 @@ VIEWS.reports = function(){
   h += top('Expenses', 40, 'Expenses by type') + top('Sales', 25, 'Top customers') + top('Bills', 25, 'Top suppliers');
   h += '<button type="button" class="btn ghost full" data-act="csvYear">Download ' + esc(S.year) + ' for the accountant (CSV)</button>';
   return h;
+};
+
+VIEWS.guide = function(){
+  function sec(t, items){ return '<div class="card"><h2>' + esc(t) + '</h2><ul style="margin:0;padding-left:18px;line-height:1.55">' + items.map(function(x){ return '<li style="margin:0 0 6px">' + x + '</li>'; }).join('') + '</ul></div>'; }
+  var h = '<div class="card"><h2>The one rule</h2><p style="margin:0;line-height:1.55"><b>Anything physical goes in Uploadify</b> (it then syncs to Zoho). <b>Everything else goes to Zoho only.</b> The register tracks the money and tells you where each line goes; it never creates Uploadify items itself.</p></div>';
+  h += sec('Deal by deal', [
+    '<b>Selling our own stock</b> → Uploadify invoice (sales channel always NYC). The payment is matched to that invoice.',
+    '<b>Buying stock from a supplier or at auction</b> → Uploadify purchase from the vendor, then Zoho bill.',
+    '<b>Memo / consignment goods</b> → Uploadify purchase from the consignor, then Zoho bill when we keep or sell it.',
+    '<b>Items we buy from Unvault to keep</b> → their own PO, billed separately: Uploadify items + purchase with the PO #, then Zoho bill.',
+    '<b>Broker deals / buying for a client</b> → Zoho only. Money we pay out for them is <i>Paid for others</i> (Client Funds Held); our fee is a Zoho invoice.',
+    '<b>Melt for Sonalore</b> → never Uploadify (it all goes in lots). A bill from Sonalore and an invoice to the refinery (Elemetal), both by lot #.',
+    '<b>1stDibs / Shopify payouts</b> → Zoho, matched to the platform payout (the sale itself is already an Uploadify invoice).',
+    '<b>New item created in Uploadify</b> → always record a purchase for it too, with its cost and vendor (add the vendor if new).'
+  ]);
+  h += sec('Money that isn’t a sale or purchase', [
+    '<b>Loans</b> (lent, borrowed, repaid) → Zoho only: Loans Given / Loans Taken. Track who owes what in the <i>Loans & owed</i> tab.',
+    '<b>Expenses and taxes</b> → Zoho only, as an expense of the right type.',
+    '<b>Owner / personal</b> → Zoho owner draw. Personal money is never business income.',
+    '<b>Transfers between our own accounts</b> (incl. Wise and the cash register) → Zoho transfer, not income.',
+    '<b>Credit card payments</b> → Zoho card payment, not an expense (the card lines themselves are the expenses).',
+    '<b>Petty cash</b>: only cash <i>added</i> to petty cash comes out of the Rokar. Maggie’s spends stay in petty cash.',
+    '<b>Payroll</b>: every other Friday, net pay, from Chase and the Rokar (Payroll tab, Karan only).'
+  ]);
+  h += sec('Weekly routine', [
+    '<b>Friday morning</b>: download the Chase statements (CSV or PDF) and upload them in <i>Import</i>. The upload log shows what’s been done.',
+    '<b>Review</b>: give every new line a category and type. Rules you save are reused next time.',
+    '<b>Uploadify tab</b>: lines marked <i>to record</i> still need matching in Uploadify; mark them recorded once they are.',
+    '<b>Invoices & bills</b>: link payments to their invoice or bill, group several payments into one invoice, and attach bill photos or PDFs.',
+    '<b>Zoho</b>: each line shows “Zoho: Not yet” until it’s entered; set it to Recorded when done.'
+  ]);
+  var t = '<div class="card"><h2>Every category and where it goes</h2><div class="tbl"><table><tr><th>Category</th><th>Type</th><th>Goes to</th></tr>';
+  C.CATEGORIES.forEach(function(c){ (C.TYPES[c] || ['']).forEach(function(ty, i){ t += '<tr><td>' + (i ? '' : '<b>' + esc(c) + '</b>') + '</td><td style="white-space:normal">' + esc(ty) + '</td><td style="white-space:normal">' + esc(C.goesTo(c, ty)) + '</td></tr>'; }); });
+  return h + t + '</table></div></div>';
 };
 
 VIEWS.accounts = function(){
