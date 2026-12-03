@@ -295,8 +295,8 @@ function row(t,{mine=false}={}){
     PEOPLE.filter(p=>p!==me).forEach(p=>{const b=el("button",null,p);b.type="button";b.setAttribute("aria-label","Pass to "+p+": "+t.text);b.addEventListener("click",()=>sendTo(t,p));s.append(b)});meta.append(s)}
   if(boss){const ed=el("button","link",openEd.has(t.id)?"Close":"Edit");ed.type="button";
     ed.addEventListener("click",()=>{openEd.has(t.id)?openEd.delete(t.id):openEd.add(t.id);render()});meta.append(ed)}
-  if(boss&&!t.done){loadTaskChats();const cu=taskChatMap&&taskChatMap[t.id];const ak=el("button","link",cu?"Open Claude chat":"Ask Claude");ak.type="button";ak.addEventListener("click",()=>cu?window.open(cu,"_blank","noopener"):linkChat(t.id));meta.append(ak);
-      if(cu){const ch=el("button","link","change chat");ch.type="button";ch.style.opacity=".6";ch.addEventListener("click",()=>linkChat(t.id));meta.append(ch)}}
+  if(boss&&!t.done){loadTaskChats();const cu=taskChatMap&&taskChatMap[t.id];const ak=el("button","link",cu?"Open Claude chat":"Ask Claude");ak.type="button";ak.addEventListener("click",()=>cu?window.open(cu,"_blank","noopener"):newTaskChat(t));meta.append(ak);
+      {const ch=el("button","link",cu?"change chat":"paste chat link");ch.type="button";ch.style.opacity=".6";ch.addEventListener("click",()=>linkChat(t.id));meta.append(ch)}}
   const af=el("button","link",fl.length?"Add more":"Add photo / file");af.type="button";af.addEventListener("click",()=>pickFiles(t));meta.append(af);
   body.append(meta);li.append(cb,body);
   if(boss&&openEd.has(t.id))li.append(panel(t));
@@ -556,14 +556,15 @@ function reqEl(q){const d=el("div","req"+(q.status==="Failed"?" failed":""));
 let taskChatMap=null,taskChatLoading=false;
 function loadTaskChats(){if(taskChatMap||taskChatLoading||!token)return;taskChatLoading=true;call("taskChats",token).then(r=>{taskChatMap=(r&&r.chats)||{};render()}).catch(()=>{taskChatMap={}}).finally(()=>{taskChatLoading=false})}
 const JR_TASKS_PROJECT="https://claude.ai/project/01a23921-96a4-73a5-b04f-3ffd20f2b84c";
-function taskPrompt(t){return "#JR-"+t.id+"\nJupiter Rain task: "+t.text+"\nOwner: "+t.owner+(t.notes?"\nNotes: "+t.notes:"")+(t.due?"\nDue: "+t.due:"")+"\n\nHelp me get this done. Check my email and anything related, give me a short summary, then wait for my instructions. Write drafts only until I say send."}
+function taskPrompt(t){return "#JR-"+t.id+"\nJupiter Rain task: "+t.text+"\nOwner: "+t.owner+(t.notes?"\nNotes: "+t.notes:"")+(t.due?"\nDue: "+t.due:"")+"\n\nGive me a quick preview of this task: what it is, where it stands (check my email and anything related), and what's still open. Then suggest the next steps as a short numbered list, and wait for me to pick. Write drafts only until I say send."}
+function newTaskChat(t){window.open("https://claude.ai/new?q="+encodeURIComponent(taskPrompt(t))+"&project="+JR_TASKS_PROJECT.split("/").pop(),"_blank","noopener");say("Opening a new JR Tasks chat. Tap send in Claude. It links to this task within the hour.")}
 function linkChat(id){const t=tasks.find(x=>x.id===id);if(!t)return;
   let c=$("chat");if(c)c.remove();c=el("div","chat");c.id="chat";c.addEventListener("click",e=>{if(e.target===c)c.remove()});document.body.append(c);
   const box=el("div","box");c.append(box);const hd=el("div","hd");const ti=el("div");ti.append(el("b",null,"Claude chat · "+t.text));ti.append(el("div","sub",t.owner+(t.notes?" · "+t.notes:"")));
   const x=el("button","btn","Close");x.type="button";x.addEventListener("click",()=>c.remove());hd.append(ti,x);box.append(hd);
   const ms=el("div","msgs");const pr=taskPrompt(t);
-  ms.append(el("div","b cl","1. Tap Open in Claude. It opens your JR Tasks project in the Claude app and copies this task. Start a new chat there, paste, and send."));
-  const op=el("button","btn primary","Open in Claude");op.type="button";op.addEventListener("click",()=>{try{navigator.clipboard&&navigator.clipboard.writeText(pr).catch(()=>{})}catch(e){}window.open(JR_TASKS_PROJECT,"_blank","noopener")});
+  ms.append(el("div","b cl","1. Tap Open in Claude. A new chat opens in your JR Tasks project with this task already typed in. Just tap send: Claude gives you a preview of the task and suggests next steps."));
+  const op=el("button","btn primary","Open in Claude");op.type="button";op.addEventListener("click",()=>{try{navigator.clipboard&&navigator.clipboard.writeText(pr).catch(()=>{})}catch(e){}window.open("https://claude.ai/new?q="+encodeURIComponent(pr)+"&project="+JR_TASKS_PROJECT.split("/").pop(),"_blank","noopener")});
   const w1=el("div");w1.style.margin="0 0 12px";w1.append(op);ms.append(w1);
   ms.append(el("div","b cl","2. To make this task reopen that chat every time, paste the chat's link below once. On a computer it's in the address bar (claude.ai/chat/…). Until then, tapping the task just opens JR Tasks again."));
   box.append(ms);
