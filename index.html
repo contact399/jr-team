@@ -198,6 +198,23 @@ a.btn{text-decoration:none;display:inline-block}
   .rail nav a .n{position:absolute;top:3px;right:5px;font-size:9.5px;margin:0}
   .rail .raildiv{margin:8px 10px}
 }
+/* calendar */
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.cal .dow{font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);text-align:center;padding:2px 0}
+.cal .day{font:inherit;text-align:left;display:flex;flex-direction:column;gap:3px;min-height:92px;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);cursor:pointer;overflow:hidden;position:relative}
+.cal .day.out{opacity:.45}
+.cal .day.today .dn{background:var(--accent);color:var(--bg);border-radius:999px;padding:0 7px}
+.cal .day.sel{box-shadow:inset 0 0 0 2px var(--accent)}
+.cal .dn{font-family:var(--mono);font-size:12px;font-weight:600;align-self:flex-start}
+.cal .ev{font-size:11.5px;line-height:1.25;padding:2px 5px;border-radius:4px;background:var(--bg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cal .ev.meet{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.cal .ev.meet.ok{color:var(--ok)}
+.cal .ev.late{color:var(--hi)}
+.cal .ev.more{background:none;color:var(--muted);padding:0 5px}
+.cal .dots{display:none}
+.mtxt{font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);width:100%;min-height:96px;resize:vertical}
+@media(max-width:600px){.cal .day{min-height:58px;padding:4px}.cal .ev:not(.meet){display:none}.cal .ev.meet{font-size:0;padding:0;height:6px;border-radius:3px;background:var(--accent)}.cal .ev.meet.ok{background:var(--ok)}
+  .cal .dots{display:block;position:absolute;right:4px;bottom:3px;font-family:var(--mono);font-size:10px;color:var(--muted)}}
 @media print{.rail{display:none!important}}
 </style>
 </head>
@@ -421,15 +438,16 @@ function render(){
   if(me===BOSS){PEOPLE.forEach(p=>{const a=el("a");a.dataset.p=p;a.tabIndex=0;a.setAttribute("role","button");a.append(el("span",null,p===BOSS?"Karan (me)":p));
     a.append(el("span","n",String(tasks.filter(t=>t.owner===p&&!t.done).length)));if(p===tab)a.setAttribute("aria-current","page");
     a.addEventListener("click",()=>{tab=p;openEd.clear();render()});a.addEventListener("keydown",e=>{if(e.key==="Enter"){tab=p;render()}});nav.append(a);sortable(a,{zone:p})});
-    const pa=el("a");pa.tabIndex=0;pa.setAttribute("role","button");pa.append(el("span",null,"Packages"),el("span","n",String(packages.filter(x=>x.status!=="Delivered").length)));if(tab==="PKG")pa.setAttribute("aria-current","page");pa.addEventListener("click",()=>{tab="PKG";openEd.clear();render()});pa.addEventListener("keydown",e=>{if(e.key==="Enter"){tab="PKG";render()}});nav.append(pa)}
+    const pa=el("a");pa.tabIndex=0;pa.setAttribute("role","button");pa.append(el("span",null,"Packages"),el("span","n",String(packages.filter(x=>x.status!=="Delivered").length)));if(tab==="PKG")pa.setAttribute("aria-current","page");pa.addEventListener("click",()=>{tab="PKG";openEd.clear();render()});pa.addEventListener("keydown",e=>{if(e.key==="Enter"){tab="PKG";render()}});nav.append(pa);
+    const ca=el("a");ca.tabIndex=0;ca.setAttribute("role","button");ca.append(el("span",null,"Calendar"),el("span","n",meet&&meet.items?String(meet.items.filter(i=>i.status!=="done").length):"·"));if(tab==="CAL")ca.setAttribute("aria-current","page");ca.addEventListener("click",()=>{tab="CAL";calMeet="";openEd.clear();render();meetLoad()});ca.addEventListener("keydown",e=>{if(e.key==="Enter"){tab="CAL";calMeet="";render();meetLoad()}});nav.append(ca)}
   else if(tab!=="PHOTO")tab=me;
   const m=$("main");const keep=document.activeElement&&document.activeElement.id;m.innerHTML="";m.className=me===BOSS?"boss":"";
-  tab==="PHOTO"&&PH_WHO.indexOf(me)>=0?photoView(m):tab===BOSS?bossView(m):tab==="PKG"?pkgView(m):personView(m,tab);
+  tab==="PHOTO"&&PH_WHO.indexOf(me)>=0?photoView(m):tab===BOSS?bossView(m):tab==="PKG"?pkgView(m):tab==="CAL"&&me===BOSS?calView(m):personView(m,tab);
   if(keep&&$(keep))$(keep).focus();
   decorateRail();
 }
 /* ---------- side menu ---------- */
-const RAIL_IC={
+const RAIL_IC={cal:'<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
  me:'<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/>',
  person:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',
  pkg:'<path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
@@ -441,8 +459,8 @@ const RAIL_IC={
  photo:'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
  app:'<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>'
 };
-function railKey(n){n=(n||"").toLowerCase();if(n.indexOf("(me)")>=0||n==="karan")return"me";if(n.indexOf("package")>=0)return"pkg";if(n.indexOf("bin")>=0)return"bin";if(n.indexOf("insta")>=0)return"ig";if(n.indexOf("auction")>=0)return"auction";if(n.indexOf("melt")>=0)return"melt";if(n.indexOf("pearl")>=0)return"pearl";if(n.indexOf("photo")>=0)return"photo";return null}
-function railShort(n){const m={"karan (me)":"Me","shivansh":"Shiv","bin tracker":"Bins","melt tracker":"Melt","pearl chau":"Pearls","photo upload":"Photos","packages":"Packages","instagram":"Instagram","auction":"Auction"};const k=(n||"").toLowerCase();return m[k]||String(n||"").split(" ")[0]}
+function railKey(n){n=(n||"").toLowerCase();if(n.indexOf("(me)")>=0||n==="karan")return"me";if(n.indexOf("package")>=0)return"pkg";if(n.indexOf("calendar")>=0)return"cal";if(n.indexOf("bin")>=0)return"bin";if(n.indexOf("insta")>=0)return"ig";if(n.indexOf("auction")>=0)return"auction";if(n.indexOf("melt")>=0)return"melt";if(n.indexOf("pearl")>=0)return"pearl";if(n.indexOf("photo")>=0)return"photo";return null}
+function railShort(n){const m={"karan (me)":"Me","shivansh":"Shiv","bin tracker":"Bins","melt tracker":"Melt","pearl chau":"Pearls","photo upload":"Photos","calendar":"Cal","packages":"Packages","instagram":"Instagram","auction":"Auction"};const k=(n||"").toLowerCase();return m[k]||String(n||"").split(" ")[0]}
 function railIcon(k){const s=document.createElement("span");s.className="ic";s.setAttribute("aria-hidden","true");s.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+RAIL_IC[k]+'</svg>';return s}
 function hideRail(){const r=$("rail");if(r)r.hidden=true;const sh=$("shell");if(sh)sh.classList.remove("hasrail");const w=document.querySelector(".wrap");if(w)w.classList.remove("wide")}
 function decorateRail(){
@@ -688,6 +706,124 @@ function pkgView(m){
   const done=packages.filter(x=>x.status==="Delivered").sort((a,b)=>(b.deliveredAt||"").localeCompare(a.deliveredAt||"")).slice(0,30);
   if(done.length){const d=el("details","done");d.append(el("summary",null,"Delivered ("+done.length+")"));const ul=el("ul","list");ul.style.marginTop="10px";done.forEach(x=>ul.append(pkgRow(x)));d.append(ul);m.append(d)}
 }
+
+/* ---------- calendar (Karan only): task due dates + partner catch-ups with Chetan & Ajay ---------- */
+let meet=null,meetBusy=false,calMonth="",calDay="",calMeet="";const calDraft={};
+const MEET_WHO=["Karan","Chetan","Ajay"],MEET_KIND={topic:"Topic",action:"Action",decide:"Decide"},DOW=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+const ymd=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+const pd=s=>{const[y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d)};
+function nyInstant(ds,hm){const[y,mo,d]=ds.split("-").map(Number),[h,mi]=hm.split(":").map(Number);let g=Date.UTC(y,mo-1,d,h,mi);
+  for(let i=0;i<2;i++){const p=Object.fromEntries(new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",hourCycle:"h23",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"}).formatToParts(new Date(g)).map(x=>[x.type,x.value]));
+    g+=Date.UTC(y,mo-1,d,h,mi)-Date.UTC(+p.year,+p.month-1,+p.day,+p.hour%24,+p.minute)}return new Date(g)}
+function meetTime(ds,hm){const t=nyInstant(ds,hm||"11:00"),f=(z)=>t.toLocaleTimeString("en-US",{timeZone:z,hour:"numeric",minute:"2-digit"});return f("America/New_York")+" New York · "+f("Asia/Kolkata")+" India"}
+function meetDays(){return String((meet&&meet.settings&&meet.settings.days)||"1,3,5").split(",").map(Number)}
+function meetOn(ds){const saved=meet&&meet.meetings.find(x=>x.id===ds);if(saved)return saved;
+  if(meetDays().indexOf(pd(ds).getDay())>=0)return{id:ds,date:ds,time:(meet&&meet.settings.time)||"11:00",status:"Scheduled",_virtual:true};return null}
+function nextMeet(from){const d=pd(from||TODAY);for(let i=0;i<14;i++){const s=ymd(d);if(meetOn(s))return s;d.setDate(d.getDate()+1)}return TODAY}
+function meetLoad(){if(meetBusy)return;meetBusy=true;JR.rpc("meet","boot",[]).then(r=>{if(r&&r.__auth)return signOut("You were signed out. Enter your PIN again.");meet=r;if(tab==="CAL")render()})
+  .catch(e=>{if(!meet){meet={settings:{days:"1,3,5",time:"11:00"},meetings:[],items:[],sheetUrl:"#",_off:true};if(tab==="CAL")render()}say(e.message||"Couldn't load partner notes.")}).finally(()=>{meetBusy=false})}
+function meetCall(fn,args,msg,quiet){return JR.rpc("meet",fn,args).then(r=>{if(r&&r.__auth)return signOut("You were signed out. Enter your PIN again.");meet=r;if(msg)say(msg);if(!quiet&&tab==="CAL")render()}).catch(e=>say(e.message||"Couldn't save. Try again."))}
+
+function calView(m){
+  if(!meet){m.append(el("p","hint","Loading calendar…"));meetLoad();return}
+  if(calMeet)return meetPage(m,calMeet);
+  if(!calMonth)calMonth=TODAY.slice(0,7);if(!calDay)calDay=TODAY;
+  const[y,mo]=calMonth.split("-").map(Number),first=new Date(y,mo-1,1);
+  const bar=el("div","bar");bar.append(el("h2",null,first.toLocaleDateString("en-US",{month:"long",year:"numeric"})));
+  const nv=el("div","send");const mk=(t,fn)=>{const b=el("button","btn",t);b.type="button";b.addEventListener("click",fn);return b};
+  const shift=n=>{const d=new Date(y,mo-1+n,1);calMonth=ymd(d).slice(0,7);render()};
+  nv.append(mk("‹",()=>shift(-1)),mk("Today",()=>{calMonth=TODAY.slice(0,7);calDay=TODAY;render()}),mk("›",()=>shift(1)));bar.append(nv);m.append(bar);
+  /* quick topic for the next catch-up */
+  const nx=nextMeet(TODAY),qa=el("form","add");const top=el("div","top");const qi=document.createElement("input");qi.placeholder="Topic for next partner catch-up ("+fmt(nx)+")";qi.setAttribute("aria-label","Topic for next partner catch-up");
+  const qb=el("button","btn primary","Add");qb.type="submit";top.append(qi,qb);qa.append(top);
+  qa.addEventListener("submit",e=>{e.preventDefault();const v=qi.value.trim();if(!v)return;qi.value="";meetCall("addItem",[{kind:"topic",text:v,meetingId:nx}],"Added to the partner agenda.")});m.append(qa);
+  /* month grid */
+  const g=el("div","cal");DOW.forEach(d=>g.append(el("div","dow",d)));
+  const start=new Date(first);start.setDate(1-first.getDay());
+  const openT=tasks.filter(t=>!t.done&&t.due);
+  for(let i=0;i<42;i++){const d=new Date(start);d.setDate(start.getDate()+i);const ds=ymd(d);if(i>=35&&d.getMonth()!==mo-1)break;
+    const c=el("button","day"+(d.getMonth()!==mo-1?" out":"")+(ds===TODAY?" today":"")+(ds===calDay?" sel":""));c.type="button";
+    c.append(el("span","dn",String(d.getDate())));
+    const mt=meetOn(ds);if(mt&&mt.status!=="Skipped"){const b=el("span","ev meet"+(mt.status==="Done"?" ok":""),(mt.status==="Done"?"✓ ":"")+"Partners");c.append(b)}
+    const dt=openT.filter(t=>t.due===ds);dt.slice(0,2).forEach(t=>c.append(el("span","ev"+(ds<TODAY?" late":""),(t.owner===BOSS?"":t.owner+": ")+t.text)));
+    if(dt.length>2)c.append(el("span","ev more","+"+(dt.length-2)+" more"));
+    if(dt.length)c.append(el("span","dots",dt.length>9?"9+":String(dt.length)));
+    c.addEventListener("click",()=>{calDay=ds;render()});g.append(c)}
+  m.append(g);
+  if(meet._off)m.append(el("p","hint","Partner notes aren't switched on yet (the Meetings file still needs adding to the server). Task due dates still show."));
+  /* selected day */
+  const sec=el("section","sec");const h=el("div","sh calm");h.append(el("span",null,pd(calDay).toLocaleDateString("en-US",{weekday:"long",month:"short",day:"numeric"})));sec.append(h);
+  const ul=el("ul","list");const mt=meetOn(calDay);
+  if(mt){const li=el("li","task prow");li.append(el("div","pbadge Out","MTG"));const b=el("div");b.append(el("span","t","Partner catch-up · Chetan & Ajay"),el("div","sub",meetTime(calDay,mt.time)+(mt.status!=="Scheduled"?" · "+mt.status:"")));
+    const open=meet.items.filter(i=>i.status!=="done").length;const meta=el("div","meta");meta.append(el("span","tag",open+" open item"+(open===1?"":"s")));
+    const ob=el("button","btn primary","Open catch-up");ob.type="button";ob.addEventListener("click",()=>{calMeet=calDay;render();window.scrollTo(0,0)});meta.append(ob);b.append(meta);li.append(b);ul.append(li)}
+  const dt=tasks.filter(t=>t.due===calDay).sort((a,b)=>(a.done-b.done));
+  dt.forEach(t=>{const li=el("li","task prow"+(t.done?" done":""));li.append(el("div","pbadge",t.owner===BOSS?"ME":t.owner.slice(0,4).toUpperCase()));const b=el("div");b.append(el("span","t",t.text));
+    if(t.notes)b.append(el("div","sub",t.notes));const meta=el("div","meta");const go=el("button","link","Open in "+(t.owner===BOSS?"my list":t.owner+"'s list"));go.type="button";go.addEventListener("click",()=>{tab=t.owner;openEd.clear();openEd.add(t.id);render()});meta.append(go);b.append(meta);li.append(b);ul.append(li)});
+  if(!mt&&!dt.length)ul.append(el("li","drop","Nothing on this day"));
+  sec.append(ul);m.append(sec);
+  const late=openT.filter(t=>t.due<TODAY).length;if(late)m.append(el("p","hint",late+" task"+(late===1?" is":"s are")+" overdue (shown in red on the calendar)."));
+  m.append(scheduleBox());
+}
+
+function scheduleBox(){
+  const s=meet.settings,d=el("details","done");d.append(el("summary",null,"Partner schedule: "+meetDays().map(i=>DOW[i]).join(", ")+" · "+meetTime(TODAY,s.time)));
+  const p=el("div","panel");p.style.marginTop="10px";let days=meetDays();
+  const row=el("div","chips");DOW.forEach((n,i)=>{const b=el("button",null,n);b.type="button";b.setAttribute("aria-pressed",days.indexOf(i)>=0);b.addEventListener("click",()=>{days=days.indexOf(i)>=0?days.filter(x=>x!==i):days.concat(i).sort();b.setAttribute("aria-pressed",days.indexOf(i)>=0)});row.append(b)});
+  const w=el("div");w.append(el("div","l","Days"),row);const tw=el("div");tw.append(el("div","l","Time (New York)"));const ti=document.createElement("input");ti.type="time";ti.value=s.time;tw.append(ti);
+  const sv=el("button","btn primary","Save schedule");sv.type="button";sv.addEventListener("click",()=>meetCall("saveSchedule",[{days:days.join(","),time:ti.value}],"Schedule saved."));
+  const lk=el("a","link","Open the private sheet");lk.href=meet.sheetUrl;lk.target="_blank";lk.rel="noopener";
+  p.append(w,tw,sv,lk);d.append(p);return d}
+
+function meetPage(m,id){
+  const mt=meetOn(id)||{id,date:id,time:meet.settings.time,status:"Scheduled",_virtual:true};
+  const bar=el("div","bar");const hd=el("div");hd.append(el("div","eyebrow","Partner catch-up · Chetan & Ajay"),el("h2",null,pd(id).toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric"})),el("div","hint",meetTime(id,mt.time)));
+  const back=el("button","btn","Back to calendar");back.type="button";back.addEventListener("click",()=>{calMeet="";calDay=id;render()});bar.append(hd,back);m.append(bar);
+  m.append(chipRow("Status",["Scheduled","Done","Skipped"],mt.status,o=>meetCall("saveMeeting",[id,{status:o}],o==="Done"?"Marked done.":"Saved.")));
+  const area=(key,label,ph)=>{const w=el("section","sec");const h=el("div","sh calm");h.append(el("span",null,label));w.append(h);
+    const t=document.createElement("textarea");t.className="mtxt";t.id="mt-"+key+"-"+id;t.placeholder=ph;t.rows=4;const dk=id+":"+key;t.value=dk in calDraft?calDraft[dk]:(mt[key]||"");
+    t.addEventListener("input",()=>{calDraft[dk]=t.value});t.addEventListener("change",()=>{const v=t.value;meetCall("saveMeeting",[id,{[key]:v}],"Saved.",true).then(()=>{if(calDraft[dk]===v)delete calDraft[dk]})});w.append(t);return w};
+  m.append(area("updates","1 · Updates since last time","What's new: sales, stock, cash, anything Chetan & Ajay should know"));
+  /* open items carried over from every earlier catch-up */
+  const sec=el("section","sec");const h=el("div","sh");const open=meet.items.filter(i=>i.status!=="done").sort((a,b)=>(["decide","action","topic"].indexOf(a.kind)-["decide","action","topic"].indexOf(b.kind))||a.created.localeCompare(b.created));
+  h.append(el("span",null,"2 · Open items & decisions needed"),el("span",null,String(open.length)));sec.append(h);
+  const ul=el("ul","list");open.forEach(i=>ul.append(itemRow(i,id)));if(!open.length)ul.append(el("li","drop","Nothing open. Add a topic below."));sec.append(ul);
+  sec.append(itemAdd(id));m.append(sec);
+  m.append(area("decisions","3 · Decisions & notes","What was agreed today"));
+  const closed=meet.items.filter(i=>i.status==="done"&&i.doneIn===id);
+  if(closed.length){const d=el("details","done");d.append(el("summary",null,"Closed in this catch-up ("+closed.length+")"));const u=el("ul","list");u.style.marginTop="10px";closed.forEach(i=>u.append(itemRow(i,id)));d.append(u);m.append(d)}
+  const rb=el("button","btn primary","Copy recap for WhatsApp");rb.type="button";rb.addEventListener("click",async()=>{const txt=recapText(id,mt);try{await navigator.clipboard.writeText(txt);say("Recap copied. Paste it into WhatsApp.")}catch(e){prompt("Copy the recap:",txt)}});
+  const prev=meet.meetings.filter(x=>x.id<id&&(x.updates||x.decisions)).sort((a,b)=>b.id.localeCompare(a.id))[0];
+  const row=el("div","send");row.append(rb);if(prev){const pb=el("button","btn","Last catch-up ("+fmt(prev.id)+")");pb.type="button";pb.addEventListener("click",()=>{calMeet=prev.id;render();window.scrollTo(0,0)});row.append(pb)}m.append(row);
+}
+function itemRow(i,mid){const li=el("li","task"+(i.status==="done"?" done":""));li.style.cursor="default";const cb=document.createElement("input");cb.type="checkbox";cb.checked=i.status==="done";cb.setAttribute("aria-label","Done: "+i.text);
+  cb.addEventListener("change",()=>meetCall("updateItem",[i.id,{status:cb.checked?"done":"open",doneIn:mid}],cb.checked?"Closed.":"Reopened."));
+  const b=el("div");b.append(el("span","t",i.text));if(i.notes)b.append(el("div","sub",i.notes));
+  const meta=el("div","meta");meta.append(el("span","tag"+(i.kind==="decide"?" bad":""),MEET_KIND[i.kind]||"Topic"));if(i.owner)meta.append(el("span","due",i.owner===BOSS?"Me":"Waiting on "+i.owner));
+  if(i.meetingId&&i.meetingId<mid&&i.status!=="done")meta.append(el("span","due","Carried from "+fmt(i.meetingId)));
+  const ed=el("button","link","Edit");ed.type="button";meta.append(ed);b.append(meta);
+  ed.addEventListener("click",()=>{if(b.querySelector(".panel"))return;const p=el("div","panel");
+    p.append(field("Item","mi-"+i.id,i.text,"",null,v=>{if(v&&v!==i.text)meetCall("updateItem",[i.id,{text:v}],"Saved.")}));
+    p.append(field("Note","mn-"+i.id,i.notes,"Optional",null,v=>meetCall("updateItem",[i.id,{notes:v}],"Saved.")));
+    p.append(chipRow("Type",Object.keys(MEET_KIND),i.kind,o=>meetCall("updateItem",[i.id,{kind:o}]),o=>MEET_KIND[o]));
+    p.append(chipRow("Who",MEET_WHO,i.owner,o=>meetCall("updateItem",[i.id,{owner:o===i.owner?"":o}]),o=>o===BOSS?"Me":o));
+    const act=el("div","send");if(i.owner===BOSS||!i.owner){const tb=el("button",null,"Put on my task list");tb.type="button";tb.addEventListener("click",()=>api("add",{owner:BOSS,text:i.text+" (partners)",notes:i.notes||"",due:"",category:"Med Priority"},"Added to your tasks."));act.append(tb)}
+    const rm=el("button",null,"Remove");rm.type="button";rm.addEventListener("click",()=>{if(confirm("Remove this item?"))meetCall("removeItem",[i.id],"Removed.")});act.append(rm);p.append(act);b.append(p)});
+  li.append(cb,b);return li}
+function itemAdd(mid){const f=el("form","add");let kind="topic",who="";const top=el("div","top");const inp=document.createElement("input");inp.placeholder="Add a topic, action or decision";inp.setAttribute("aria-label","New item");
+  const ab=el("button","btn primary","Add");ab.type="submit";top.append(inp,ab);const opts=el("div","opts");
+  const kc=el("div","chips");Object.keys(MEET_KIND).forEach(k=>{const b=el("button",null,MEET_KIND[k]);b.type="button";b.setAttribute("aria-pressed",k===kind);b.addEventListener("click",()=>{kind=k;kc.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b))});kc.append(b)});
+  const wc=el("div","chips");MEET_WHO.forEach(k=>{const b=el("button",null,k===BOSS?"Me":k);b.type="button";b.setAttribute("aria-pressed","false");b.addEventListener("click",()=>{who=who===k?"":k;wc.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b&&who===k))});wc.append(b)});
+  opts.append(kc,wc);f.append(top,opts);
+  f.addEventListener("submit",e=>{e.preventDefault();const v=inp.value.trim();if(!v)return;inp.value="";meetCall("addItem",[{kind,text:v,owner:who,meetingId:mid}],"Added.")});return f}
+function recapText(id,mt){const dk=k=>(id+":"+k) in calDraft?calDraft[id+":"+k]:(mt[k]||"");
+  const L=["*Partner catch-up — "+pd(id).toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"})+"*",""];
+  if(dk("updates").trim())L.push("*Updates*",dk("updates").trim(),"");
+  if(dk("decisions").trim())L.push("*Decided*",dk("decisions").trim(),"");
+  const closed=meet.items.filter(i=>i.status==="done"&&i.doneIn===id);if(closed.length){L.push("*Closed*");closed.forEach(i=>L.push("✓ "+i.text));L.push("")}
+  const open=meet.items.filter(i=>i.status!=="done");if(open.length){L.push("*Still open*");open.forEach(i=>L.push("• "+i.text+(i.owner?" — "+(i.owner===BOSS?"Karan":i.owner):"")));L.push("")}
+  const nx=nextMeet(ymd(new Date(pd(id).getTime()+864e5)));L.push("Next catch-up: "+pd(nx).toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"})+", "+meetTime(nx,meet.settings.time));
+  return L.join("\n")}
 
 /* ---------- print ---------- */
 function printSheets(people){
