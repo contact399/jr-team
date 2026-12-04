@@ -148,6 +148,8 @@ JR_route_ = function (q) {
 /** Run once from the editor after adding this file. */
 function shipSetup() {
   JR__name = 'Karan';
+  var SP = PropertiesService.getScriptProperties();
+  if (!SP.getProperty('ship.TO')) SP.setProperty('ship.TO', 'shivash@jupiterrain.com');   // Shivansh's email (email heads-up; phone alert is sent either way)
   var r = MOD_SHIP.list();
   Logger.log('Shipping ready: ' + r.items.length + ' requests. Email heads-up to Shivansh: ' + (PropertiesService.getScriptProperties().getProperty('ship.TO') || 'off (add ship.TO to turn on)'));
   Logger.log('Email quota left today: ' + MailApp.getRemainingDailyQuota());
