@@ -198,6 +198,11 @@ a.btn{text-decoration:none;display:inline-block}
   .rail nav a .n{position:absolute;top:3px;right:5px;font-size:9.5px;margin:0}
   .rail .raildiv{margin:8px 10px}
 }
+.reqbox .rq{grid-template-columns:40px 1fr;cursor:default}
+.reqbox .rk.r{color:var(--hi);border-color:var(--hi)}.reqbox .rk.u{color:var(--accent);border-color:var(--accent)}
+.reqbox .warn{color:var(--hi)}.reqbox .mini{margin-top:8px}.reqbox .meta .btn{padding:6px 12px;font-size:13px}
+.reqbox .send{padding:2px 4px}
+@media(max-width:600px){.reqbox .mini li{flex-wrap:wrap}.reqbox .mini li .d{margin-left:17px;flex-basis:100%}}
 /* calendar */
 .cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
 .cal .dow{font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);text-align:center;padding:2px 0}
@@ -397,6 +402,7 @@ function bossView(m){
   const bar=el("div","bar");bar.append(el("h2",null,"Your list"));
   const pr=el("button","btn","Print team sheets");pr.type="button";pr.addEventListener("click",()=>printSheets(TEAM));bar.append(pr);m.append(bar);
   m.append(addBox(BOSS));
+  m.append(reqBox());
   m.append(el("p","hint","Tap a name under a task to hand it over, or drag it onto a name at the top (press and hold first on a phone)."));
   SECTIONS.forEach(s=>{const items=mine.filter(t=>!t.done&&(t.category||"Urgent Admin")===s).sort(sortOpen);
     const sec=el("section","sec");const h=el("div","sh"+(s==="Med Priority"?" calm":""));h.append(el("span",null,s),el("span",null,String(items.length)));
@@ -706,6 +712,44 @@ function pkgView(m){
   const done=packages.filter(x=>x.status==="Delivered").sort((a,b)=>(b.deliveredAt||"").localeCompare(a.deliveredAt||"")).slice(0,30);
   if(done.length){const d=el("details","done");d.append(el("summary",null,"Delivered ("+done.length+")"));const ul=el("ul","list");ul.style.marginTop="10px";done.forEach(x=>ul.append(pkgRow(x)));d.append(ul);m.append(d)}
 }
+
+/* ---------- New requests inbox on Karan's list (cards from the "Find missed requests" scan) ---------- */
+let reqInbox=null,reqCust=[],reqBusy=false,reqScanAt="",reqFinding=false;const reqGone=new Set();
+const REQ_KIND={req:["Request","r"],upd:["Update","u"],fu:["Follow-up","f"]};
+function reqLoad(force){if(reqBusy||(reqInbox&&!force))return;reqBusy=true;
+  JR.rpc("calls","boot",[]).then(r=>{if(!r||r.__auth)return;reqInbox=(r.intake||[]).filter(c=>c.status==="pending");reqCust=r.customers||[];reqScanAt=r.scanRequested||r.lastScan||"";if(me===BOSS&&tab===BOSS)render()})
+  .catch(()=>{reqInbox=reqInbox||[]}).finally(()=>{reqBusy=false})}
+function reqNextScan(){const p={};new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"numeric",minute:"numeric",hourCycle:"h23"}).formatToParts(new Date()).forEach(x=>p[x.type]=x.value);
+  const d=DOW.indexOf(p.weekday),now=+p.hour*60+ +p.minute;if(d>=1&&d<=6)for(const h of[11,14,17])if(now<h*60+17)return(h>12?h-12:h)+":17 "+(h>=12?"PM":"AM");return(d===5||d===6?"Mon":"tomorrow")+" 11:17 AM"}
+function reqDecide(c,action){reqGone.add(c.id);render();say(action==="add"?"Adding tasks for "+c.who+"…":"Skipped.");
+  const edit={summary:c.summary,tasks:c.tasks,openCall:false};
+  if(!c.customerId){const n=s=>String(s||"").trim().toLowerCase(),hit=reqCust.find(x=>n(x.name)===n(c.who));if(hit)edit.customerId=hit.id;else edit.addCustomer=true}
+  JR.rpc("calls","decideIntake",[c.id,action,action==="add"?edit:{}]).then(r=>{reqInbox=reqInbox.filter(x=>x.id!==c.id);reqGone.delete(c.id);
+    if(action==="add"){const n=(c.tasks||[]).filter(t=>t&&t[0]).length;say(n?n+" task"+(n===1?"":"s")+" added for "+c.who+".":"Saved to "+c.who+"'s history.");api("list")}})
+  .catch(e=>{reqGone.delete(c.id);render();say(e.message||"Couldn't save. Try again.")})}
+function reqScan(){reqFinding=true;render();JR.rpc("calls","requestScan",[]).then(r=>{reqFinding=false;
+  if(r&&r.needsLink)say("The scan link isn't set up. Open Requests once to set it.");else if(r&&r.error)say(r.error);else{reqScanAt="now";say("Checking WhatsApp and Gmail. New requests show here in a few minutes.");setTimeout(()=>reqLoad(true),240000)}render()})
+  .catch(e=>{reqFinding=false;render();say(e.message)})}
+function reqBox(){
+  reqLoad();const list=(reqInbox||[]).filter(c=>!reqGone.has(c.id));
+  const sec=el("section","sec reqbox");const h=el("div","sh");h.append(el("span",null,"New requests"),el("span",null,reqInbox?String(list.length):"…"));sec.append(h);
+  const ul=el("ul","list");
+  if(!reqInbox)ul.append(el("li","drop","Loading…"));
+  else if(!list.length)ul.append(el("li","drop","Nothing new. Next check "+reqNextScan()+"."));
+  list.forEach(c=>{const li=el("li","task rq");const k=REQ_KIND[c.kind]||REQ_KIND.req;
+    li.append(el("div","pbadge rk "+k[1],k[0].slice(0,3).toUpperCase()));const b=el("div");
+    b.append(el("span","t",c.who),el("div","sub",String(c.summary||"").split("\n").filter(Boolean).slice(0,2).join(" · ")));
+    if(c.alert)b.append(el("div","sub warn","⚠ "+c.alert));
+    const ts=(c.tasks||[]).filter(t=>t&&t[0]);if(ts.length){const tl=el("ul","mini");ts.forEach(t=>{const x=el("li",null,t[0]);x.append(el("span","d",(t[1]===BOSS?"Me":t[1])+(t[2]?" · "+fmt(t[2]):"")+(t[3]?" · urgent":"")));tl.append(x)});b.append(tl)}
+    const meta=el("div","meta");meta.append(el("span","due",c.source+(c.receivedAt?" · "+c.receivedAt:"")));
+    const add=el("button","btn primary",ts.length?"Add tasks":"Save");add.type="button";add.addEventListener("click",()=>reqDecide(c,"add"));
+    const sk=el("button","btn","Skip");sk.type="button";sk.addEventListener("click",()=>reqDecide(c,"skip"));
+    const ed=el("a","link","Edit");ed.href="calls.html#review";meta.append(add,sk,ed);if(c.link){const o=el("a","link","Original");o.href=c.link;o.target="_blank";o.rel="noopener";meta.append(o)}
+    b.append(meta);li.append(b);ul.append(li)});
+  sec.append(ul);
+  const ft=el("div","send");const cb=el("button",null,reqFinding?"Checking…":"Check now");cb.type="button";cb.disabled=reqFinding;cb.addEventListener("click",reqScan);
+  ft.append(cb,el("span","lbl","Scans Gmail + both WhatsApps · auto at 11:17, 2:17, 5:17 Mon–Sat"));sec.append(ft);
+  return sec}
 
 /* ---------- calendar (Karan only): task due dates + partner catch-ups with Chetan & Ajay ---------- */
 let meet=null,meetBusy=false,calMonth="",calDay="",calMeet="";const calDraft={};
