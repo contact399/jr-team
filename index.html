@@ -439,7 +439,7 @@ function render(){
   if(!me)return;
   sortables.forEach(s=>s.destroy());sortables=[];
   $("out").hidden=false;
-  const ap=$("apps");ap.innerHTML="";links.forEach(l=>{const a=el("a","appbtn",l.name);a.href=l.url;ap.append(a)});if(PH_WHO.indexOf(me)>=0){const pb=el("button","appbtn","Photo upload");pb.type="button";if(tab==="PHOTO")pb.setAttribute("aria-current","page");pb.addEventListener("click",()=>{tab="PHOTO";render();window.scrollTo(0,0)});ap.append(pb)}ap.hidden=!ap.children.length;
+  const ap=$("apps");ap.innerHTML="";links.filter(l=>l.url!=="calls.html").forEach(l=>{const a=el("a","appbtn",l.name);a.href=l.url;ap.append(a)});if(PH_WHO.indexOf(me)>=0){const pb=el("button","appbtn","Photo upload");pb.type="button";if(tab==="PHOTO")pb.setAttribute("aria-current","page");pb.addEventListener("click",()=>{tab="PHOTO";render();window.scrollTo(0,0)});ap.append(pb)}ap.hidden=!ap.children.length;
   const nav=$("tabs");nav.innerHTML="";nav.hidden=me!==BOSS;
   if(me===BOSS){PEOPLE.forEach(p=>{const a=el("a");a.dataset.p=p;a.tabIndex=0;a.setAttribute("role","button");a.append(el("span",null,p===BOSS?"Karan (me)":p));
     a.append(el("span","n",String(tasks.filter(t=>t.owner===p&&!t.done).length)));if(p===tab)a.setAttribute("aria-current","page");
@@ -728,7 +728,7 @@ function reqDecide(c,action){reqGone.add(c.id);render();say(action==="add"?"Addi
     if(action==="add"){const n=(c.tasks||[]).filter(t=>t&&t[0]).length;say(n?n+" task"+(n===1?"":"s")+" added for "+c.who+".":"Saved to "+c.who+"'s history.");api("list")}})
   .catch(e=>{reqGone.delete(c.id);render();say(e.message||"Couldn't save. Try again.")})}
 function reqScan(){reqFinding=true;render();JR.rpc("calls","requestScan",[]).then(r=>{reqFinding=false;
-  if(r&&r.needsLink)say("The scan link isn't set up. Open Requests once to set it.");else if(r&&r.error)say(r.error);else{reqScanAt="now";say("Checking WhatsApp and Gmail. New requests show here in a few minutes.");setTimeout(()=>reqLoad(true),240000)}render()})
+  if(r&&r.needsLink)say("The scan link isn't set up yet. Ask Claude to reconnect the Find missed requests scan.");else if(r&&r.error)say(r.error);else{reqScanAt="now";say("Checking WhatsApp and Gmail. New requests show here in a few minutes.");setTimeout(()=>reqLoad(true),240000)}render()})
   .catch(e=>{reqFinding=false;render();say(e.message)})}
 function reqBox(){
   reqLoad();const list=(reqInbox||[]).filter(c=>!reqGone.has(c.id));
@@ -744,7 +744,7 @@ function reqBox(){
     const meta=el("div","meta");meta.append(el("span","due",c.source+(c.receivedAt?" · "+c.receivedAt:"")));
     const add=el("button","btn primary",ts.length?"Add tasks":"Save");add.type="button";add.addEventListener("click",()=>reqDecide(c,"add"));
     const sk=el("button","btn","Skip");sk.type="button";sk.addEventListener("click",()=>reqDecide(c,"skip"));
-    const ed=el("a","link","Edit");ed.href="calls.html#review";meta.append(add,sk,ed);if(c.link){const o=el("a","link","Original");o.href=c.link;o.target="_blank";o.rel="noopener";meta.append(o)}
+    meta.append(add,sk);if(c.link){const o=el("a","link","Original");o.href=c.link;o.target="_blank";o.rel="noopener";meta.append(o)}
     b.append(meta);li.append(b);ul.append(li)});
   sec.append(ul);
   const ft=el("div","send");const cb=el("button",null,reqFinding?"Checking…":"Check now");cb.type="button";cb.disabled=reqFinding;cb.addEventListener("click",reqScan);
