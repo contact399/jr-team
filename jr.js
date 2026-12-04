@@ -13,7 +13,7 @@
     { id: 'pearl', label: 'Pearl Chau', href: 'pearl.html' },
     // { id: 'inv', label: 'SKU finder', href: 'finder.html' },   // on hold (Karan, Nov 30) — page + server kept
     { id: 'reg', label: 'Register', href: 'register.html' },
-    { id: 'calls', label: 'Requests', href: 'calls.html' },
+    // { id: 'calls', label: 'Requests', href: 'calls.html' },   // retired (Karan, Dec 3): new requests live on his Tasks page; page + data kept
     { id: 'petty', label: 'Petty cash', href: 'petty.html', sub: 'reg' },
     { id: 'payroll', label: 'Payroll', href: 'payroll.html', sub: 'reg' }   // shown on its own only to people without Register
   ];
