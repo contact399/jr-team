@@ -116,7 +116,7 @@ main{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px))}
     <div class="card">
       <h2>Every bag, end to end</h2>
       <div class="tbl"><table id="ovTable"><thead><tr>
-        <th>Bag</th><th>Stage</th><th>SKUs</th><th>Sent g</th><th>Gold back g</th><th>Stones g</th><th>Setter loss</th><th>Pre-melt g</th><th>Bar</th><th>Bar g</th><th>Melt loss</th><th>Setter CSV</th>
+        <th>Bag</th><th>Stage</th><th>SKUs</th><th>Sent g</th><th>Gold back g</th><th>Stones g</th><th>Setter loss</th><th>Pre-melt g</th><th>Bar</th><th>Bar g</th><th>Melt loss</th><th>Export</th>
       </tr></thead><tbody></tbody></table></div>
       <div class="small muted" style="margin-top:8px">Bar g is ALLOCATED by pre-melt share when one bar holds more than one melt bag. Losses over 1% are flagged in red.</div>
     </div>
@@ -196,7 +196,7 @@ main{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px))}
       <button class="btn ghost" id="p2Clear">Clear this shipment</button>
       <div id="p2Msg"></div>
     </div>
-    <div class="card"><h2>P2 shipments</h2><div class="tbl"><table id="p2Table"><thead><tr><th>Shipment</th><th>Shipped</th><th>Pieces</th><th>Gross g</th><th>Net g</th><th>Note</th><th>CSV</th></tr></thead><tbody></tbody></table></div></div>
+    <div class="card"><h2>P2 shipments</h2><div class="tbl"><table id="p2Table"><thead><tr><th>Shipment</th><th>Shipped</th><th>Pieces</th><th>Gross g</th><th>Net g</th><th>Note</th><th>Export</th></tr></thead><tbody></tbody></table></div></div>
   </section>
 
   <!-- RETURN -->
@@ -372,7 +372,7 @@ function renderOverview(){
       <td>${r?lossCell(r.loss,r.lossPct):"–"}</td><td>${f2(m.pre)}</td>
       <td>${pr?esc(pr.bar):"–"}${pr&&pr.alloc==="ALLOCATED"?`<div class="small muted">ALLOCATED</div>`:""}</td>
       <td>${pr?f2(pr.barForBag):"–"}</td><td>${pr?lossCell(pr.loss,pr.lossPct):"–"}</td>
-      <td><button class="btn ghost csvBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px" data-batch="${esc(id)}">CSV</button></td></tr>`;
+      <td><div style="display:flex;gap:4px"><button class="btn ghost csvBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px" data-batch="${esc(id)}">CSV</button> <button class="btn ghost pdfBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px" data-batch="${esc(id)}">PDF</button></div></td></tr>`;
   });
   $("ovTable").querySelector("tbody").innerHTML = rows.join("") || `<tr><td colspan="12" class="muted" style="text-align:left">No bags yet. Start with “1 · Send”.</td></tr>`;
   $("cSetter").textContent=c["AT SETTER"]; $("cBack").textContent=c["BACK"]; $("cPre").textContent=c["PRE-MELT"]; $("cPoured").textContent=c["POURED"];
@@ -579,7 +579,7 @@ $("p2Ship").onclick = () => guarded("p2Ship","p2Msg", async ()=>{
   rows.push([t, txt(id), "SHIPPED", "", "", "", "", p2draft.skus.length, note]);
   await writeAll([["P2_Shipments", rows], ["Scans", p2draft.skus.map(s=>[t, "P2 SHIP", txt(id), txt(s), txt(id), note])]]);
   const n=p2draft.skus.length; const tt=p2Totals(p2draft.skus);
-  msg("p2Msg","ok",`${esc(id)} closed and shipped: ${n} P2 pieces, ${f2(tt.g)} g gross / ${f2(tt.n)} g net.<br><button class="btn csvBtn" style="margin-top:8px" data-batch="${esc(id)}">Make CSV for ${esc(id)}</button>`);
+  msg("p2Msg","ok",`${esc(id)} closed and shipped: ${n} P2 pieces, ${f2(tt.g)} g gross / ${f2(tt.n)} g net.<br><button class="btn csvBtn" style="margin-top:8px" data-batch="${esc(id)}">Download CSV for ${esc(id)}</button><button class="btn ghost pdfBtn" style="margin-top:8px" data-batch="${esc(id)}">Download PDF for ${esc(id)}</button>`);
   { const cb=document.querySelector("#p2Msg .csvBtn"); if(cb) makeCsv(cb); }
   p2draft={id:"",skus:[]}; $("p2Note").value=""; msg("p2ScanMsg","","");
 });
@@ -600,7 +600,7 @@ $("sSend").onclick = () => guarded("sSend","sMsg", async ()=>{
   sbRows.push([t, txt(id), "SENT", "", "", "", w, draft.skus.length, note]);
   const scanRows = draft.skus.map(s=>[t, "SEND TO SETTER", txt(id), txt(s), txt(id), ""]);
   await writeAll([["Setter_Batches", sbRows], ["Scans", scanRows]]);
-  msg("sMsg","ok",`${esc(id)} closed and sent: ${draft.skus.length} SKUs, ${f2(w)} g.<br><button class="btn csvBtn" style="margin-top:8px" data-batch="${esc(id)}">Make setter CSV for ${esc(id)}</button>`);
+  msg("sMsg","ok",`${esc(id)} closed and sent: ${draft.skus.length} SKUs, ${f2(w)} g.<br><button class="btn csvBtn" style="margin-top:8px" data-batch="${esc(id)}">Download setter CSV for ${esc(id)}</button><button class="btn ghost pdfBtn" style="margin-top:8px" data-batch="${esc(id)}">Download PDF for ${esc(id)}</button>`);
   { const cb=document.querySelector("#sMsg .csvBtn"); if(cb) makeCsv(cb); }
   draft = {batch:"", skus:[]}; $("sWeight").value=""; $("sNote").value=""; msg("sScanMsg","","");
 });
@@ -671,7 +671,7 @@ function renderP2(){
   if(p2draft.skus.length) h += `<span class="k total">Makeup by lot</span><span class="v total"></span>` + lotMakeup(p2draft.skus);
   $("p2Calc").innerHTML=h; $("p2Ship").disabled=!p2draft.skus.length;
   const rows=Object.values(S.p2).filter(x=>x.at).sort((a,b)=>a.id<b.id?1:-1).map(x=>{ const t=p2Totals(x.skus);
-    return `<tr><td><b>${esc(x.id)}</b></td><td>${esc(String(x.at).slice(0,16))}</td><td>${x.skus.length}</td><td>${f2(t.g)}</td><td>${f2(t.n)}</td><td style="text-align:left;white-space:normal">${esc(x.note)}</td><td><button class="btn ghost csvBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px" data-batch="${esc(x.id)}">CSV</button></td></tr>`; });
+    return `<tr><td><b>${esc(x.id)}</b></td><td>${esc(String(x.at).slice(0,16))}</td><td>${x.skus.length}</td><td>${f2(t.g)}</td><td>${f2(t.n)}</td><td style="text-align:left;white-space:normal">${esc(x.note)}</td><td><div style="display:flex;gap:4px"><button class="btn ghost csvBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px" data-batch="${esc(x.id)}">CSV</button> <button class="btn ghost pdfBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px" data-batch="${esc(x.id)}">PDF</button></div></td></tr>`; });
   $("p2Table").querySelector("tbody").innerHTML = rows.join("") || `<tr><td colspan="7" class="muted" style="text-align:left">No P2 shipments yet.</td></tr>`;
   try{ localStorage.setItem("jr_p2_draft", JSON.stringify(p2draft)); }catch(e){}
 }
@@ -690,20 +690,105 @@ function addP2(raw){
   renderP2();
 }
 
-/* ---------- Setter CSV ---------- */
-async function makeCsv(btn){
-  const id=btn.dataset.batch; const t=btn.textContent; btn.disabled=true; btn.textContent="Making CSV…";
-  try{
-    const r=await gs("exportBatchCsv", id);
-    let h=`<b>${esc(r.name)}</b>: ${r.found} of ${r.pieces} pieces with Unvault's full details and image links.<br>
-      <a href="${esc(r.download)}" target="_blank" rel="noopener">Download CSV</a> · <a href="${esc(r.url)}" target="_blank" rel="noopener">Open in Drive</a>`;
-    if(r.missing.length) h+=`<br><span class="flag">${r.missing.length} piece(s) not in a raw lot file in Drive: ${esc(r.missing.slice(0,10).join(", "))}${r.missing.length>10?"…":""}</span>`;
-    if(r.noFile.length) h+=`<br><span class="flag">Raw lot file not found in Drive: ${esc(r.noFile.join(", "))}. Put it in the JR Melt Tracker – PRIVATE folder.</span>`;
-    msg("globalMsg", r.missing.length?"warn":"ok", h); window.scrollTo(0,0);
-  }catch(e){ msg("globalMsg","bad", errText(e)); window.scrollTo(0,0); }
-  finally{ btn.disabled=false; btn.textContent=t; }
+/* ---------- Exports: CSV (Unvault layout) and PDF summary ----------
+   The server builds the CSV from Unvault's raw lot files and now also returns its text, so the file is
+   saved straight to this phone/computer — no Google sign-in needed (the old Drive link only worked for the owner). */
+const EXP = {};   // batch ID -> server result, so repeat taps don't make another Drive copy
+async function getExport(id){
+  if(EXP[id]) return EXP[id];
+  const r = await gs("exportBatchCsv", id);
+  if(r && r.csv) EXP[id] = r;
+  return r;
 }
-document.addEventListener("click",e=>{ const b=e.target.closest(".csvBtn"); if(b) makeCsv(b); });
+function saveFile(name, blob){
+  const u = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = u; a.download = name; a.rel = "noopener"; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(u), 60000);
+}
+function parseCsv(t){
+  const rows=[]; let row=[], f="", q=false;
+  for(let i=0;i<t.length;i++){ const c=t[i];
+    if(q){ if(c==='"'){ if(t[i+1]==='"'){ f+='"'; i++; } else q=false; } else f+=c; }
+    else if(c==='"') q=true;
+    else if(c===','){ row.push(f); f=""; }
+    else if(c==='\n'||c==='\r'){ if(c==='\r'&&t[i+1]==='\n') i++; row.push(f); rows.push(row); row=[]; f=""; }
+    else f+=c; }
+  if(f!==""||row.length){ row.push(f); rows.push(row); }
+  return rows;
+}
+function exportNotes(r){
+  let h="";
+  if(r.missing&&r.missing.length) h+=`<br><span class="flag">${r.missing.length} piece(s) not in a raw lot file in Drive: ${esc(r.missing.slice(0,10).join(", "))}${r.missing.length>10?"…":""}</span>`;
+  if(r.noFile&&r.noFile.length) h+=`<br><span class="flag">Raw lot file not found in Drive: ${esc(r.noFile.join(", "))}. Put it in the JR Melt Tracker – PRIVATE folder.</span>`;
+  return h;
+}
+async function runExport(btn, label, work){
+  const id=btn.dataset.batch, t=btn.textContent; btn.disabled=true; btn.textContent=label;
+  try{
+    const r = await getExport(id);
+    if(!r || !r.csv) throw {message:"The server hasn't been updated for downloads yet. Use “Open in Drive” for now."+(r&&r.url?` <a href="${esc(r.url)}" target="_blank" rel="noopener">Open in Drive</a>`:"")};
+    const done = await work(id, r);
+    msg("globalMsg", r.missing&&r.missing.length?"warn":"ok", done + exportNotes(r) + `<br><a href="${esc(r.url)}" target="_blank" rel="noopener" class="small">Copy in Drive</a>`);
+  }catch(e){ msg("globalMsg","bad", e&&e.message&&/server hasn/.test(e.message) ? e.message : errText(e)); }
+  finally{ btn.disabled=false; btn.textContent=t; window.scrollTo(0,0); }
+}
+function makeCsv(btn){
+  return runExport(btn, "Making CSV…", async (id, r)=>{
+    saveFile(r.name, new Blob(["﻿"+r.csv], {type:"text/csv;charset=utf-8"}));
+    return `<b>${esc(r.name)}</b> downloaded: ${r.found} of ${r.pieces} pieces with Unvault's full details and image links.`;
+  });
+}
+
+/* PDF: Name · SKU · Order ID · Path · Gross · Net · Price, with totals */
+let pdfLib = null;
+function loadPdfLib(){
+  if(pdfLib) return pdfLib;
+  const add = src => new Promise((ok, no)=>{ const s=document.createElement("script"); s.src=src; s.onload=ok; s.onerror=()=>no({message:"Couldn't load the PDF maker. Check the connection and try again."}); document.head.appendChild(s); });
+  pdfLib = add("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js")
+    .then(()=>add("https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"))
+    .catch(e=>{ pdfLib=null; throw e; });
+  return pdfLib;
+}
+function makePdf(btn){
+  return runExport(btn, "Making PDF…", async (id, r)=>{
+    await loadPdfLib();
+    const rows = parseCsv(r.csv).filter(x=>x.length>1), h = rows.shift() || [];
+    const col = (...names)=>{ for(const n of names){ const i=h.indexOf(n); if(i>=0) return i; } return -1; };
+    const iSku=col("SKU","Slug"), iOrd=col("Order Short ID","Order ID"), iName=col("Item Name"), iG=col("Gross Weight","Gross (g)"), iN=col("Net Weight","Net (g)"),
+          iP=col("Actual Unvault Offer","Item Value"), iSent=col("Sent At");
+    const val=(x,i)=> i>=0 ? String(x[i]??"").trim() : "";
+    let tg=0, tn=0, tp=0;
+    const body = rows.map(x=>{
+      const sku=val(x,iSku), it=S.items[sku]||{};
+      const g=num(val(x,iG)) ?? it.gross, n=num(val(x,iN)) ?? it.net, p=num(val(x,iP));
+      if(g!=null) tg+=g; if(n!=null) tn+=n; if(p!=null) tp+=p;
+      return [val(x,iName)||it.name||"", sku, val(x,iOrd), it.path||"", g==null?"":f2(g), n==null?"":f2(n), p==null?"":"$"+f2(p)];
+    });
+    const isP2 = /^JR-P2-/.test(id) || h.includes("P2 Shipment ID");
+    const sent = rows.length ? val(rows[0], iSent) : "";
+    const { jsPDF } = window.jspdf, doc = new jsPDF({orientation:"landscape", unit:"pt", format:"letter"});
+    doc.setFontSize(15); doc.setFont(undefined,"bold"); doc.text("Jupiter Rain, Inc.", 40, 40);
+    doc.setFontSize(11); doc.setFont(undefined,"normal");
+    doc.text(`${isP2?"P2 shipment":"Setter bag"} ${id}${sent?"  ·  sent "+sent.slice(0,16):""}  ·  ${body.length} pieces`, 40, 58);
+    doc.autoTable({
+      startY: 72, head: [["Name","SKU","Order ID","Path","Gross (g)","Net (g)","Price"]], body,
+      foot: [["Total","","","",f2(tg),f2(tn),"$"+f2(tp)]], showFoot:"lastPage",
+      styles:{fontSize:8.5, cellPadding:4, overflow:"linebreak"},
+      headStyles:{fillColor:[31,56,100]}, footStyles:{fillColor:[246,236,212], textColor:20, fontStyle:"bold"},
+      columnStyles:{0:{cellWidth:250}, 4:{halign:"right"}, 5:{halign:"right"}, 6:{halign:"right"}},
+      margin:{left:40, right:40},
+      didParseCell: d=>{ if(d.column.index>=4) d.cell.styles.halign="right"; },
+      didDrawPage: d=>{ doc.setFontSize(8); doc.setTextColor(120); doc.text(`Page ${doc.internal.getNumberOfPages()}`, doc.internal.pageSize.getWidth()-80, doc.internal.pageSize.getHeight()-20); doc.setTextColor(0); }
+    });
+    const name = r.name.replace(/\.csv$/i, "") + ".pdf";
+    saveFile(name, doc.output("blob"));
+    return `<b>${esc(name)}</b> downloaded: ${body.length} pieces · ${f2(tg)} g gross · ${f2(tn)} g net · $${f2(tp)}.`;
+  });
+}
+document.addEventListener("click",e=>{
+  const c=e.target.closest(".csvBtn"); if(c) return makeCsv(c);
+  const p=e.target.closest(".pdfBtn"); if(p) return makePdf(p);
+});
 
 /* ---------- What a scanned code means: Slug, Unvault item ID, or a link holding either ---------- */
 function toSlug(raw){
