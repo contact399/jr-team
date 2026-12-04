@@ -43,7 +43,11 @@ self.addEventListener('notificationclick', function (e) {
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
     for (var i = 0; i < list.length; i++) {
       var u = list[i].url, isIt = page === 'index' ? /\/(index\.html)?([?#].*)?$/.test(u) : u.indexOf(page) > -1;
-      if (isIt && 'focus' in list[i]) return list[i].focus();
+      if (isIt && 'focus' in list[i]) {   // a #section link (e.g. index.html#ship) also switches the open page to it
+        var c = list[i];
+        if (url.indexOf('#') > -1 && c.navigate) return c.navigate(new URL(url, self.registration.scope).href).then(function (w) { return (w || c).focus(); }, function () { return c.focus(); });
+        return c.focus();
+      }
     }
     return self.clients.openWindow(url);
   }));

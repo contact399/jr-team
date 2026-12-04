@@ -439,16 +439,17 @@ function render(){
   if(!me)return;
   sortables.forEach(s=>s.destroy());sortables=[];
   $("out").hidden=false;
-  const ap=$("apps");ap.innerHTML="";links.filter(l=>l.url!=="calls.html").forEach(l=>{const a=el("a","appbtn",l.name);a.href=l.url;ap.append(a)});if(PH_WHO.indexOf(me)>=0){const pb=el("button","appbtn","Photo upload");pb.type="button";if(tab==="PHOTO")pb.setAttribute("aria-current","page");pb.addEventListener("click",()=>{tab="PHOTO";render();window.scrollTo(0,0)});ap.append(pb)}ap.hidden=!ap.children.length;
+  if(/^#ship/.test(location.hash)&&SHIP_WHO.indexOf(me)>=0){tab="SHIP";shItems=null;try{history.replaceState(null,"",location.pathname+location.search)}catch(e){}}
+  const ap=$("apps");ap.innerHTML="";links.filter(l=>l.url!=="calls.html").forEach(l=>{const a=el("a","appbtn",l.name);a.href=l.url;ap.append(a)});if(PH_WHO.indexOf(me)>=0){const pb=el("button","appbtn","Photo upload");pb.type="button";if(tab==="PHOTO")pb.setAttribute("aria-current","page");pb.addEventListener("click",()=>{tab="PHOTO";render();window.scrollTo(0,0)});ap.append(pb)}if(SHIP_WHO.indexOf(me)>=0){const nOpen=shOpenCount();const sb=el("button","appbtn","Shipping"+(nOpen?" ("+nOpen+")":""));if(shItems===null&&!shBusy)shLoad();sb.type="button";if(tab==="SHIP")sb.setAttribute("aria-current","page");sb.addEventListener("click",()=>{tab="SHIP";render();window.scrollTo(0,0)});ap.append(sb)}ap.hidden=!ap.children.length;
   const nav=$("tabs");nav.innerHTML="";nav.hidden=me!==BOSS;
   if(me===BOSS){PEOPLE.forEach(p=>{const a=el("a");a.dataset.p=p;a.tabIndex=0;a.setAttribute("role","button");a.append(el("span",null,p===BOSS?"Karan (me)":p));
     a.append(el("span","n",String(tasks.filter(t=>t.owner===p&&!t.done).length)));if(p===tab)a.setAttribute("aria-current","page");
     a.addEventListener("click",()=>{tab=p;openEd.clear();render()});a.addEventListener("keydown",e=>{if(e.key==="Enter"){tab=p;render()}});nav.append(a);sortable(a,{zone:p})});
     const pa=el("a");pa.tabIndex=0;pa.setAttribute("role","button");pa.append(el("span",null,"Packages"),el("span","n",String(packages.filter(x=>x.status!=="Delivered").length)));if(tab==="PKG")pa.setAttribute("aria-current","page");pa.addEventListener("click",()=>{tab="PKG";openEd.clear();render()});pa.addEventListener("keydown",e=>{if(e.key==="Enter"){tab="PKG";render()}});nav.append(pa);
     const ca=el("a");ca.tabIndex=0;ca.setAttribute("role","button");ca.append(el("span",null,"Calendar"),el("span","n",meet&&meet.items?String(meet.items.filter(i=>i.status!=="done").length):"·"));if(tab==="CAL")ca.setAttribute("aria-current","page");ca.addEventListener("click",()=>{tab="CAL";calMeet="";openEd.clear();render();meetLoad()});ca.addEventListener("keydown",e=>{if(e.key==="Enter"){tab="CAL";calMeet="";render();meetLoad()}});nav.append(ca)}
-  else if(tab!=="PHOTO")tab=me;
+  else if(tab!=="PHOTO"&&tab!=="SHIP")tab=me;
   const m=$("main");const keep=document.activeElement&&document.activeElement.id;m.innerHTML="";m.className=me===BOSS?"boss":"";
-  tab==="PHOTO"&&PH_WHO.indexOf(me)>=0?photoView(m):tab===BOSS?bossView(m):tab==="PKG"?pkgView(m):tab==="CAL"&&me===BOSS?calView(m):personView(m,tab);
+  tab==="PHOTO"&&PH_WHO.indexOf(me)>=0?photoView(m):tab==="SHIP"&&SHIP_WHO.indexOf(me)>=0?shipView(m):tab===BOSS?bossView(m):tab==="PKG"?pkgView(m):tab==="CAL"&&me===BOSS?calView(m):personView(m,tab);
   if(keep&&$(keep))$(keep).focus();
   decorateRail();
 }
@@ -497,6 +498,84 @@ function uploadOne(t,f){
     r.onload=async()=>{const b64=String(r.result).split(",")[1]||"";
       try{handle(await call("uploadFile",token,t.id,f.name,f.type||"application/octet-stream",b64),"Attached "+f.name+".")}catch(e){say("Upload failed. Check your connection and try again.")}res()};
     r.onerror=()=>{say("Couldn't read "+f.name+".");res()};r.readAsDataURL(f)})}
+/* ---------- Shipping (Karan, Leo, Shivansh): request -> label -> shipped ----------
+   Leo/Karan add the memo/invoice PDF; Shivansh gets a phone alert, makes the label in My Malca and uploads it here;
+   Leo gets a phone alert "Label ready", downloads / prints / shares it, packs, and taps Shipped. */
+const SHIP_WHO=["Karan","Leo","Shivansh"],SHIP_REQ=["Karan","Leo"],SHIP_LBL=["Karan","Shivansh"],SHIP_BOX=["Envelope","Small box","Medium box","Large box"];
+let shFile=null,shItems=null,shBusy=false,shBox="",shOpen=false,shLoading=false;
+function shLoad(){if(shLoading)return;shLoading=true;JR.rpc("ship","list",[]).then(r=>{shLoading=false;shItems=(r&&r.items)||[];render()}).catch(e=>{shLoading=false;shItems=[];if(tab==="SHIP"){render();say((e&&e.message)||"Couldn't load shipping.")}})}
+function shOpenCount(){if(!shItems)return 0;return shItems.filter(x=>me==="Shivansh"?x.status==="Waiting for label":x.status==="Label ready").length}
+function shB64(file){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(",")[1]||"");r.onerror=rej;r.readAsDataURL(file)})}
+function shBlob(o){const bin=atob(o.b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return new Blob([u],{type:o.mime||"application/pdf"})}
+async function shGet(id,kind,how){
+  say("Getting the file…");
+  let o;try{o=await JR.rpc("ship","file",[id,kind])}catch(e){say((e&&e.message)||"Couldn't get the file.");return}
+  const blob=shBlob(o),url=URL.createObjectURL(blob);
+  if(how==="share"){const f=new File([blob],o.name,{type:blob.type});
+    if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title:o.name})}catch(e){}say("");return}
+    how="download";say("Sharing isn't available on this device, so it was downloaded instead.")}
+  if(how==="print"){const w=window.open(url,"_blank");if(!w){how="download"}else{say("Opened the label. Use Print in that tab.");setTimeout(()=>{try{w.focus();w.print()}catch(e){}},1200);return}}
+  const a=document.createElement("a");a.href=url;a.download=o.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);if(how==="download")say("Downloaded "+o.name+".");
+}
+function shipView(m){
+  const bar=el("div","bar");bar.append(el("h2",null,"Shipping"));const back=el("button","btn","Back to tasks");back.type="button";back.addEventListener("click",()=>{tab=me;render()});bar.append(back);m.append(bar);
+  if(SHIP_REQ.indexOf(me)>=0){
+    const tg=el("button","btn"+(shOpen?"":" primary"),shOpen?"Close new request":"New label request");tg.type="button";tg.addEventListener("click",()=>{shOpen=!shOpen;render()});m.append(tg);
+    if(shOpen){
+      m.append(el("p","hint","Make the memo or invoice in Uploadify first. Add its PDF here and send: Shivansh makes the label and you get an alert when it's ready."));
+      const f=el("div","add");f.id="shform";
+      const pick=el("button","btn",shFile?"Change PDF":"Add memo / invoice PDF *");pick.type="button";
+      pick.addEventListener("click",()=>{const i=document.createElement("input");i.type="file";i.accept="application/pdf,.pdf";i.addEventListener("change",()=>{const x=i.files&&i.files[0];if(x){if(x.size>10*1048576){say("That PDF is over 10 MB.");return}shFile=x;const n=$("shfname");if(n)n.textContent="📄 "+x.name;pick.textContent="Change PDF"}});i.click()});
+      f.append(pick);const fn=el("div","hint",shFile?"📄 "+shFile.name:"");fn.id="shfname";f.append(fn);
+      const inp=(id,label,type,ph)=>{const w=el("label","phf");w.append(el("span","l",label));const i=document.createElement(type==="area"?"textarea":"input");if(type!=="area")i.type=type||"text";if(type==="number"){i.inputMode="decimal";i.step="0.1";i.min="0"}i.id="sh_"+id;if(ph)i.placeholder=ph;w.append(i);return w};
+      const two=(a,b)=>{const r=el("div","phrow");r.append(a,b);return r};
+      f.append(two(inp("customer","Customer *"),inp("doc","Memo / invoice # *")));
+      f.append(inp("weight","Packed weight (lb) *","number"));
+      const bw=el("div");bw.append(el("div","l","Box *"));const bc=el("div","chips");SHIP_BOX.forEach(o=>{const b=el("button",null,o);b.type="button";b.setAttribute("aria-pressed",String(shBox===o));b.addEventListener("click",()=>{shBox=o;[...bc.children].forEach(c=>c.setAttribute("aria-pressed",String(c===b)))});bc.append(b)});bw.append(bc);f.append(bw);
+      f.append(inp("notes","Anything special","area","e.g. must arrive by Tuesday"));
+      const go=el("button","btn primary","Send to Shivansh");go.id="shgo";go.type="button";go.disabled=shBusy;go.addEventListener("click",shSubmit);f.append(go);
+      m.append(f);
+    }
+  }
+  const sec=el("section","sec");const h=el("div","sh team");h.append(el("span",null,"Shipments"));const rf=el("button","link","Refresh");rf.type="button";rf.addEventListener("click",()=>{shItems=null;render()});h.append(rf);sec.append(h);
+  const ul=el("ul","list");
+  if(shItems===null){ul.append(el("li","drop","Loading…"));shLoad()}
+  else if(!shItems.length)ul.append(el("li","drop","No shipments yet"));
+  else shItems.forEach(x=>{
+    const li=el("li","task");const b=el("div");b.style.minWidth="0";b.style.flex="1";
+    b.append(el("span","t",x.customer+" · "+x.doc));
+    b.append(el("div","sub",x.at+" · "+x.by+" · "+x.box+" · "+x.weight+" lb"+(x.notes?" · "+x.notes:"")));
+    const meta=el("div","meta");meta.append(el("span","tag"+(x.status==="Shipped"?" ok":x.status==="Label ready"?" ok":""),x.status));
+    if(x.tracking)meta.append(el("span","tag","Tracking "+x.tracking));b.append(meta);
+    const act=el("div","chips");act.style.marginTop="8px";
+    const btn=(t,fn,primary)=>{const k=el("button",null,t);k.type="button";if(primary)k.setAttribute("aria-pressed","true");k.addEventListener("click",fn);act.append(k);return k};
+    btn("Memo / invoice",()=>shGet(x.id,"doc","download"));
+    if(x.hasLabel){btn("Download label",()=>shGet(x.id,"label","download"),me==="Leo"&&x.status==="Label ready");btn("Print",()=>shGet(x.id,"label","print"));btn("Share",()=>shGet(x.id,"label","share"))}
+    if(SHIP_LBL.indexOf(me)>=0&&x.status!=="Shipped")btn(x.hasLabel?"Replace label":"Upload label",()=>shLabel(x),!x.hasLabel);
+    if(SHIP_REQ.indexOf(me)>=0&&x.status==="Label ready")btn("Shipped ✓",async e=>{const k=e.currentTarget;if(!k.dataset.armed){k.dataset.armed="1";k.textContent="Tap again: picked up?";setTimeout(()=>{delete k.dataset.armed;k.textContent="Shipped ✓"},3000);return}
+      try{const r=await JR.rpc("ship","shipped",[x.id]);shItems=r.items;render();say("Marked shipped.")}catch(err){say((err&&err.message)||"Couldn't update.")}});
+    b.append(act);li.append(el("span"),b);ul.append(li)});
+  sec.append(ul);m.append(sec);
+}
+function shLabel(x){
+  const i=document.createElement("input");i.type="file";i.accept="application/pdf,.pdf,image/png,image/jpeg";
+  i.addEventListener("change",async()=>{const f=i.files&&i.files[0];if(!f)return;if(f.size>10*1048576){say("That file is over 10 MB.");return}
+    const tr=(prompt("Tracking number for "+x.customer+" · "+x.doc+":")||"").trim();if(!tr){say("Label not uploaded: the tracking number is needed.");return}
+    say("Uploading the label…");
+    try{const r=await JR.rpc("ship","addLabel",[x.id,{b64:await shB64(f),mime:f.type,tracking:tr}]);shItems=r.items;render();say("Label added. Leo has been notified.")}catch(e){say((e&&e.message)||"Upload failed. Try again.")}});
+  i.click();
+}
+async function shSubmit(){
+  if(shBusy)return;const v=id=>{const e=$("sh_"+id);return e?e.value.trim():""};
+  if(!shFile){say("Add the memo or invoice PDF.");return}
+  if(!v("customer")||!v("doc")||!v("weight")||!shBox){say("Customer, memo/invoice #, weight and box are required.");return}
+  const p={customer:v("customer"),doc:v("doc"),weight:v("weight"),box:shBox,notes:v("notes")};
+  shBusy=true;const btn=$("shgo");if(btn)btn.disabled=true;say("Sending…");
+  try{
+    p.b64=await shB64(shFile);const r=await JR.rpc("ship","send",[p]);
+    shFile=null;shBox="";shOpen=false;shItems=(r&&r.items)||null;shBusy=false;render();say("Sent. Shivansh has been notified; you'll get an alert when the label is ready.");
+  }catch(e){shBusy=false;if(btn)btn.disabled=false;say((e&&e.message)||"Couldn't send. Check your connection and try again.")}
+}
 /* ---------- Photo upload (Karan + Leo) ---------- */
 const PH_WHO=["Karan","Leo"];let phFiles=[],phItems=null,phBusy=false;
 function phResize(file,max=2000){return new Promise((res,rej)=>{const img=new Image();img.onload=()=>{const s=Math.min(1,max/Math.max(img.width,img.height));const c=document.createElement("canvas");c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);c.getContext("2d").drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(img.src);res(c.toDataURL("image/jpeg",0.88).split(",")[1])};img.onerror=()=>rej(new Error("Couldn't read a photo (use JPG or PNG)."));img.src=URL.createObjectURL(file)})}
