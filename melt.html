@@ -470,6 +470,7 @@ function karat(v){
   const n=num(s); if(n==null) return null;
   if(n<=1) return n*24; if(n<=24) return n; if(n<=1000) return n/1000*24; return null;
 }
+function karatLabel(v){ const s=String(v||"").trim(); if(!s) return ""; const k=karat(s); return k==null ? s : (Math.round(k*10)/10)+"K"; }
 function fine(it){ const k=karat(it.karat); return (it.net==null||k==null)?null:it.net*k/24; }
 function lotMakeup(skus){
   const L={}; let tot=0, totMiss=0;
@@ -739,7 +740,7 @@ function makeCsv(btn){
   });
 }
 
-/* PDF: Name · SKU · Order ID · Path · Gross · Net · Price, with totals */
+/* PDF: Name · SKU · Order ID · Path · Karat · Gross · Net · Price, with totals and net weight by karat */
 let pdfLib = null;
 function loadPdfLib(){
   if(pdfLib) return pdfLib;
@@ -755,14 +756,16 @@ function makePdf(btn){
     const rows = parseCsv(r.csv).filter(x=>x.length>1), h = rows.shift() || [];
     const col = (...names)=>{ for(const n of names){ const i=h.indexOf(n); if(i>=0) return i; } return -1; };
     const iSku=col("SKU","Slug"), iOrd=col("Order Short ID","Order ID"), iName=col("Item Name"), iG=col("Gross Weight","Gross (g)"), iN=col("Net Weight","Net (g)"),
-          iP=col("Actual Unvault Offer","Item Value"), iSent=col("Sent At");
+          iP=col("Actual Unvault Offer","Item Value"), iSent=col("Sent At"), iK=col("Karat","Metal Karat","Metal Purity","Purity");
     const val=(x,i)=> i>=0 ? String(x[i]??"").trim() : "";
-    let tg=0, tn=0, tp=0;
+    let tg=0, tn=0, tp=0; const byK={};
     const body = rows.map(x=>{
       const sku=val(x,iSku), it=S.items[sku]||{};
       const g=num(val(x,iG)) ?? it.gross, n=num(val(x,iN)) ?? it.net, p=num(val(x,iP));
+      const kt=karatLabel(val(x,iK)||it.karat);
       if(g!=null) tg+=g; if(n!=null) tn+=n; if(p!=null) tp+=p;
-      return [val(x,iName)||it.name||"", sku, val(x,iOrd), it.path||"", g==null?"":f2(g), n==null?"":f2(n), p==null?"":"$"+f2(p)];
+      const b=byK[kt||"Not given"]||(byK[kt||"Not given"]={pcs:0,g:0,n:0}); b.pcs++; if(g!=null) b.g+=g; if(n!=null) b.n+=n;
+      return [val(x,iName)||it.name||"", sku, val(x,iOrd), it.path||"", kt, g==null?"":f2(g), n==null?"":f2(n), p==null?"":"$"+f2(p)];
     });
     const isP2 = /^JR-P2-/.test(id) || h.includes("P2 Shipment ID");
     const sent = rows.length ? val(rows[0], iSent) : "";
@@ -771,14 +774,21 @@ function makePdf(btn){
     doc.setFontSize(11); doc.setFont(undefined,"normal");
     doc.text(`${isP2?"P2 shipment":"Setter bag"} ${id}${sent?"  ·  sent "+sent.slice(0,16):""}  ·  ${body.length} pieces`, 40, 58);
     doc.autoTable({
-      startY: 72, head: [["Name","SKU","Order ID","Path","Gross (g)","Net (g)","Price"]], body,
-      foot: [["Total","","","",f2(tg),f2(tn),"$"+f2(tp)]], showFoot:"lastPage",
+      startY: 72, head: [["Name","SKU","Order ID","Path","Karat","Gross (g)","Net (g)","Price"]], body,
+      foot: [["Total","","","","",f2(tg),f2(tn),"$"+f2(tp)]], showFoot:"lastPage",
       styles:{fontSize:8.5, cellPadding:4, overflow:"linebreak"},
       headStyles:{fillColor:[31,56,100]}, footStyles:{fillColor:[246,236,212], textColor:20, fontStyle:"bold"},
-      columnStyles:{0:{cellWidth:250}, 4:{halign:"right"}, 5:{halign:"right"}, 6:{halign:"right"}},
+      columnStyles:{0:{cellWidth:220}, 4:{halign:"center"}},
       margin:{left:40, right:40},
-      didParseCell: d=>{ if(d.column.index>=4) d.cell.styles.halign="right"; },
+      didParseCell: d=>{ if(d.column.index>=5) d.cell.styles.halign="right"; },
       didDrawPage: d=>{ doc.setFontSize(8); doc.setTextColor(120); doc.text(`Page ${doc.internal.getNumberOfPages()}`, doc.internal.pageSize.getWidth()-80, doc.internal.pageSize.getHeight()-20); doc.setTextColor(0); }
+    });
+    const ks=Object.keys(byK).sort((a,b)=>(karat(b)??-1)-(karat(a)??-1));
+    doc.autoTable({
+      startY: doc.lastAutoTable.finalY + 18, head: [["By karat","Pieces","Gross (g)","Net (g)","Fine gold (g)"]],
+      body: ks.map(k=>{ const b=byK[k], kk=karat(k); return [k, b.pcs, f2(b.g), f2(b.n), kk==null?"":f2(b.n*kk/24)]; }),
+      styles:{fontSize:9, cellPadding:4}, headStyles:{fillColor:[31,56,100]}, tableWidth:420, margin:{left:40},
+      didParseCell: d=>{ if(d.column.index>=1) d.cell.styles.halign="right"; }
     });
     const name = r.name.replace(/\.csv$/i, "") + ".pdf";
     saveFile(name, doc.output("blob"));
