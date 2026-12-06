@@ -122,13 +122,13 @@ function load(year){
     S.sheetUrl = r.sheetUrl; S.today = r.today;
     var ys = S.years.slice(); if (ys.indexOf(String(new Date().getFullYear())) < 0) ys.push(String(new Date().getFullYear()));
     $('year').innerHTML = ys.sort().reverse().map(function(y){ return '<option' + (y === S.year ? ' selected' : '') + '>' + y + '</option>'; }).join('');
-    render(); loadDocs(); loadPay();
+    render(); loadDocs(); loadPay(); loadPeople();
   }).catch(function(e){ $('main').innerHTML = '<div class="msg bad">' + esc(e.message) + '</div><button type="button" class="btn" data-act="reload">Try again</button>'; });
 }
 $('year').addEventListener('change', function(){ load(this.value); });
 
 /* ---------- tabs ---------- */
-var TABS = [['week','This week'],['review','Review'],['register','Register'],['uploadify','Uploadify'],['docs','Invoices & bills'],['cash','Rokar'],['loans','Loans & owed'],['import','Import'],['reports','Reports'],['guide','Guide'],['accounts','Accounts']];
+var TABS = [['week','This week'],['review','Review'],['register','Register'],['uploadify','Uploadify'],['docs','Invoices & bills'],['cash','Rokar'],['people','People'],['loans','Loans & owed'],['import','Import'],['reports','Reports'],['guide','Guide'],['accounts','Accounts']];
 function renderTabs(){
   $('tabs').innerHTML = TABS.map(function(t){
     var n = t[0] === 'week' ? weekChecks().filter(function(c){ return c.st === 'bad'; }).length : t[0] === 'review' ? S.counts.review : t[0] === 'uploadify' ? S.counts.uploadify : 0;
@@ -222,7 +222,7 @@ VIEWS.uploadify = function(){
 /* ---------- Uploadify invoices: link money-in lines to Uploadify invoices (split any way), send to Claude, undo (backend file zzRegPay) ---------- */
 S.pay = { upl: [], allocs: [], refreshed: '', ok: false };
 var PV = { id: '', q: '' };
-function loadPay(){ return call('payBoot').then(function(r){ setPay(r); if (/^(uploadify|review|docs|week)$/.test(S.tab)) render(); }).catch(function(){}); }
+function loadPay(){ return call('payBoot').then(function(r){ setPay(r); if (/^(uploadify|review|docs|week|people)$/.test(S.tab)) render(); }).catch(function(){}); }
 function setPay(r){ if (!r || !r.upl) return; S.pay = { upl: r.upl, allocs: r.allocs || [], refreshed: r.refreshed || '', refreshAsked: r.refreshAsked || '', ok: true }; }
 function payMethod(k){ var a = acct(k); return a.kind === 'cash' ? 'Cash' : (a.bank || a.name || k); }
 function uplOf(id){ for (var i = 0; i < S.pay.upl.length; i++) if (S.pay.upl[i].uplId === String(id)) return S.pay.upl[i]; return null; }
@@ -589,6 +589,117 @@ function othersSection(){
         '<button type="button" class="btn ghost sm" data-act="add" data-kind="others" data-party="' + esc(p.name) + '" data-back="1">They paid us back</button></div></div>';
     }).join('') : '<div class="msg info">Nothing yet. When you pay for something on someone else’s behalf, add it here so it stays out of your expenses and you can see what to bill.</div>');
 }
+
+/* ---------- People: one account per person ----------
+ * Balance = Uploadify (open invoices − open purchases) + register (loans, money held, paid for others) + extra.
+ * + means they owe us, − means we owe them. Names are matched through the People tab's aliases. */
+var PP = { q: '', f: 'all', open: '', edit: '' };
+function loadPeople(){ return call('peopleBoot').then(function(r){ S.people = (r && r.people) || []; if (S.tab === 'people') render(); }).catch(function(){ S.people = S.people || []; }); }
+function ppNm(s){ return String(s || '').toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9]+/g, ' ').replace(/\b(inc|llc|ltd|limited|co|corp|the|gmbh|sa|pvt|private)\b/g, ' ').replace(/\s+/g, ' ').trim(); }
+function ppSign(r){   // + they owe us / − we owe them, for one register line
+  var a = Number(r.amount) || 0;
+  if (r.category === 'Loans') return (r.type === 'Lent money' || r.type === 'We repaid') ? a : -a;
+  if (r.category === 'Paid for others') return r.type === 'Paid back to us' ? -a : a;
+  return 0;
+}
+function ppBuild(){
+  var list = (S.people || []).map(function(p){
+    var keys = [p.name].concat(String(p.aliases || '').split(',')).map(ppNm).filter(Boolean);
+    return { name: p.name, p: p, keys: keys, upl: [], reg: [], status: p.status || 'open', extra: Number(p.extra) || 0, zoho: Number(p.zoho) || 0 };
+  });
+  var byKey = {}; list.forEach(function(x){ x.keys.forEach(function(k){ if (!byKey[k]) byKey[k] = x; }); });
+  function find(n){ var k = ppNm(n); if (!k) return null; if (byKey[k]) return byKey[k];
+    var x = { name: n, p: null, keys: [k], upl: [], reg: [], status: 'open', extra: 0, zoho: 0, auto: 1 }; byKey[k] = x; list.push(x); return x; }
+  ((S.pay && S.pay.upl) || []).forEach(function(u){
+    if (Math.abs(Number(u.due) || 0) < 0.005) return;
+    var who = byKey[ppNm(u.contact)] && !byKey[ppNm(u.party)] ? byKey[ppNm(u.contact)] : find(u.party || u.contact || 'No name');
+    who.upl.push(u);
+  });
+  (S.loans || []).forEach(function(r){ if (r.status === 'void' || !ppSign(r)) return; find(r.party || '—').reg.push(r); });
+  list.forEach(function(x){
+    x.uplNet = r2(x.upl.reduce(function(s, u){ return s + (u.kind === 'purchase' ? -1 : 1) * Number(u.due); }, 0));
+    x.regNet = r2(x.reg.reduce(function(s, r){ return s + ppSign(r); }, 0));
+    x.total = r2(x.uplNet + x.regNet + x.extra);
+  });
+  return list.filter(function(x){ return x.p || Math.abs(x.total) >= 0.005; });
+}
+function ppPill(x){
+  if (x.status === 'closed') return '<span class="pill">closed</span>';
+  var t = x.total, tag = x.status === 'internal' ? ' · internal' : '';
+  return t > 0.004 ? '<span class="pill s">owes you ' + money(t) + tag + '</span>' : t < -0.004 ? '<span class="pill r">you owe ' + money(-t) + tag + '</span>' : '<span class="pill">settled' + tag + '</span>';
+}
+VIEWS.people = function(){
+  if (!S.people) { loadPeople(); return '<div class="loading">Loading people…</div>'; }
+  if (!S.pay || !S.pay.ok) return '<div class="loading">Loading Uploadify…</div>';
+  var all = ppBuild(), q = ppNm(PP.q);
+  var owed = 0, owe = 0; all.forEach(function(x){ if (x.status === 'closed') return; if (x.total > 0.004) owed += x.total; else if (x.total < -0.004) owe -= x.total; });
+  var shown = all.filter(function(x){
+    if (q && x.keys.join(' ').indexOf(q) < 0 && ppNm(x.name).indexOf(q) < 0) return false;
+    if (PP.f === 'owed') return x.status !== 'closed' && x.total > 0.004;
+    if (PP.f === 'owe') return x.status !== 'closed' && x.total < -0.004;
+    if (PP.f === 'internal') return x.status === 'internal';
+    if (PP.f === 'closed') return x.status === 'closed';
+    if (PP.f === 'new') return x.auto;
+    return true;
+  }).sort(function(a, b){ return (a.status === 'closed') - (b.status === 'closed') || Math.abs(b.total) - Math.abs(a.total); });
+  var nNew = all.filter(function(x){ return x.auto; }).length;
+  var chips = [['all','Everyone'],['owed','Owe you'],['owe','You owe'],['internal','Internal'],['closed','Closed'],['new','Not set up (' + nNew + ')']];
+  return '<div class="stats"><div class="stat"><div class="l">Owed to you</div><div class="n in">' + money(owed) + '</div></div><div class="stat"><div class="l">You owe</div><div class="n out">' + money(owe) + '</div></div></div>' +
+    '<div class="small muted" style="margin:-4px 0 10px">From Uploadify (open invoices and purchases' + (S.pay.refreshed ? ', list from ' + esc(S.pay.refreshed) : '') + '), the register (loans, money held, paid for others) and any extra amount set on the person. Closed people don’t count.</div>' +
+    '<input id="pp-q" placeholder="Search a name" value="' + esc(PP.q) + '" style="margin-bottom:8px">' +
+    '<div class="chips">' + chips.map(function(c){ return '<button type="button" class="chip' + (PP.f === c[0] ? ' on' : '') + '" data-act="ppF" data-v="' + c[0] + '">' + esc(c[1]) + '</button>'; }).join('') + '</div>' +
+    '<button type="button" class="btn ghost sm" data-act="ppEdit" data-v="+new" style="margin-bottom:10px">+ Add a person</button>' +
+    (PP.edit === '+new' ? ppForm(null) : '') +
+    (shown.length ? shown.map(ppCard).join('') : '<div class="msg info">No one here.</div>');
+};
+function ppCard(x){
+  var open = PP.open === x.name, parts = [];
+  if (x.upl.length) parts.push('Uploadify ' + money(x.uplNet, 1));
+  if (x.reg.length) parts.push('Register ' + money(x.regNet, 1));
+  if (Math.abs(x.extra) >= 0.005) parts.push('Extra ' + money(x.extra, 1));
+  var h = '<div class="card"' + (x.status === 'closed' ? ' style="opacity:.65"' : '') + '><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;cursor:pointer" data-act="ppOpen" data-v="' + esc(x.name) + '"><b>' + esc(x.name) + (x.auto ? ' <span class="pill b">not set up</span>' : '') + '</b>' + ppPill(x) + '</div>' +
+    (parts.length ? '<div class="small muted" style="margin-top:4px">' + parts.join(' · ') + '</div>' : '') +
+    (x.p && x.p.note ? '<div class="small" style="margin-top:4px">' + esc(x.p.note) + '</div>' : '');
+  if (!open) return h + '</div>';
+  h += x.upl.length ? '<div class="small" style="margin-top:10px;font-weight:700">Uploadify</div>' + x.upl.sort(function(a, b){ return a.date < b.date ? -1 : 1; }).map(function(u){
+      var pur = u.kind === 'purchase';
+      return '<div class="tx"><div class="p"><a href="' + esc(pur ? 'https://app.uploadify.ai/suppliers/purchase/edit/' + String(u.uplId).replace(/^P/, '') : 'https://app.uploadify.ai/customers/invoice/edit/' + u.uplId) + '" target="_blank" rel="noopener">' + (pur ? 'Purchase ' : 'Invoice ') + esc(u.number) + '</a></div>' +
+        '<div class="a ' + (pur ? 'out' : 'in') + '">' + (pur ? '−' : '+') + money(u.due) + '</div><div class="m">' + esc(u.date) + ' · ' + esc(uplName(u)) + ' · total ' + money(u.total) + ', paid ' + money(u.paid) + '</div><div class="r">' + (pur ? 'you owe' : 'owes you') + '</div></div>'; }).join('') : '';
+  h += x.reg.length ? '<div class="small" style="margin-top:10px;font-weight:700">Register</div>' + x.reg.sort(function(a, b){ return a.date < b.date ? -1 : 1; }).map(function(r){ return txLine(r, ppSign(r) > 0 ? 'owes you' : 'you owe'); }).join('') : '';
+  if (Math.abs(x.extra) >= 0.005) h += '<div class="tx"><div class="p">Extra</div><div class="a ' + (x.extra > 0 ? 'in' : 'out') + '">' + money(x.extra, 1) + '</div><div class="m">' + esc((x.p && x.p.extraNote) || '') + '</div><div class="r"></div></div>';
+  if (Math.abs(x.zoho) >= 0.005) h += '<div class="small muted" style="margin-top:8px">Old Zoho balance (reference only): ' + money(x.zoho, 1) + '</div>';
+  if (x.p && x.p.aliases) h += '<div class="small muted" style="margin-top:4px">Also called: ' + esc(x.p.aliases) + '</div>';
+  h += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="btn ghost sm" data-act="ppEdit" data-v="' + esc(x.name) + '">' + (x.p ? 'Edit' : 'Set up') + '</button>' +
+    '<button type="button" class="btn ghost sm" data-act="add" data-kind="loan" data-party="' + esc(x.name) + '">+ Loan entry</button>' +
+    '<button type="button" class="btn ghost sm" data-act="add" data-kind="others" data-party="' + esc(x.name) + '">+ Paid for / held</button></div>';
+  if (PP.edit === x.name) h += ppForm(x);
+  return h + '</div>';
+}
+function ppForm(x){
+  var p = (x && x.p) || { name: x ? x.name : '', aliases: '', extra: 0, extraNote: '', status: 'open', note: '' };
+  return '<div class="card" style="background:var(--bg);margin-top:10px"><label>Name</label><input id="pp-name" value="' + esc(p.name) + '">' +
+    '<label>Also called (other spellings in Uploadify, the bank, Zoho — commas between)</label><input id="pp-al" value="' + esc(p.aliases) + '">' +
+    '<label>Extra amount not in Uploadify or the register (+ they owe you, − you owe them)</label><input id="pp-x" inputmode="decimal" value="' + esc(Number(p.extra) ? p.extra : '') + '">' +
+    '<label>Why the extra</label><input id="pp-xn" value="' + esc(p.extraNote) + '">' +
+    '<label>Status</label><select id="pp-st">' + [['open','Open'],['internal','Internal (India/USA)'],['closed','Closed (doesn’t count)']].map(function(o){ return '<option value="' + o[0] + '"' + (p.status === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+    '<label>Note</label><input id="pp-n" value="' + esc(p.note) + '">' +
+    '<div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="btn ok" data-act="ppSave" data-v="' + esc(x && x.p ? x.p.name : '') + '">Save</button><button type="button" class="btn ghost" data-act="ppEdit" data-v="-">Cancel</button></div></div>';
+}
+function ppPeople(act, b){
+  var v = b.getAttribute('data-v');
+  if (act === 'ppF') { PP.f = v; return render(); }
+  if (act === 'ppOpen') { PP.open = PP.open === v ? '' : v; PP.edit = ''; return render(); }
+  if (act === 'ppEdit') { PP.edit = v === '-' ? '' : v; if (v !== '-' && v !== '+new') PP.open = v; return render(); }
+  if (act === 'ppSave') {
+    var xs = String($('pp-x').value || '').replace(/[$,\s]/g, ''), xn = xs === '' ? 0 : Number(xs);
+    if (!isFinite(xn)) return toast('The extra amount isn’t a number', 1);
+    b.disabled = true;
+    return call('peopleSave', { was: v || $('pp-name').value, name: $('pp-name').value, aliases: $('pp-al').value, extra: xn, extraNote: $('pp-xn').value, status: $('pp-st').value, note: $('pp-n').value })
+      .then(function(r){ S.people = r.people || []; PP.edit = ''; PP.open = $('pp-name') ? $('pp-name').value.trim() : PP.open; toast('Saved'); render(); })
+      .catch(function(e){ b.disabled = false; toast(e.message, 1); });
+  }
+}
+document.addEventListener('input', function(e){ if (e.target && e.target.id === 'pp-q') { PP.q = e.target.value; var pos = e.target.selectionStart; render(); var q = $('pp-q'); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (x) {} } } });
 
 /* Upload log: per account, which Fridays' weeks had an upload, and which dates the uploaded files don't cover yet. */
 function dIso(d){ return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
@@ -1175,6 +1286,7 @@ document.addEventListener('click', function(e){
   if (/^pv[A-Z]/.test(act)) return pvAct(act, b);
   if (/^(dfk|dfs|doc)/.test(act)) return docAct(act, b);
   if (act === 'ppPick' || act === 'ppAdd') return ppAct(act, b);
+  if (/^pp(F|Open|Edit|Save)$/.test(act)) return ppPeople(act, b);
   if (act === 'reload') return load(S.year);
   if (act === 'weekCopy') return weekCopy();
   if (act === 'add') return addForm(b.getAttribute('data-kind') || (S.tab === 'loans' ? 'loan' : 'cash'), { party: b.getAttribute('data-party') || '', back: b.getAttribute('data-back') === '1' });
