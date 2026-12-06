@@ -1,47 +1,192 @@
-/* ======================= Register → Uploadify payments =======================
+/* ======================= Register → Uploadify invoices & payments =======================
  * Add as a NEW FILE named "zzRegPay" in the "JR Team App - API" project, BELOW "Register".
- * Nothing in Code.gs or Register changes. To switch the feature off, delete this file
- * (the register page then simply hides the buttons).
+ * Nothing in Code.gs or Register changes. To switch it all off, delete this file.
  *
- * What it does: from the register, a money-in line that is linked to an invoice with an
- * Uploadify number gets an "Add payment to Uploadify" button. That sends Claude (same
- * Claude link as "Claude: make invoice") a request to add the payment to that invoice.
- * The payment's Transaction ID in Uploadify is the register line id, so:
- *   - Claude never adds the same line twice (it checks first), and
- *   - "Undo" removes exactly that one payment and puts the line back to "To record".
+ * Sheet "JR Register (private)" gets two tabs (made automatically if missing):
+ *   UplInvoices — a copy of Uploadify's invoices (open ones + any that are linked). Refreshed by Claude.
+ *   Allocs      — one row per (bank line → Uploadify invoice) piece, with its amount and state:
+ *                 linked (not sent) · sent (Claude adding) · in (in Uploadify) · hand (was already there)
+ *                 · undo (Claude removing) · void (link removed)
+ * A bank line counts as Recorded once its pieces are all in/hand and add up to the line's amount.
+ * In Uploadify the payment's Transaction ID is the register line id, so nothing goes in twice
+ * and Undo removes exactly that payment.
  */
 var JR_REGPAY_SHEET_ = '10VM6j0WGfq0MX6KiHAvCbVEN1QNkyq6qt1YDX1UgYgY';
+var JR_UCOLS_ = ['uplId', 'number', 'party', 'contact', 'total', 'paid', 'due', 'date', 'refreshed'];
+var JR_ACOLS_ = ['id', 'payId', 'uplId', 'number', 'amount', 'state', 'note', 'created', 'updated'];
 
-MOD_REG.payAsk = function (payId, method, undo) {
-  payId = String(payId || '').trim();
-  var d = MOD_REG.docs().docs.filter(function (x) { return x.kind === 'invoice' && x.pays.some(function (p) { return p.id === payId; }); })[0];
-  if (!d) throw new Error('Link this payment to an invoice first.');
-  var num = String(d.number || '').replace(/[^0-9A-Za-z-]/g, '');
-  if (!num) throw new Error('That invoice has no Uploadify number yet. Add it with Edit first.');
-  var p = d.pays.filter(function (x) { return x.id === payId; })[0];
-  if (p.dir !== 'in') throw new Error('Only money received can go on an invoice.');
-  var row = MOD_REG.yearRows(String(p.date).slice(0, 4)).filter(function (r) { return r.id === payId; })[0] || {};
-  var m = String(method || '').replace(/[^A-Za-z0-9 &.\-]/g, '').trim().slice(0, 40) || 'Bank';
-  var amt = '$' + Number(p.amount).toFixed(2), dt = String(p.date).split('-'), us = dt[1] + '/' + dt[2] + '/' + dt[0];
-  var sheetNote = ' Then open Google Sheet ' + JR_REGPAY_SHEET_ + ', tab "Register", find the row whose id is ' + payId +
-    ' and set its "uploadify" cell to "' + (undo ? 'to_record' : 'recorded') + '" and add to the end of its "notes" cell: " · ' +
-    (undo ? 'Uploadify payment removed' : 'Uploadify payment added') + ' <today\'s date>". If you can\'t edit the sheet, say so in your reply.';
-  var req = undo
-    ? 'REMOVE one payment from Uploadify Invoice ' + num + ' (customer ' + d.party + '). Open https://app.uploadify.ai/customers/invoice/list, search ' + num +
-      ', open it. In its payments, find the payment whose Transaction ID is exactly "' + payId + '" (' + amt + '). Remove only that one payment and save the invoice. ' +
-      'If no payment has that Transaction ID, or more than one does, change nothing and say so.' + sheetNote
-    : 'ADD one payment to Uploadify Invoice ' + num + ' (customer ' + d.party + '). Open https://app.uploadify.ai/customers/invoice/list, search ' + num + ', open it. ' +
-      'First check its payments: if one already has Transaction ID "' + payId + '", add nothing (it is already in) and just do the sheet step. ' +
-      'Check the invoice amount due: if ' + amt + ' is MORE than the amount due, or the invoice is closed, change nothing and say so. ' +
-      'Otherwise click Add Payment and fill: Payment Method "' + m + '", Amount ' + Number(p.amount).toFixed(2) + ', Received on ' + us +
-      ', Transaction ID "' + payId + '", Notes "From the register' + (row.ref ? ' · ' + String(row.ref).replace(/"/g, '').slice(0, 60) : '') + '"' +
-      '. Do not tick store credit. Add it, then save the invoice. Do not email anyone. Re-open the invoice and confirm the payment shows.' + sheetNote;
-  req += ' Reply with the invoice number, the amount and the invoice\'s amount due after the change. (Register line ' + payId + '.)';
-  var r = fireClaude_('REGPAY-' + payId + '-' + Utilities.getUuid().slice(0, 4), 'Register payment ' + (undo ? 'undo' : 'add') + ' · Invoice ' + num, req);
+function JRP_now_() { return Utilities.formatDate(new Date(), 'America/New_York', 'yyyy-MM-dd HH:mm'); }
+function JRP_tab_(name, cols) {
+  var ss = SpreadsheetApp.openById(JR_REGPAY_SHEET_), sh = ss.getSheetByName(name);
+  if (!sh) { sh = ss.insertSheet(name); sh.getRange(1, 1, 1, cols.length).setValues([cols]); sh.setFrozenRows(1); }
+  return sh;
+}
+function JRP_read_(name, cols) {
+  var sh = JRP_tab_(name, cols), n = sh.getLastRow() - 1, rows = [];
+  if (n > 0) sh.getRange(2, 1, n, cols.length).getValues().forEach(function (v, i) {
+    var o = { _row: i + 2 }; cols.forEach(function (c, j) { o[c] = v[j] instanceof Date ? Utilities.formatDate(v[j], 'America/New_York', 'yyyy-MM-dd') : v[j]; });
+    rows.push(o);
+  });
+  return { sh: sh, rows: rows };
+}
+function JRP_write_(sh, o, cols) { sh.getRange(o._row, 1, 1, cols.length).setValues([cols.map(function (c) { return o[c] == null ? '' : o[c]; })]); }
+function JRP_r2_(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+function JRP_lock_(fn) { var l = LockService.getScriptLock(); l.waitLock(25000); try { return fn(); } finally { l.releaseLock(); } }
+function JRP_inv_(u) { return { uplId: String(u.uplId), number: String(u.number), party: String(u.party || ''), contact: String(u.contact || ''), total: JRP_r2_(u.total), paid: JRP_r2_(u.paid), due: JRP_r2_(u.due), date: String(u.date || ''), refreshed: String(u.refreshed || '') }; }
+function JRP_al_(a) { return { id: String(a.id), payId: String(a.payId), uplId: String(a.uplId), number: String(a.number), amount: JRP_r2_(a.amount), state: String(a.state || 'linked'), note: String(a.note || ''), updated: String(a.updated || '') }; }
+var JRP_years_ = {};
+function JRP_year_(y) { if (!JRP_years_[y]) { var m = {}; MOD_REG.yearRows(y).forEach(function (x) { m[x.id] = x; }); JRP_years_[y] = m; } return JRP_years_[y]; }
+function JRP_row_(payId) {   /* ids look like R + yyMMdd…: the year is in the id (the bank date can be the year before) */
+  var y = String(payId).match(/^R(\d\d)/), year = y ? '20' + y[1] : String(new Date().getFullYear());
+  var r = JRP_year_(year)[payId] || JRP_year_(String(Number(year) - 1))[payId];
+  if (!r) throw new Error('Line not found.');
+  return r;
+}
+
+/* Copy the register's existing invoice links (Invoices & bills) in once, as pieces. */
+function JRP_migrate_() {
+  var P = PropertiesService.getScriptProperties();
+  if (P.getProperty('regpay.migrated')) return;
+  var inv = JRP_read_('UplInvoices', JR_UCOLS_).rows.map(JRP_inv_), A = JRP_read_('Allocs', JR_ACOLS_), add = [], stamp = JRP_now_();
+  MOD_REG.docs().docs.forEach(function (d) {
+    if (d.kind !== 'invoice' || !d.number) return;
+    var u = inv.filter(function (x) { return x.number === String(d.number).replace(/\D/g, ''); })[0];
+    if (!u) return;
+    d.pays.forEach(function (p) {
+      if (p.dir !== 'in' || A.rows.some(function (a) { return String(a.payId) === p.id; })) return;
+      var rec = false; try { rec = JRP_row_(p.id).uploadify === 'recorded'; } catch (e) {}
+      add.push(['M' + p.id.slice(1) + add.length, p.id, u.uplId, u.number, JRP_r2_(p.amount), rec ? 'hand' : 'linked', rec ? 'Was already marked Recorded (copied from Invoices & bills)' : 'from Invoices & bills', stamp, stamp]);
+    });
+  });
+  if (add.length) A.sh.getRange(A.sh.getLastRow() + 1, 1, add.length, JR_ACOLS_.length).setValues(add);
+  P.setProperty('regpay.migrated', stamp);
+}
+
+/* Lines whose pieces are all in Uploadify → Recorded. A Recorded line goes back to To record only after Claude removed a piece (Undo); a line you marked yourself is never un-marked. */
+function JRP_sync_(als) {
+  var by = {};
+  als.forEach(function (a) { if (a.state === 'void') return; (by[a.payId] = by[a.payId] || []).push(a); });
+  Object.keys(by).forEach(function (pid) {
+    var ps = by[pid], done = ps.every(function (a) { return a.state === 'in' || a.state === 'hand'; });
+    var r; try { r = JRP_row_(pid); } catch (e) { return; }
+    var sum = JRP_r2_(ps.reduce(function (s, a) { return s + a.amount; }, 0));
+    var full = done && Math.abs(sum - JRP_r2_(r.amount)) < 0.01;
+    if (full && r.uploadify === 'to_record') MOD_REG.update([pid], { uploadify: 'recorded' });
+    else if (!full && r.uploadify === 'recorded' && ps.some(function (a) { return a.state === 'linked' && /^Removed from Uploadify/.test(a.note); })) MOD_REG.update([pid], { uploadify: 'to_record' });   // only after an Undo
+  });
+}
+
+MOD_REG.payBoot = function () {
+  JRP_migrate_();
+  var inv = JRP_read_('UplInvoices', JR_UCOLS_).rows.map(JRP_inv_);
+  var als = JRP_read_('Allocs', JR_ACOLS_).rows.map(JRP_al_).filter(function (a) { return a.state !== 'void'; });
+  try { JRP_sync_(als); } catch (e) {}
+  var refreshed = inv.reduce(function (m, u) { return u.refreshed > m ? u.refreshed : m; }, '');
+  return { upl: inv, allocs: als, refreshed: refreshed, refreshAsked: PropertiesService.getScriptProperties().getProperty('regpay.refreshAsked') || '' };
+};
+
+/* Replace a line's not-yet-sent pieces. list = [{uplId, amount}] */
+MOD_REG.saveLinks = function (payId, list) {
+  payId = String(payId || '');
+  var r = JRP_row_(payId);
+  if (r.dir !== 'in') throw new Error('Only money received can go on an invoice.');
+  var inv = JRP_read_('UplInvoices', JR_UCOLS_).rows.map(JRP_inv_), byId = {};
+  inv.forEach(function (u) { byId[u.uplId] = u; });
+  var want = (Array.isArray(list) ? list : []).map(function (x) { return { uplId: String(x.uplId), amount: JRP_r2_(x.amount) }; }).filter(function (x) { return x.amount > 0; });
+  want.forEach(function (x) { if (!byId[x.uplId]) throw new Error('That invoice isn’t in the list. Refresh from Uploadify first.'); });
+  JRP_lock_(function () {
+    var A = JRP_read_('Allocs', JR_ACOLS_), stamp = JRP_now_(), kept = 0;
+    var mine = A.rows.filter(function (a) { return String(a.payId) === payId && a.state !== 'void'; });
+    mine.forEach(function (a) { if (a.state !== 'linked') kept += JRP_r2_(a.amount); });
+    var total = JRP_r2_(kept + want.reduce(function (s, x) { return s + x.amount; }, 0));
+    if (total > JRP_r2_(r.amount) + 0.009) throw new Error('That’s ' + total.toFixed(2) + ', more than the line’s ' + JRP_r2_(r.amount).toFixed(2) + '.');
+    mine.forEach(function (a) { if (a.state === 'linked') { a.state = 'void'; a.updated = stamp; JRP_write_(A.sh, a, JR_ACOLS_); } });
+    var add = want.map(function (x) { return ['A' + Utilities.getUuid().slice(0, 8), payId, x.uplId, byId[x.uplId].number, x.amount, 'linked', '', stamp, stamp]; });
+    if (add.length) A.sh.getRange(A.sh.getLastRow() + 1, 1, add.length, JR_ACOLS_.length).setValues(add);
+  });
+  if (!r.uploadify) MOD_REG.update([payId], { uploadify: 'to_record' });
+  return MOD_REG.payBoot();
+};
+
+/* You say a piece was already in Uploadify (entered by hand), or take that back. */
+MOD_REG.markHand = function (allocId, on) {
+  JRP_lock_(function () {
+    var A = JRP_read_('Allocs', JR_ACOLS_), a = A.rows.filter(function (x) { return String(x.id) === String(allocId); })[0];
+    if (!a) throw new Error('Not found.');
+    if (on && a.state !== 'linked' && a.state !== 'sent') throw new Error('That piece is already ' + a.state + '.');
+    if (!on && a.state !== 'hand') throw new Error('Only a piece marked “already in Uploadify” can be taken back.');
+    a.state = on ? 'hand' : 'linked'; a.note = on ? 'Marked already in Uploadify ' + JRP_now_() : ''; a.updated = JRP_now_(); JRP_write_(A.sh, a, JR_ACOLS_);
+  });
+  return MOD_REG.payBoot();
+};
+
+function JRP_fire_(tag, task, req) {
+  var r = fireClaude_('REGPAY-' + tag + '-' + Utilities.getUuid().slice(0, 4), task, req);
   if (r.needsLink) throw new Error('The Claude link isn’t set up (Tasks → Ask Claude → Claude link settings).');
   if (r.error) throw new Error(r.error);
-  MOD_REG.update([payId], { notes: ((row.notes ? row.notes + ' · ' : '') + (undo ? 'Uploadify payment undo sent ' : 'Uploadify payment sent ') +
-    Utilities.formatDate(new Date(), 'America/New_York', 'yyyy-MM-dd HH:mm')).slice(-600) });
-  return { url: r.url, invoice: num };
+  return r.url;
+}
+var JRP_SHEET_TXT_ = 'Google Sheet ' + JR_REGPAY_SHEET_ + ' (JR Register private)';
+
+/* Send pieces to Claude: add them in Uploadify, or (undo) remove them. */
+MOD_REG.payAsk = function (payId, allocIds, method, undo) {
+  payId = String(payId || '');
+  var r = JRP_row_(payId), m = String(method || '').replace(/[^A-Za-z0-9 &.\-]/g, '').trim().slice(0, 40) || 'Bank';
+  var dt = String(r.date).split('-'), us = dt[1] + '/' + dt[2] + '/' + dt[0];
+  var ids = (Array.isArray(allocIds) ? allocIds : [allocIds]).filter(function (x) { return x != null && x !== ''; }).map(String);
+  var url = JRP_lock_(function () {
+    var A = JRP_read_('Allocs', JR_ACOLS_), stamp = JRP_now_();
+    var ps = A.rows.filter(function (a) { return String(a.payId) === payId && (!ids.length || ids.indexOf(String(a.id)) >= 0) && (undo ? a.state === 'in' : (a.state === 'linked' || a.state === 'sent')); });
+    if (!ps.length) throw new Error(undo ? 'Nothing in Uploadify to undo.' : 'Nothing to send. Link the line to an invoice first.');
+    var lines = ps.map(function (a, i) {
+      return (i + 1) + ') Allocs id ' + a.id + ': Uploadify invoice ' + a.number + ' (edit page https://app.uploadify.ai/customers/invoice/edit/' + a.uplId + '), amount ' + JRP_r2_(a.amount).toFixed(2);
+    }).join('\n');
+    var req = undo
+      ? 'REMOVE payments from Uploadify. For each piece below: open the invoice edit page, find the payment whose Transaction ID is exactly "' + payId + '" and whose amount matches. Remove only that one payment and save the invoice. If none or more than one match, change nothing for that piece and say so.\n' + lines +
+        '\nAfter each piece is removed, open ' + JRP_SHEET_TXT_ + ', tab "Allocs", find the row with that id and set "state" to "linked" and "note" to "Removed from Uploadify <date>". Also on tab "UplInvoices", for that invoice add the amount back to "due" and take it off "paid".'
+      : 'ADD payments in Uploadify. Customer line: ' + (r.party || '(no name)') + ', ' + JRP_r2_(r.amount).toFixed(2) + ' received ' + us + ' into ' + r.account + '. For each piece below: open the invoice edit page. ' +
+        'If a payment with Transaction ID "' + payId + '" is already on it: add nothing; mark the piece "in". ' +
+        'Else if a payment of the same amount is already on it (typed in by hand): add nothing; mark the piece "hand". ' +
+        'Else if the invoice is closed or the amount is MORE than its amount due: add nothing; leave the piece and write why in its note. ' +
+        'Otherwise click Add Payment: Payment Method "' + m + '", Amount = the piece amount, Received on ' + us + ', Transaction ID "' + payId + '", Notes "From the register' + (r.ref ? ' · ' + String(r.ref).replace(/"/g, '').slice(0, 60) : '') + '". No store credit. Add it, save the invoice, re-open it and confirm the payment shows; mark the piece "in". Do not email anyone.\n' + lines +
+        '\nTo mark a piece: open ' + JRP_SHEET_TXT_ + ', tab "Allocs", find the row with that id, set "state" (in / hand) and "note" (what you did + date). For pieces you added, also update tab "UplInvoices" for that invoice: add the amount to "paid" and take it off "due".';
+    req += '\nIf you cannot edit the sheet, say so. Reply with each invoice number, what you did, and its amount due now. (Register line ' + payId + '.)';
+    var url = JRP_fire_(payId, 'Register ' + (undo ? 'undo' : 'payments') + ' · ' + ps.map(function (a) { return '#' + a.number; }).join(', '), req);
+    ps.forEach(function (a) { a.state = undo ? 'undo' : 'sent'; a.note = (undo ? 'Undo sent ' : 'Sent to Claude ') + stamp; a.updated = stamp; JRP_write_(A.sh, a, JR_ACOLS_); });
+    return url;
+  });
+  var out = MOD_REG.payBoot(); out.url = url; return out;
 };
-if (JR_REG_MOD_.pub.indexOf('payAsk') < 0) JR_REG_MOD_.pub.push('payAsk');
+
+/* Payment with no invoice: Claude makes the invoice in Uploadify, links it, and (if asked) adds the payment. */
+MOD_REG.makeInvoice = function (payId, note, alsoPay, method) {
+  payId = String(payId || '');
+  var r = JRP_row_(payId);
+  if (r.dir !== 'in') throw new Error('Only money received can get an invoice.');
+  var dt = String(r.date).split('-'), us = dt[1] + '/' + dt[2] + '/' + dt[0], amt = JRP_r2_(r.amount).toFixed(2), extra = String(note || '').trim().slice(0, 600);
+  var m = String(method || '').replace(/[^A-Za-z0-9 &.\-]/g, '').trim().slice(0, 40) || 'Bank';
+  var req = 'Make an Uploadify INVOICE for this payment received, following the uploadify-invoice skill. Customer: ' + (r.party || '(not named — find it from the bank text)') + '. Amount: ' + amt + '. Date: ' + r.date +
+    '. Bank text: ' + String(r.description || '').slice(0, 200) + '.' + (extra ? ' Karan says: ' + extra + '.' : '') +
+    ' Find the customer in Uploadify (check close spellings and typo duplicates; if several match, stop and list them). Items: use the SKUs Karan gave; if none, one non-stock line titled from his note, priced at the full amount. Sales channel NYC. Save it, do not email anyone.' +
+    (alsoPay ? ' Then add the payment on it: Payment Method "' + m + '", Amount ' + amt + ', Received on ' + us + ', Transaction ID "' + payId + '", Notes "From the register". Save and confirm it shows.' : '') +
+    '\nThen open ' + JRP_SHEET_TXT_ + ': on tab "UplInvoices" add a row (uplId = the number at the end of the invoice edit page address, number, party, contact, total, paid, due, date yyyy-mm-dd, refreshed = now). On tab "Allocs" add a row: id "C' + payId.slice(1) + '", payId "' + payId + '", that uplId, number, amount ' + amt + ', state "' + (alsoPay ? 'in' : 'linked') + '", note "Invoice made by Claude", created and updated = now.' +
+    ' If anything needed is missing or unclear, stop and say what. If you cannot edit the sheet, say so. Reply with the invoice number. (Register line ' + payId + '.)';
+  var url = JRP_fire_(payId, 'Register · make invoice for ' + (r.party || 'payment'), req);
+  MOD_REG.update([payId], { uploadify: 'to_record', notes: ((r.notes ? r.notes + ' · ' : '') + 'Invoice asked of Claude ' + JRP_now_()).slice(-600) });
+  return { url: url };
+};
+
+/* Ask Claude to refresh the invoice list from Uploadify. */
+MOD_REG.refreshUpl = function () {
+  var req = 'Refresh the Uploadify invoice list in ' + JRP_SHEET_TXT_ + ', tab "UplInvoices" (columns: uplId, number, party, contact, total, paid, due, date, refreshed). ' +
+    'Open https://app.uploadify.ai/customers/documents/?sort=created_date&dir=desc and read every page of invoices (do not change anything in Uploadify). For each invoice take: uplId = the number at the end of its edit link (/customers/invoice/edit/<uplId>), number, customer company (party) and contact, total, amount paid, amount due, created date as yyyy-mm-dd. ' +
+    'Keep every invoice whose amount due is not 0, plus every invoice whose uplId appears on tab "Allocs". Rewrite the tab with those rows (header row stays), refreshed = now (yyyy-MM-dd HH:mm, New York time). Check the total due matches Uploadify\'s AMOUNT DUE at the top of the list. Reply with how many invoices and the total due.';
+  var url = JRP_fire_('LIST', 'Register · refresh Uploadify invoice list', req);
+  PropertiesService.getScriptProperties().setProperty('regpay.refreshAsked', JRP_now_());
+  return { url: url };
+};
+
+['payBoot', 'saveLinks', 'markHand', 'payAsk', 'makeInvoice', 'refreshUpl'].forEach(function (f) { if (JR_REG_MOD_.pub.indexOf(f) < 0) JR_REG_MOD_.pub.push(f); });
+
+/** Editor check after adding this file: makes the tabs if missing and copies existing links in. */
+function regPaySetup() { var b = MOD_REG.payBoot(); Logger.log('Uploadify invoices: ' + b.upl.length + ' · pieces: ' + b.allocs.length + ' · list refreshed ' + b.refreshed); }
