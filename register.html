@@ -226,6 +226,33 @@ function sameParty(a, b){ a = nm(a); b = nm(b); if (!a || !b) return false; if (
 function docOf(payId){ for (var i = 0; i < S.docs.length; i++) if (S.docs[i].pays.some(function(p){ return p.id === payId; })) return S.docs[i]; return null; }
 function docLabel(d){ return (d.kind === 'bill' ? 'Bill' : 'Invoice') + (d.number ? ' #' + d.number : '') + ' · ' + d.party; }
 function docState(d){ return d.owed <= 0.004 ? '<span class="pill s">Paid' + (d.owed < -0.004 ? ' · over by ' + money(-d.owed) : '') + '</span>' : '<span class="pill b">Owed ' + money(d.owed) + '</span>'; }
+/* ---- Register → Uploadify payment (backend file zzRegPay). Transaction ID in Uploadify = register line id. ---- */
+function payMethod(k){ var a = acct(k); return a.kind === 'cash' ? 'Cash' : (a.bank || a.name || k); }
+function payBtn(r, d){
+  if (!r || !d || d.kind !== 'invoice' || !d.number || r.dir !== 'in') return '';
+  var n = String(r.notes || ''), last = Math.max(n.lastIndexOf('Uploadify payment sent'), n.lastIndexOf('Uploadify payment added'), n.lastIndexOf('Uploadify payment removed'), n.lastIndexOf('Uploadify payment undo sent'));
+  var tail = last >= 0 ? n.slice(last) : '';
+  if (r.uploadify === 'recorded' && /Uploadify payment (added|sent)/.test(n))
+    return '<button type="button" class="btn ghost sm" data-act="payUndo" data-id="' + esc(r.id) + '">Undo Uploadify payment</button>';
+  var sent = /^Uploadify payment (sent|undo sent)/.test(tail);
+  return (sent ? '<span class="pill b">⏳ sent to Claude</span> ' : '') + '<button type="button" class="btn ' + (sent ? 'ghost' : 'ok') + ' sm" data-act="payAdd" data-id="' + esc(r.id) + '">' + (sent ? 'Send again' : 'Add payment to Uploadify #' + esc(d.number)) + '</button>';
+}
+function payAct(act, b){
+  var id = b.getAttribute('data-id'), r = S.rows.filter(function(x){ return x.id === id; })[0], d = docOf(id);
+  if (!r || !d) return toast('Link it to an invoice first', 1);
+  if (act === 'payUndo') return openSheet('<h3>Undo Uploadify payment?</h3><div class="msg warn">Claude will remove the ' + money(r.amount) + ' payment (Transaction ID ' + esc(r.id) + ') from Uploadify invoice #' + esc(d.number) + ' and put this line back to “To record”. Uploadify can’t restore a removed payment, but you can add it again with the button.</div>' +
+    '<div style="display:flex;gap:8px;margin-top:12px"><button type="button" class="btn" data-act="payGo" data-undo="1" data-id="' + esc(id) + '">Remove it</button><button type="button" class="btn ghost" data-act="close">Cancel</button></div>');
+  if (act === 'payAdd') return openSheet('<h3>Add payment to Uploadify</h3><div class="small">Invoice #' + esc(d.number) + ' · ' + esc(d.party) + '</div>' +
+    '<div class="small" style="margin:6px 0">' + money(r.amount) + ' · received ' + esc(r.date) + ' · method <b>' + esc(payMethod(r.account)) + '</b></div>' +
+    '<div class="small muted">Claude adds it in Uploadify with this line’s id as the Transaction ID, so it can’t go in twice and can be undone. It won’t add it if it’s more than what’s owed.</div>' +
+    '<div style="display:flex;gap:8px;margin-top:12px"><button type="button" class="btn" data-act="payGo" data-id="' + esc(id) + '">Send to Claude</button><button type="button" class="btn ghost" data-act="close">Cancel</button></div>');
+  if (act === 'payGo') { var undo = !!b.getAttribute('data-undo'); b.disabled = true; b.textContent = 'Sending…';
+    return call('payAsk', id, payMethod(r.account), undo).then(function(res){
+      var box = document.querySelector('#sheet .box');
+      if (box) box.innerHTML = '<h3>Claude is on it</h3><div class="msg ok">' + (undo ? 'Removing' : 'Adding') + ' the payment on Uploadify invoice #' + esc(res.invoice) + '. When it’s done the line shows ' + (undo ? '“To record”' : '“Recorded”') + ' (pull to refresh).</div>' + (res.url ? '<a class="btn" style="display:inline-block;margin-top:8px" href="' + esc(res.url) + '" target="_blank" rel="noopener">Open Claude’s chat</a> ' : '') + '<button type="button" class="btn ghost" data-act="close" style="margin-top:8px">Close</button>';
+      return call('yearRows', r.date.slice(0, 4)).then(function(rows){ upsert((rows || []).filter(function(x){ return x.id === id; })); render(); });
+    }, function(e){ b.disabled = false; b.textContent = 'Try again'; toast(/Unknown action/.test(e.message) ? 'The Uploadify-payment backend file (zzRegPay) isn’t added yet.' : e.message, 1); }); }
+}
 function payCands(kind, party, keep){
   var dir = kind === 'bill' ? 'out' : 'in', skip = ['Transfers', 'Loans', 'Paid for others'];
   return S.rows.filter(function(r){ return r.status !== 'void' && r.dir === dir && skip.indexOf(r.category) < 0 && (keep && keep.indexOf(r.id) >= 0 || !docOf(r.id)); })
@@ -233,7 +260,7 @@ function payCands(kind, party, keep){
 }
 function docHint(r){                                   // shown on payment cards in the Uploadify tab
   var inv = r.dir === 'in', d = docOf(r.id);
-  if (d) return '<div class="small" style="margin:4px 0;flex-basis:100%">🔗 ' + esc(docLabel(d)) + ' · ' + docState(d) + ' <button type="button" class="btn ghost sm" data-act="docUnlink" data-doc="' + esc(d.id) + '" data-id="' + esc(r.id) + '">Unlink</button></div>';
+  if (d) return '<div class="small" style="margin:4px 0;flex-basis:100%">🔗 ' + esc(docLabel(d)) + ' · ' + docState(d) + ' <button type="button" class="btn ghost sm" data-act="docUnlink" data-doc="' + esc(d.id) + '" data-id="' + esc(r.id) + '">Unlink</button> ' + payBtn(r, d) + '</div>';
   var m = S.docs.filter(function(x){ return x.kind === (inv ? 'invoice' : 'bill') && x.owed > 0.004 && sameParty(x.party, r.party); })[0];
   return (m ? '<div class="small" style="margin:4px 0;flex-basis:100%">Looks like ' + esc(docLabel(m)) + ' (' + money(m.owed) + ' owed) <button type="button" class="btn ok sm" data-act="docLinkOne" data-doc="' + esc(m.id) + '" data-id="' + esc(r.id) + '">Link</button></div>' : '') +
     '<button type="button" class="btn ghost sm" data-act="docPick" data-id="' + esc(r.id) + '">' + (inv ? 'Link to invoice' : 'Link to bill') + '</button> ';
@@ -251,7 +278,7 @@ VIEWS.docs = function(){
       return '<div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(d.party) + (d.number ? ' · #' + esc(d.number) : '') + '</b><b>' + money(d.total) + '</b></div>' +
         '<div class="small muted">' + esc(d.date) + ' · paid ' + money(d.paid) + ' · ' + docState(d) + (d.file ? ' · 📎 ' + (d.kind === 'bill' ? 'bill' : 'file') + ' attached' : '') + '</div>' +
         (d.notes ? '<div class="small">' + esc(d.notes) + '</div>' : '') +
-        (d.pays.length ? '<div class="small" style="margin-top:6px">' + d.pays.map(function(p){ return esc(p.date) + ' · ' + money(p.amount) + ' · ' + esc(short(p.account)) + ' <button type="button" class="btn ghost sm" data-act="docUnlink" data-doc="' + esc(d.id) + '" data-id="' + esc(p.id) + '">Unlink</button>'; }).join('<br>') + '</div>' : '<div class="small muted" style="margin-top:6px">No payments linked yet.</div>') +
+        (d.pays.length ? '<div class="small" style="margin-top:6px">' + d.pays.map(function(p){ return esc(p.date) + ' · ' + money(p.amount) + ' · ' + esc(short(p.account)) + ' <button type="button" class="btn ghost sm" data-act="docUnlink" data-doc="' + esc(d.id) + '" data-id="' + esc(p.id) + '">Unlink</button> ' + payBtn(S.rows.filter(function(x){ return x.id === p.id; })[0], d); }).join('<br>') + '</div>' : '<div class="small muted" style="margin-top:6px">No payments linked yet.</div>') +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn ghost sm" data-act="docLinkPick" data-doc="' + esc(d.id) + '">Link a payment</button>' +
         (d.file ? '<button type="button" class="btn ghost sm" data-act="docFile" data-doc="' + esc(d.id) + '">View ' + (d.kind === 'bill' ? 'bill' : 'file') + '</button>' : '') +
         (d.number ? '' : '<button type="button" class="btn ghost sm" data-act="docAsk" data-doc="' + esc(d.id) + '">' + (d.kind === 'bill' ? 'Claude: make bill' : 'Claude: make invoice') + '</button>') +
@@ -1021,6 +1048,7 @@ document.addEventListener('click', function(e){
   }
   if (act === 'addSave') return addSave(b);
   if (act === 'close') return closeSheet();
+  if (act === 'payAdd' || act === 'payUndo' || act === 'payGo') return payAct(act, b);
   if (act === 'askc') return askClaudeForm(id);
   if (act === 'askcSend') return askClaudeSend(b, id);
   if (act === 'edit') return editForm(id);
