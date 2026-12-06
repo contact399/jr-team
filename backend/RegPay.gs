@@ -54,14 +54,15 @@ function JRP_migrate_() {
     if (!u) return;
     d.pays.forEach(function (p) {
       if (p.dir !== 'in' || A.rows.some(function (a) { return String(a.payId) === p.id; })) return;
-      add.push(['M' + p.id.slice(1) + add.length, p.id, u.uplId, u.number, JRP_r2_(p.amount), 'linked', 'from Invoices & bills', stamp, stamp]);
+      var rec = false; try { rec = JRP_row_(p.id).uploadify === 'recorded'; } catch (e) {}
+      add.push(['M' + p.id.slice(1) + add.length, p.id, u.uplId, u.number, JRP_r2_(p.amount), rec ? 'hand' : 'linked', rec ? 'Was already marked Recorded (copied from Invoices & bills)' : 'from Invoices & bills', stamp, stamp]);
     });
   });
   if (add.length) A.sh.getRange(A.sh.getLastRow() + 1, 1, add.length, JR_ACOLS_.length).setValues(add);
   P.setProperty('regpay.migrated', stamp);
 }
 
-/* Lines whose pieces are all in Uploadify → Recorded (and back to To record if a piece was undone). */
+/* Lines whose pieces are all in Uploadify → Recorded. A Recorded line goes back to To record only after Claude removed a piece (Undo); a line you marked yourself is never un-marked. */
 function JRP_sync_(als) {
   var by = {};
   als.forEach(function (a) { if (a.state === 'void') return; (by[a.payId] = by[a.payId] || []).push(a); });
@@ -71,7 +72,7 @@ function JRP_sync_(als) {
     var sum = JRP_r2_(ps.reduce(function (s, a) { return s + a.amount; }, 0));
     var full = done && Math.abs(sum - JRP_r2_(r.amount)) < 0.01;
     if (full && r.uploadify === 'to_record') MOD_REG.update([pid], { uploadify: 'recorded' });
-    else if (!full && r.uploadify === 'recorded' && ps.some(function (a) { return a.state === 'linked'; })) MOD_REG.update([pid], { uploadify: 'to_record' });
+    else if (!full && r.uploadify === 'recorded' && ps.some(function (a) { return a.state === 'linked' && /^Removed from Uploadify/.test(a.note); })) MOD_REG.update([pid], { uploadify: 'to_record' });   // only after an Undo
   });
 }
 
