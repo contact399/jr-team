@@ -20,6 +20,41 @@
   var PENDING = ['jr_outbox', 'jr_outbox_failed', 'jr_bag_draft', 'jr_prescan_sess', 'jr_p2_draft'];   // unsaved work
   /* Offline: read calls keep their last answer on this phone (cleared at sign-out) */
   var READS = /^(boot|getAll|docs|uploadStatus|readNotes|yearRows|II_bootstrap|II_countList|BT_binContents|taskChats|meta|list)$/;
+  var LOCKED_MODS = ['reg', 'payroll'];   // money pages: need the register passcode on top of the sign-in, and are never kept offline
+  try { Object.keys(localStorage).forEach(function (k) { if (/^jr_rc_(reg|payroll)_/.test(k)) localStorage.removeItem(k); }); } catch (e) {}
+  function ss(k, v) { try { if (v === undefined) return sessionStorage.getItem(k); if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) { return null; } }
+  var unlocking = null;
+  function regPrompt() {             // ask for the register passcode (or create one the first time); resolves when unlocked
+    if (unlocking) return unlocking;
+    unlocking = JR.rpc('reglock', 'status', []).then(function (st) {
+      return new Promise(function (ok, no) {
+        var setup = !st.set, d = document.createElement('div');
+        d.id = 'jr-lock'; d.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px';
+        d.innerHTML = '<form style="background:#fff;color:#1b1d21;border-radius:14px;padding:18px;max-width:360px;width:100%;font:15px system-ui,sans-serif">' +
+          '<h3 style="margin:0 0 6px">' + (setup ? 'Create a register passcode' : 'Register passcode') + '</h3>' +
+          '<div style="font-size:13px;color:#555;margin-bottom:10px">' + (setup ? 'A second lock on the Register and Payroll, on top of your sign-in PIN. At least 6 characters, not your PIN. It stays open for 4 hours on this tab.' : 'Stays open for 4 hours on this tab.') + '</div>' +
+          (st.locked ? '<div style="background:#fbe6e4;color:#b3261e;padding:8px 10px;border-radius:8px;font-size:13px;margin-bottom:8px"></div>' : '') +
+          '<label style="font-size:12px;color:#555">' + (setup ? 'New passcode' : 'Passcode') + '<input id="jr-lp" type="password" autocomplete="' + (setup ? 'new-password' : 'current-password') + '" style="display:block;width:100%;box-sizing:border-box;font-size:16px;padding:10px;border:1px solid #ccc;border-radius:10px;margin-top:3px"></label>' +
+          (setup ? '<label style="font-size:12px;color:#555;display:block;margin-top:8px">Type it again<input id="jr-lp2" type="password" autocomplete="new-password" style="display:block;width:100%;box-sizing:border-box;font-size:16px;padding:10px;border:1px solid #ccc;border-radius:10px;margin-top:3px"></label>' : '') +
+          '<div id="jr-le" style="color:#b3261e;font-size:13px;min-height:18px;margin-top:6px"></div>' +
+          '<div style="display:flex;gap:8px;margin-top:6px"><button type="submit" style="flex:1;border:0;border-radius:10px;background:#1f3864;color:#fff;font-weight:700;padding:11px">' + (setup ? 'Save passcode' : 'Open') + '</button><button type="button" id="jr-lc" style="border:1px solid #ccc;border-radius:10px;background:#fff;padding:11px">Cancel</button></div></form>';
+        document.body.appendChild(d);
+        if (st.locked) d.querySelector('div[style*="fbe6e4"]').textContent = st.locked;
+        var f = d.querySelector('form'), e = d.querySelector('#jr-le'); d.querySelector('#jr-lp').focus();
+        d.querySelector('#jr-lc').onclick = function () { d.remove(); no(new Error('The register is locked.')); };
+        f.onsubmit = function (ev) {
+          ev.preventDefault(); var p = d.querySelector('#jr-lp').value;
+          if (setup && p !== d.querySelector('#jr-lp2').value) { e.textContent = 'The two don’t match.'; return; }
+          e.textContent = ''; f.querySelector('button[type=submit]').disabled = true;
+          JR.rpc('reglock', setup ? 'setup' : 'unlock', [p]).then(function (r) {
+            if (r && r.setup) { d.remove(); unlocking = null; return regPrompt().then(ok, no); }
+            ss('jr_regu', r.u); d.remove(); ok();
+          }, function (x) { f.querySelector('button[type=submit]').disabled = false; e.textContent = x.message; });
+        };
+      });
+    }).then(function () { unlocking = null; }, function (x) { unlocking = null; throw x; });
+    return unlocking;
+  }
   function cacheKey(mod, fn, args) { return 'jr_rc_' + mod + '_' + fn + '_' + JSON.stringify(args || []).slice(0, 200); }
   function offlineBar(on) {
     try {
@@ -55,11 +90,14 @@
       try { sessionStorage.clear(); } catch (e) {}
     },
     signOut: function () {
+      try { var u = ss('jr_regu'); if (u) JR.rpc('reglock', 'lock', [u]); } catch (e) {}
       JR.clearLocal();
       if (MOD !== 'tasks') location.replace('index.html'); else location.reload();
     },
-    rpc: function (mod, fn, args) {
-      var body = JSON.stringify({ m: mod, f: fn, a: args || [], t: JR.token() || '' });
+    regLock: function () { var u = ss('jr_regu'); ss('jr_regu', null); return JR.rpc('reglock', 'lock', [u || '']).catch(function () {}); },
+    rpc: function (mod, fn, args, _retried) {
+      var locked = LOCKED_MODS.indexOf(mod) >= 0;
+      var body = JSON.stringify({ m: mod, f: fn, a: args || [], t: JR.token() || '', u: locked ? (ss('jr_regu') || '') : '' });
       return fetch(API, {
         method: 'POST', body: body, redirect: 'follow', credentials: 'omit',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' }
@@ -67,12 +105,13 @@
         if (!r.ok) throw new Error('Server error (' + r.status + '). Try again.');
         return r.json();
       }, function () {
-        var c = READS.test(fn) ? get(cacheKey(mod, fn, args)) : null;   // no signal: show the last copy we have
+        var c = READS.test(fn) && !locked ? get(cacheKey(mod, fn, args)) : null;   // no signal: show the last copy we have
         if (c) { offlineBar(true); try { var o = JSON.parse(c); o._offline = true; return { ok: true, r: o }; } catch (e) {} }
         offlineBar(true);
         throw new Error('No connection. Check your internet and try again.');
       }).then(function (j) {
-        if (j.ok && !(j.r && j.r._offline)) { offlineBar(false); if (READS.test(fn)) set(cacheKey(mod, fn, args), JSON.stringify(j.r)); }
+        if (j.ok && !(j.r && j.r._offline)) { offlineBar(false); if (READS.test(fn) && !locked) set(cacheKey(mod, fn, args), JSON.stringify(j.r)); }
+        if (!j.ok && j.e === 'REG_LOCKED' && !_retried) { ss('jr_regu', null); return regPrompt().then(function () { return JR.rpc(mod, fn, args, true); }); }
         if (j.ok) return j.r;
         if (j.e === 'AUTH' || /SESSION_EXPIRED|PIN: Please sign in/.test(j.e || '')) { JR.signOut(); throw new Error('Please sign in again.'); }
         throw new Error(j.e || 'Something went wrong.');

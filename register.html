@@ -84,6 +84,7 @@ tr.tot td{font-weight:800;border-top:2px solid var(--ink)}
 <header>
   <h1>Register</h1>
   <span class="sp"></span>
+  <button type="button" class="btn ghost sm" onclick="JR.regLock().then(function(){ location.reload(); })" title="Lock the register on this tab">Lock</button>
   <select id="year" aria-label="Year" style="width:auto"></select>
   <button type="button" class="btn ghost sm" data-act="reload" aria-label="Refresh">Refresh</button>
 </header>
