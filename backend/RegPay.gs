@@ -32,6 +32,7 @@ MOD_REG.payAsk = function (payId, method, undo) {
       'If no payment has that Transaction ID, or more than one does, change nothing and say so.' + sheetNote
     : 'ADD one payment to Uploadify Invoice ' + num + ' (customer ' + d.party + '). Open https://app.uploadify.ai/customers/invoice/list, search ' + num + ', open it. ' +
       'First check its payments: if one already has Transaction ID "' + payId + '", add nothing (it is already in) and just do the sheet step. ' +
+      'If a payment of the same amount (' + amt + ') is already there with a different or empty Transaction ID, it was probably entered by hand: change nothing, do not do the sheet step, and say so. ' +
       'Check the invoice amount due: if ' + amt + ' is MORE than the amount due, or the invoice is closed, change nothing and say so. ' +
       'Otherwise click Add Payment and fill: Payment Method "' + m + '", Amount ' + Number(p.amount).toFixed(2) + ', Received on ' + us +
       ', Transaction ID "' + payId + '", Notes "From the register' + (row.ref ? ' · ' + String(row.ref).replace(/"/g, '').slice(0, 60) : '') + '"' +
