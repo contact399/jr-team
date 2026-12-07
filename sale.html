@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<title>JR Team · Worth and Weight Sale</title><script>window.JR_MOD="sale";</script><script src="jr.js"></script>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://script.google.com"><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
+<meta name="theme-color" content="#1F3D33"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#F7F3EA;--card:#FFFDF8;--ink:#1C2420;--muted:#5B6660;--line:#E2D9C6;--acc:#1F3D33;--gold:#A8823F;--gold-soft:#F3EAD6;
+  --ok:#1d7a46;--ok-soft:#e3f3e9;--warn:#8a4b00;--warn-soft:#fdf0dc;--bad:#b3261e;--bad-soft:#fbe6e4}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Public Sans",-apple-system,system-ui,sans-serif;overflow-x:hidden}
+header{padding:14px 14px 4px;max-width:1000px;margin:0 auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header h1{margin:0;font:600 26px "Cormorant Garamond",Georgia,serif}
+header .sp{flex:1}
+main{padding:0 12px calc(90px + env(safe-area-inset-bottom,0px));max-width:1000px;margin:0 auto}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--acc);border-radius:10px;background:var(--acc);color:#fff;font:600 15px inherit;font-family:inherit;padding:10px 14px;min-height:44px;cursor:pointer}
+.btn.ghost{background:var(--card);color:var(--acc);border-color:var(--line)}
+.btn.gold{background:var(--gold);border-color:var(--gold)}
+.btn.sm{font-size:13px;padding:6px 10px;min-height:36px}
+.btn.full{width:100%}
+.btn:disabled{opacity:.5}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin:10px 0;-webkit-overflow-scrolling:touch}
+.tabs button{flex:0 0 auto;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 13px;border-radius:999px;font:600 14px inherit;font-family:inherit;cursor:pointer;min-height:40px}
+.tabs button[aria-selected=true]{background:var(--acc);color:#fff;border-color:var(--acc)}
+.tabs .n{opacity:.75;font-weight:500;margin-left:3px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
+.it{display:flex;gap:12px;align-items:flex-start}
+.it .t{flex:1;min-width:0}
+.it .nm{font-weight:700}
+.it .m{font-size:13px;color:var(--muted)}
+.price{font:700 17px inherit;font-family:inherit;color:var(--acc);white-space:nowrap;text-align:right}
+.price small{display:block;font:400 11px inherit;font-family:inherit;color:var(--muted)}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.pill{display:inline-block;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700;background:var(--gold-soft);color:var(--warn);margin-right:4px}
+.pill.ok{background:var(--ok-soft);color:var(--ok)} .pill.bad{background:var(--bad-soft);color:var(--bad)}
+.msg{padding:10px 12px;border-radius:10px;font-size:14px;margin:8px 0}
+.msg.ok{background:var(--ok-soft);color:var(--ok)} .msg.bad{background:var(--bad-soft);color:var(--bad)} .msg.info{background:var(--gold-soft);color:var(--warn)}
+.empty{color:var(--muted);text-align:center;padding:28px 10px}
+label{display:block;font-size:12px;color:var(--muted);margin:10px 0 3px;font-weight:600}
+input,textarea{font:inherit;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);width:100%}
+textarea{min-height:150px;resize:vertical}
+dialog{border:0;border-radius:16px;padding:0;width:min(560px,96vw);max-height:92vh;background:var(--card);color:var(--ink)}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+.dh{display:flex;align-items:center;gap:8px;padding:14px 14px 4px}
+.dh h2{margin:0;font:600 21px "Cormorant Garamond",Georgia,serif;flex:1}
+.db{padding:0 14px 16px;overflow:auto;max-height:calc(92vh - 60px)}
+.shots{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0}
+.shots img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+.steps{font-size:13px;color:var(--muted);margin:2px 0 8px}
+.steps b{color:var(--ink)}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.spin{display:inline-block;width:16px;height:16px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:s .8s linear infinite}
+@keyframes s{to{transform:rotate(1turn)}}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>Worth and Weight Sale</h1><span class="sp"></span>
+  <button class="btn ghost sm" id="bImport" type="button">Get Unvault list</button>
+  <label class="btn ghost sm" style="margin:0;color:var(--acc);font-size:13px">Upload CSV<input type="file" id="fCsv" accept=".csv,text/csv" class="hide"></label>
+</header>
+<main>
+  <div id="note" role="status" aria-live="polite"></div>
+  <div class="tabs" role="tablist" id="tabs"></div>
+  <div id="list"></div>
+  <section id="settings" class="card hide" aria-labelledby="sh">
+    <h2 id="sh" style="margin:0 0 4px;font:600 20px 'Cormorant Garamond',Georgia,serif">Daily email</h2>
+    <div class="m" id="emInfo" style="font-size:13px;color:var(--muted)"></div>
+    <label for="dl">Dealer emails (one per line). Trade only: they get the email by BCC.</label>
+    <textarea id="dl" placeholder="dealer@example.com"></textarea>
+    <div class="acts"><button class="btn" id="bSaveDl" type="button">Save list</button>
+      <button class="btn ghost" id="bTest" type="button">Send test to me</button>
+      <button class="btn gold" id="bSend" type="button">Send today's email now</button></div>
+  </section>
+</main>
+
+<dialog id="dlg" aria-labelledby="dt">
+  <div class="dh"><h2 id="dt">Shoot &amp; Post</h2><button class="btn ghost sm" id="bClose" type="button" aria-label="Close">✕</button></div>
+  <div class="db">
+    <div class="steps" id="dsub"></div>
+    <div class="bar">
+      <label class="btn gold" style="margin:0;color:#fff;font-size:15px">📷 Take photos<input type="file" id="fPh" accept="image/*" capture="environment" multiple class="hide"></label>
+      <label class="btn ghost" style="margin:0;color:var(--acc);font-size:15px">🎥 Video (optional)<input type="file" id="fVid" accept="video/*" capture="environment" class="hide"></label>
+    </div>
+    <div class="shots" id="shots"></div>
+    <div class="m" id="vidInfo" style="font-size:13px;color:var(--muted)"></div>
+    <div id="dmsg"></div>
+    <label for="pr">Trade price (USD)</label><input id="pr" inputmode="decimal">
+    <label for="po">Post text (Claude writes it from the test results; edit if needed)</label><textarea id="po"></textarea>
+    <div class="acts">
+      <button class="btn full" id="bGo" type="button">Post to WhatsApp</button>
+      <button class="btn ghost sm" id="bRe" type="button">Rewrite text</button>
+      <button class="btn ghost sm" id="bCopy" type="button">Copy text</button>
+    </div>
+    <p class="m" style="font-size:12px;color:var(--muted);margin-top:10px">“Post to WhatsApp” opens the share menu with the photos and text: choose WhatsApp, then the <b>Worth and Weight</b> channel. The piece is also added to today's 5 PM email.</p>
+  </div>
+</dialog>
+
+<script>
+(function () {
+  var D = { items: [] }, TAB = sessionStorage.getItem('sale_tab') || 'new', cur = null, shots = [], video = null;
+  var run = function (f, a) { return JR.rpc('sale', f, a || []); };
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function money(n) { return '$' + Math.round(Number(n) || 0).toLocaleString('en-US'); }
+  function note(t, k) { $('note').innerHTML = t ? '<div class="msg ' + (k || 'ok') + '">' + esc(t) + '</div>' : ''; }
+  function busy(b, on, t) { if (!b) return; if (on) { b.dataset.t = b.innerHTML; b.disabled = true; b.innerHTML = '<span class="spin" aria-hidden="true"></span> ' + (t || 'Working…'); } else { b.disabled = false; if (b.dataset.t) b.innerHTML = b.dataset.t; } }
+  var TABS = [
+    ['new', 'From Unvault', function (i) { return i.status === 'new'; }],
+    ['pick', 'To shoot', function (i) { return i.status === 'pick'; }],
+    ['live', 'Live', function (i) { return i.status === 'live' && !i.decide; }],
+    ['decide', 'Unsold – decide', function (i) { return i.decide; }],
+    ['sold', 'Sold', function (i) { return i.status === 'sold'; }],
+    ['pass', 'Not selling', function (i) { return i.status === 'pass'; }]
+  ];
+  function upd(it) { D.items = D.items.map(function (x) { return x.id === it.id ? it : x; }); draw(); }
+  function load(r) { if (r) { D = r; if (r.msg) note(r.msg); } draw(); }
+  function boot() { run('boot').then(load, function (e) { note(e.message, 'bad'); }); }
+
+  function draw() {
+    var tb = $('tabs'); tb.innerHTML = '';
+    TABS.concat(D.karan ? [['set', 'Email', null]] : []).forEach(function (t) {
+      var b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', TAB === t[0]);
+      var n = t[2] ? D.items.filter(t[2]).length : null;
+      b.innerHTML = esc(t[1]) + (n != null ? '<span class="n">' + n + '</span>' : '');
+      b.onclick = function () { TAB = t[0]; sessionStorage.setItem('sale_tab', TAB); note(''); draw(); };
+      tb.appendChild(b);
+    });
+    $('settings').classList.toggle('hide', TAB !== 'set');
+    $('list').classList.toggle('hide', TAB === 'set');
+    if (TAB === 'set') { $('dl').value = D.dealerList || ''; $('emInfo').textContent = (D.dealers || 0) + ' dealer emails saved · ' + (D.emailWaiting || 0) + ' piece(s) waiting for today\'s email (goes out by itself at 5 PM)' + (D.quota != null ? ' · email quota left today: ' + D.quota : ''); return; }
+    var f = (TABS.filter(function (t) { return t[0] === TAB; })[0] || TABS[0])[2], list = D.items.filter(f);
+    var hint = { new: 'Tick the pieces worth selling. The rest stay with Unvault.', pick: 'Open each piece, take 2–3 photos and post it.', live: 'Posted. 3 days to sell each piece.', decide: 'Still unsold after 3 days: repost for 3 more days, or leave it with Unvault. Nothing goes to any melt list from here.' }[TAB];
+    var h = hint ? '<p class="m" style="font-size:13px;color:var(--muted);margin:0 0 8px">' + esc(hint) + '</p>' : '';
+    if (!list.length) { $('list').innerHTML = h + '<div class="empty">Nothing here.' + (TAB === 'new' ? ' Tap “Get Unvault list”.' : '') + '</div>'; return; }
+    $('list').innerHTML = h + list.map(card).join('');
+  }
+  function card(i) {
+    var meta = [String(i.karat || '').toUpperCase() + ' ' + (i.metal || ''), i.gross ? i.gross + ' g' : '', i.stones].filter(function (x) { return String(x).trim(); }).join(' · ');
+    var tag = i.status === 'live' ? (i.decide ? '<span class="pill bad">3 days up</span>' : '<span class="pill">' + i.hoursLeft + 'h left</span>') + (i.emailed ? '<span class="pill ok">emailed</span>' : '<span class="pill">email 5 PM</span>')
+      : i.status === 'sold' ? '<span class="pill ok">Sold ' + esc(i.soldAt) + (i.soldTo ? ' · ' + esc(i.soldTo) : '') + '</span>' : '';
+    var a = '';
+    if (i.status === 'new') a = btn('pick', 'Sell this', 'btn') + btn('pass', 'Skip', 'btn ghost sm');
+    else if (i.status === 'pick') a = btn('shoot', '📷 Shoot & Post', 'btn gold') + btn('unpick', 'Back', 'btn ghost sm');
+    else if (i.status === 'live' && !i.decide) a = btn('shoot', 'Share again', 'btn ghost sm') + btn('sold', 'Mark sold', 'btn');
+    else if (i.decide) a = btn('again', 'Repost 3 more days', 'btn') + btn('return', 'Leave with Unvault', 'btn ghost') + btn('sold', 'Mark sold', 'btn ghost sm');
+    else if (i.status === 'sold') a = btn('undo', 'Undo', 'btn ghost sm');
+    else if (i.status === 'pass') a = btn('unpick', 'Move back', 'btn ghost sm');
+    return '<div class="card"><div class="it"><div class="t"><div class="nm">' + esc(i.title || i.name) + '</div>' +
+      '<div class="m">' + esc(meta) + '</div><div class="m">Ref ' + esc(i.id) + ' · added ' + esc(i.added) + (i.note ? ' · ' + esc(i.note) : '') + '</div>' + (tag ? '<div style="margin-top:4px">' + tag + '</div>' : '') + '</div>' +
+      '<div class="price">' + money(i.status === 'sold' ? i.soldPrice : i.price) + '<small>Item Value ' + money(i.itemValue) + ' + 10%</small></div></div>' +
+      '<div class="acts" data-id="' + esc(i.id) + '">' + a + '</div></div>';
+  }
+  function btn(act, label, cls) { return '<button type="button" class="' + cls + '" data-a="' + act + '">' + label + '</button>'; }
+
+  $('list').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-a]'); if (!b) return;
+    var id = b.parentNode.dataset.id, act = b.dataset.a, it = D.items.filter(function (x) { return x.id === id; })[0];
+    var go = function (p) { busy(b, true); p.then(function (r) { upd(r); }, function (er) { busy(b, false); note(er.message, 'bad'); }); };
+    if (act === 'pick') go(run('pick', [id, true]));
+    else if (act === 'pass') go(run('pick', [id, 'pass']));
+    else if (act === 'unpick') go(run('pick', [id, false]));
+    else if (act === 'undo') go(run('undo', [id]));
+    else if (act === 'again') go(run('decide', [id, 'again']));
+    else if (act === 'return') go(run('decide', [id, 'return']));
+    else if (act === 'sold') {
+      var to = prompt_('Sold to (dealer name)'); if (to == null) return;
+      var p = prompt_('Sold price (USD)', String(it.price)); if (p == null) return;
+      go(run('sold', [id, to, p]).then(function (r) { note('Marked sold. Next: buy ' + r.id + ' from Unvault and invoice the dealer.'); return r; }));
+    }
+    else if (act === 'shoot') open(it);
+  });
+  function prompt_(q, d) { return window.prompt(q, d || ''); }
+
+  /* ---------- Shoot & Post ---------- */
+  function open(it) {
+    cur = it; shots = []; video = null; $('shots').innerHTML = ''; $('vidInfo').textContent = ''; $('dmsg').innerHTML = '';
+    $('dt').textContent = it.title || it.name;
+    $('dsub').innerHTML = '<b>1</b> Take 2–3 photos · <b>2</b> Check price &amp; text · <b>3</b> Post';
+    $('pr').value = it.price; $('po').value = it.post || '';
+    $('dlg').showModal();
+    if (it.photos && it.status === 'live') loadSaved(it);
+    if (!it.post) write();
+  }
+  function loadSaved(it) {
+    for (var n = 0; n < Math.min(it.photos, 3); n++) (function (n) {
+      run('photo', [it.id, n]).then(function (r) { addShot('data:image/jpeg;base64,' + r.b64, true); });
+    })(n);
+  }
+  function write() {
+    var b = $('bRe'); busy(b, true, 'Writing…'); $('po').placeholder = 'Claude is writing the post…';
+    run('describe', [cur.id]).then(function (r) { cur = r; upd(r); $('po').value = r.post; busy(b, false); }, function (e) { busy(b, false); dmsg(e.message, 'bad'); });
+  }
+  function dmsg(t, k) { $('dmsg').innerHTML = t ? '<div class="msg ' + (k || 'ok') + '">' + esc(t) + '</div>' : ''; }
+  function addShot(url, saved) {
+    shots.push({ url: url, saved: !!saved });
+    var im = document.createElement('img'); im.src = url; im.alt = 'Photo ' + shots.length; $('shots').appendChild(im);
+  }
+  function shrink(file) {
+    return new Promise(function (ok, no) {
+      var img = new Image(), u = URL.createObjectURL(file);
+      img.onload = function () {
+        var s = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+        c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u); ok(c.toDataURL('image/jpeg', 0.85));
+      };
+      img.onerror = function () { no(new Error('Could not read that photo.')); }; img.src = u;
+    });
+  }
+  $('fPh').onchange = function () {
+    var fs = [].slice.call(this.files || []); this.value = '';
+    if (shots.some(function (s) { return s.saved; })) { shots = []; $('shots').innerHTML = ''; }
+    Promise.all(fs.slice(0, 6 - shots.length).map(shrink)).then(function (urls) { urls.forEach(function (u) { addShot(u); }); }, function (e) { dmsg(e.message, 'bad'); });
+  };
+  $('fVid').onchange = function () { video = (this.files || [])[0] || null; $('vidInfo').textContent = video ? 'Video ready: ' + Math.round(video.size / 1048576) + ' MB (shared to WhatsApp only)' : ''; };
+  $('bRe').onclick = write;
+  $('bCopy').onclick = function () { navigator.clipboard.writeText(text()).then(function () { dmsg('Text copied.'); }); };
+  $('bClose').onclick = function () { $('dlg').close(); };
+  function text() { return $('po').value.trim(); }
+  function toFile(url, n) { var b = atob(url.split(',')[1]), a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return new File([a], 'WW-' + cur.id + '-' + n + '.jpg', { type: 'image/jpeg' }); }
+  $('bGo').onclick = function () {
+    var b = this;
+    if (!shots.length) { dmsg('Take at least one photo first.', 'bad'); return; }
+    if (!text()) { dmsg('The post text is empty.', 'bad'); return; }
+    var files = shots.map(function (s, i) { return toFile(s.url, i + 1); }); if (video) files.push(video);
+    var share = { files: files, text: text() };
+    var canShare = navigator.canShare && navigator.canShare(share);
+    // Share first (must follow the tap directly on iPhone), save in the background.
+    var shared = canShare ? navigator.share(share).then(function () { return true; }, function (e) { return e && e.name === 'AbortError' ? false : true; }) : Promise.resolve(null);
+    busy(b, true, 'Saving…');
+    var fresh = shots.filter(function (s) { return !s.saved; }).map(function (s) { return s.url; });
+    var save = (fresh.length ? run('addPhotos', [cur.id, fresh]) : Promise.resolve(cur)).then(function () { return run('post', [cur.id, { price: $('pr').value, post: text() }]); });
+    Promise.all([shared, save]).then(function (r) {
+      busy(b, false); upd(r[1]); cur = r[1]; shots.forEach(function (s) { s.saved = true; });
+      if (r[0] === false) { dmsg('Saved and live (in today\'s email). The WhatsApp share was cancelled: tap Post to WhatsApp again to share.', 'info'); return; }
+      if (r[0] === null) { navigator.clipboard && navigator.clipboard.writeText(text()); dmsg('Saved and live. This browser can\'t share photos: the text is copied. Post the photos to the Worth and Weight channel from your phone.', 'info'); return; }
+      $('dlg').close(); TAB = 'live'; sessionStorage.setItem('sale_tab', TAB); draw(); note('Posted: ' + (r[1].title || r[1].name) + '. It goes in today\'s 5 PM email.');
+    }, function (e) { busy(b, false); dmsg(e.message, 'bad'); });
+  };
+
+  /* ---------- import + email ---------- */
+  $('bImport').onclick = function () { var b = this; busy(b, true, 'Checking email…'); run('importGmail').then(function (r) { busy(b, false); TAB = 'new'; load(r); }, function (e) { busy(b, false); note(e.message, 'bad'); }); };
+  $('fCsv').onchange = function () {
+    var f = (this.files || [])[0]; this.value = ''; if (!f) return;
+    f.text().then(function (t) { return run('importCsv', [t, f.name]); }).then(function (r) { TAB = 'new'; load(r); }, function (e) { note(e.message, 'bad'); });
+  };
+  $('bSaveDl').onclick = function () { var b = this; busy(b, true); run('setDealers', [$('dl').value]).then(function (r) { busy(b, false); load(r); note('Dealer list saved: ' + r.dealers + ' emails.'); }, function (e) { busy(b, false); note(e.message, 'bad'); }); };
+  $('bTest').onclick = function () { var b = this; busy(b, true); run('testEmail').then(function (r) { busy(b, false); note(r.msg); }, function (e) { busy(b, false); note(e.message, 'bad'); }); };
+  $('bSend').onclick = function () { var b = this; busy(b, true, 'Sending…'); run('sendEmail').then(function (r) { busy(b, false); load(r); }, function (e) { busy(b, false); note(e.message, 'bad'); }); };
+
+  boot();
+})();
+</script>
+</body>
+</html>

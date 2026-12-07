@@ -1,0 +1,354 @@
+/* ======================= MOD_SALE — Worth and Weight Sale (Unvault pieces, sold at Item Value + 10%) =======================
+ * Add as a NEW FILE named "zzSale" in the "JR Team App - API" project, at the BOTTOM (below Push, Ship).
+ * Nothing in Code.gs changes: this file plugs itself into the router as module "sale".
+ *
+ * Flow:  Unvault emails its sorted-items CSV (from jupiterrain@unvault.co)  ->  "Get Unvault list" imports it
+ *        ->  Leo ticks the pieces worth selling  ->  Shoot & Post: 2-3 photos, Claude writes the post from the
+ *        test results, price = Item Value x 1.10  ->  Leo shares to the Worth and Weight channel (one tap)
+ *        ->  every piece posted today goes out in one "Worth and Weight – Today's Sale" email (5 PM, or "Send now").
+ *        A piece still unsold 3 days after posting shows "Unsold – decide". Nothing here touches melt lists,
+ *        the melt tracker, Uploadify or Zoho.
+ *
+ * Privacy: the Unvault seller's name and email in the CSV are never stored. Posts never mention melt, cost or Item Value.
+ * Data: Google Sheet "JR Worth and Weight Sale (private)" + Drive folder "JR Worth and Weight Sale photos",
+ *       created on first run in the deploying account. Ids in Script Properties sale.SHEET / sale.FOLDER.
+ * Claude key: sale.ANTHROPIC_API_KEY, else calls./auction. key (already set). Without a key a plain template is used.
+ * Setup: run saleSetup() once from the editor (creates sheet + folder, the 5 PM email trigger, asks for Gmail/Drive
+ *        permission), then Deploy > Manage deployments > edit > New version.
+ */
+var MOD_SALE = (function () {
+  var TZ = 'America/New_York', P = PropertiesService.getScriptProperties();
+  var MARKUP = 1.10, DAYS = 3, FROM = 'jupiterrain@unvault.co';
+  var COLS = ['id', 'order', 'added', 'source', 'name', 'metal', 'karat', 'gross', 'net', 'stones', 'itemValue', 'offer', 'price',
+              'status', 'title', 'post', 'photos', 'postedAt', 'postedBy', 'emailedAt', 'soldAt', 'soldTo', 'soldPrice', 'note', 'updated'];
+  // status: new | pick | live | sold | pass   ("Unsold – decide" = live and past the 3-day mark)
+
+  function lock_(fn) { var l = LockService.getScriptLock(); l.waitLock(25000); try { return fn(); } finally { l.releaseLock(); } }
+  function now_() { return new Date(); }
+  function fmt_(d, f) { return d instanceof Date ? Utilities.formatDate(d, TZ, f || 'MMM d, h:mm a') : String(d || ''); }
+  function txt_(s, n) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, n || 200); }
+  function num_(v) { var n = parseFloat(String(v == null ? '' : v).replace(/[$,\s]/g, '')); return isFinite(n) ? n : 0; }
+  function folder_() {
+    var id = P.getProperty('sale.FOLDER');
+    if (id) { try { return DriveApp.getFolderById(id); } catch (e) {} }
+    var f = DriveApp.createFolder('JR Worth and Weight Sale photos'); P.setProperty('sale.FOLDER', f.getId()); return f;
+  }
+  function ss_() {
+    var id = P.getProperty('sale.SHEET'), ss = null;
+    if (id) { try { ss = SpreadsheetApp.openById(id); } catch (e) {} }
+    if (!ss) {
+      ss = SpreadsheetApp.create('JR Worth and Weight Sale (private)'); P.setProperty('sale.SHEET', ss.getId());
+      var it = ss.getSheets()[0]; it.setName('Items'); it.appendRow(COLS); it.setFrozenRows(1);
+      var st = ss.insertSheet('Settings'); st.appendRow(['key', 'value']);
+      st.appendRow(['dealers', '']); st.appendRow(['imported', '[]']);
+      try { DriveApp.getFileById(ss.getId()).moveTo(folder_()); } catch (e) {}
+    }
+    return ss;
+  }
+  function items_() { return ss_().getSheetByName('Items'); }
+  function rows_() {
+    var sh = items_(), last = sh.getLastRow();
+    if (last < 2) return [];
+    return sh.getRange(2, 1, last - 1, COLS.length).getValues().map(function (r, i) {
+      var o = { _row: i + 2 }; COLS.forEach(function (c, j) { o[c] = r[j]; }); return o;
+    });
+  }
+  function find_(id) { var r = rows_().filter(function (x) { return String(x.id) === String(id); })[0]; if (!r) throw new Error('That piece was not found. Refresh and try again.'); return r; }
+  function write_(r) { r.updated = now_(); items_().getRange(r._row, 1, 1, COLS.length).setValues([COLS.map(function (c) { return r[c] == null ? '' : r[c]; })]); }
+  function setting_(k, v) {
+    var sh = ss_().getSheetByName('Settings'), vals = sh.getRange(1, 1, sh.getLastRow(), 2).getValues();
+    for (var i = 0; i < vals.length; i++) if (vals[i][0] === k) { if (v === undefined) return String(vals[i][1]); sh.getRange(i + 1, 2).setValue(v); return v; }
+    if (v === undefined) return ''; sh.appendRow([k, v]); return v;
+  }
+  function dealers_() {
+    return setting_('dealers').split(/[\s,;]+/).map(function (e) { return e.trim().toLowerCase(); })
+      .filter(function (e, i, a) { return /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(e) && a.indexOf(e) === i; });
+  }
+  function karan_() { return JR__name === 'Karan'; }
+  function deadline_(r) { return r.postedAt instanceof Date ? new Date(r.postedAt.getTime() + DAYS * 864e5) : null; }
+  function pub_(r) {
+    var dl = deadline_(r), st = String(r.status || 'new'), left = dl ? dl.getTime() - Date.now() : null;
+    return {
+      id: String(r.id), order: String(r.order), added: fmt_(r.added, 'MMM d'), name: r.name, metal: r.metal, karat: r.karat,
+      gross: r.gross, net: r.net, stones: r.stones, itemValue: num_(r.itemValue), price: num_(r.price),
+      status: st, decide: st === 'live' && left != null && left <= 0, hoursLeft: left == null ? null : Math.max(0, Math.round(left / 36e5)),
+      title: r.title, post: r.post, photos: String(r.photos || '').split(',').filter(String).length,
+      postedAt: fmt_(r.postedAt), postedBy: r.postedBy, emailed: !!r.emailedAt, emailedAt: fmt_(r.emailedAt),
+      soldAt: fmt_(r.soldAt, 'MMM d'), soldTo: r.soldTo, soldPrice: num_(r.soldPrice), note: r.note
+    };
+  }
+  function boot() {
+    var all = rows_().map(pub_), today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+    var waiting = rows_().filter(function (r) { return r.status === 'live' && !r.emailedAt; }).length;
+    return { me: JR__name, items: all.reverse(), karan: karan_(), dealers: karan_() ? dealers_().length : null,
+             dealerList: karan_() ? setting_('dealers') : '', emailWaiting: waiting, markup: MARKUP, days: DAYS,
+             today: today, quota: karan_() ? MailApp.getRemainingDailyQuota() : null };
+  }
+
+  /* ---- Unvault CSV ---- */
+  function parseCsv_(text) {
+    text = String(text || '').replace(/^﻿/, '');
+    var out = [], row = [], cur = '', q = false;
+    for (var i = 0; i < text.length; i++) {
+      var ch = text[i];
+      if (q) { if (ch === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; continue; }
+      if (ch === '"') q = true; else if (ch === ',') { row.push(cur); cur = ''; }
+      else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cur); out.push(row); row = []; cur = ''; }
+      else cur += ch;
+    }
+    if (cur || row.length) { row.push(cur); out.push(row); }
+    return out.filter(function (r) { return r.some(function (c) { return String(c).trim(); }); });
+  }
+  function addCsv_(text, source) {
+    var t = parseCsv_(text); if (t.length < 2) return 0;
+    var H = t[0].map(function (h) { return String(h).trim().toLowerCase(); });
+    function col(r, name) { var i = H.indexOf(name.toLowerCase()); return i < 0 ? '' : String(r[i] || '').trim(); }
+    if (H.indexOf('slug') < 0 || H.indexOf('item value') < 0) throw new Error('That file is not in Unvault\'s item-list layout (needs Slug and Item Value).');
+    var have = {}; rows_().forEach(function (r) { have[String(r.id)] = 1; });
+    var add = [];
+    t.slice(1).forEach(function (r) {
+      var id = col(r, 'Slug'); if (!id || have[id]) return; have[id] = 1;
+      var stones = [];
+      for (var s = 1; s <= 4; s++) {
+        var ty = col(r, 'Stone ' + s + ' Type'); if (!ty) continue;
+        var ct = col(r, 'Stone ' + s + ' Total Carat'), og = col(r, 'Stone ' + s + ' Origin'), nt = col(r, 'Stone ' + s + ' Notes');
+        stones.push([og, ty].filter(String).join(' ') + (ct ? ' ' + ct + ' ct' : '') + (nt ? ' (' + nt + ')' : ''));
+      }
+      var iv = num_(col(r, 'Item Value'));
+      // Seller name / email columns are deliberately NOT read.
+      add.push(COLS.map(function (c) {
+        return ({ id: id, order: col(r, 'Order Short ID'), added: now_(), source: source, name: col(r, 'Item Name'),
+                  metal: col(r, 'Metal Type'), karat: col(r, 'Purity/Karat'), gross: col(r, 'Gross Weight'), net: col(r, 'Net Weight'),
+                  stones: stones.join('; '), itemValue: iv, offer: num_(col(r, 'Actual Unvault Offer')),
+                  price: Math.round(iv * MARKUP), status: 'new', updated: now_() })[c];
+      }).map(function (v) { return v == null ? '' : v; }));
+    });
+    if (add.length) items_().getRange(items_().getLastRow() + 1, 1, add.length, COLS.length).setValues(add);
+    return add.length;
+  }
+  /** Reads Unvault's emailed CSVs (last 30 days) that were not imported before. */
+  function importGmail() {
+    return lock_(function () {
+      var done = JSON.parse(setting_('imported') || '[]'), n = 0, files = 0;
+      GmailApp.search('from:' + FROM + ' has:attachment filename:csv newer_than:30d', 0, 30).forEach(function (th) {
+        th.getMessages().forEach(function (m) {
+          if (m.getFrom().toLowerCase().indexOf(FROM) < 0 || done.indexOf(m.getId()) >= 0) return;
+          m.getAttachments().forEach(function (a) {
+            if (!/\.csv$/i.test(a.getName())) return;
+            files++; n += addCsv_(a.getDataAsString('UTF-8'), 'Email ' + fmt_(m.getDate(), 'MMM d') + ': ' + a.getName());
+          });
+          done.push(m.getId());
+        });
+      });
+      setting_('imported', JSON.stringify(done.slice(-500)));
+      var b = boot(); b.msg = files ? n + ' new piece' + (n === 1 ? '' : 's') + ' added from ' + files + ' Unvault file' + (files === 1 ? '' : 's') + '.' : 'No new Unvault lists in email.';
+      return b;
+    });
+  }
+  function importCsv(text, fileName) {
+    return lock_(function () { var n = addCsv_(text, 'Upload: ' + txt_(fileName, 80)); var b = boot(); b.msg = n + ' new piece' + (n === 1 ? '' : 's') + ' added.'; return b; });
+  }
+
+  /* ---- picking and editing ---- */
+  function pick(id, on) {
+    return lock_(function () {
+      var r = find_(id); if (r.status === 'live' || r.status === 'sold') throw new Error('That piece is already posted.');
+      r.status = on === 'pass' ? 'pass' : on ? 'pick' : 'new'; write_(r); return pub_(r);
+    });
+  }
+  function save(id, f) {
+    return lock_(function () {
+      var r = find_(id); f = f || {};
+      if (f.price != null) { var p = num_(f.price); if (p <= 0) throw new Error('Enter a price.'); r.price = Math.round(p); }
+      if (f.title != null) r.title = txt_(f.title, 120);
+      if (f.post != null) r.post = String(f.post).slice(0, 1500);
+      if (f.note != null) r.note = txt_(f.note, 300);
+      write_(r); return pub_(r);
+    });
+  }
+
+  /* ---- photos (kept private in Drive; used for the email) ---- */
+  function addPhotos(id, list) {
+    list = Array.isArray(list) ? list.slice(0, 6) : [];
+    if (!list.length) throw new Error('Take at least one photo.');
+    var r = find_(id), fol = folder_(), ids = [];
+    list.forEach(function (b64, i) {
+      b64 = String(b64 || '').replace(/^data:image\/\w+;base64,/, '');
+      if (b64.length > 4 * 1024 * 1024) throw new Error('A photo is too large.');
+      var blob = Utilities.newBlob(Utilities.base64Decode(b64), 'image/jpeg', r.id + '-' + (i + 1) + '.jpg');
+      ids.push(fol.createFile(blob).getId());
+    });
+    return lock_(function () { var x = find_(id); x.photos = ids.join(','); write_(x); return pub_(x); });
+  }
+
+  /* ---- the post text (Claude from the test results; plain template without a key) ---- */
+  function key_() { return P.getProperty('sale.ANTHROPIC_API_KEY') || P.getProperty('calls.ANTHROPIC_API_KEY') || P.getProperty('auction.ANTHROPIC_API_KEY'); }
+  function money_(n) { return '$' + Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function facts_(r) {
+    var k = String(r.karat || '').toUpperCase();
+    return [r.name, k && r.metal ? k + ' ' + r.metal : r.metal, r.gross ? r.gross + ' g' : '', r.stones].filter(String).join(' · ');
+  }
+  function template_(r) {
+    return { title: txt_(r.name, 120),
+             post: '✨ ' + r.name + '\n' + [String(r.karat || '').toUpperCase() + ' ' + (r.metal || ''), r.gross ? r.gross + ' g' : '', r.stones].filter(function (x) { return String(x).trim(); }).join(' · ') +
+                   '\nTested & authenticated\n💰 ' + money_(num_(r.price)) + ' (trade)\nFirst confirmed takes it. DM to reserve.\n#' + r.id };
+  }
+  function describe(id) {
+    var r = find_(id), key = key_(), out = null;
+    if (key) {
+      var prompt = 'Write a short WhatsApp post for Worth and Weight, a trade-only (wholesale) jewellery sale channel run by Jupiter Rain, New York.\n' +
+        'Piece (from the lab test results): ' + facts_(r) + '\nTrade price: ' + money_(num_(r.price)) + '\nRef: ' + r.id + '\n' +
+        'Rules: plain, confident trade tone; 4-6 short lines; first line = what it is (brand only if the item name gives it); then karat/metal, gram weight, stones exactly as tested; ' +
+        'say "Tested & authenticated"; the price line "💰 ' + money_(num_(r.price)) + ' (trade)"; last line "First confirmed takes it. DM to reserve. #' + r.id + '". ' +
+        'NEVER mention melt, scrap, gold value, cost, Item Value, Unvault, or the seller. No hype words, max 2 emojis besides 💰. Do not invent facts.\n' +
+        'Return ONLY JSON: {"title":"short title, max 60 chars","post":"the post with \\n line breaks"}';
+      try {
+        var res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+          headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+          payload: JSON.stringify({ model: P.getProperty('sale.MODEL') || P.getProperty('calls.MODEL') || P.getProperty('auction.MODEL') || 'claude-sonnet-5-5', max_tokens: 600, messages: [{ role: 'user', content: prompt }] }) });
+        if (res.getResponseCode() === 200) {
+          var t = ((JSON.parse(res.getContentText()).content || [])[0] || {}).text || '', m = t.match(/\{[\s\S]*\}/);
+          var j = m ? JSON.parse(m[0]) : null;
+          if (j && j.post && !/melt|scrap|item value|unvault/i.test(j.post)) out = { title: txt_(j.title, 120), post: String(j.post).slice(0, 1500) };
+        }
+      } catch (e) {}
+    }
+    if (!out) out = template_(r);
+    return lock_(function () { var x = find_(id); x.title = out.title; x.post = out.post; write_(x); return pub_(x); });
+  }
+
+  /* ---- go live, sold, decide ---- */
+  function post(id, f) {
+    return lock_(function () {
+      var r = find_(id); f = f || {};
+      if (f.price != null && num_(f.price) > 0) r.price = Math.round(num_(f.price));
+      if (f.post != null) r.post = String(f.post).slice(0, 1500);
+      if (f.title != null) r.title = txt_(f.title, 120);
+      if (!r.post) throw new Error('Write the post first.');
+      if (r.status !== 'live') { r.status = 'live'; r.postedAt = now_(); r.postedBy = JR__name; }
+      write_(r); return pub_(r);
+    });
+  }
+  function sold(id, to, price) {
+    return lock_(function () {
+      var r = find_(id); r.status = 'sold'; r.soldAt = now_(); r.soldTo = txt_(to, 120); r.soldPrice = num_(price) || num_(r.price); write_(r);
+      try { if (typeof MOD_PUSH !== 'undefined' && JR__name !== 'Karan') MOD_PUSH._notify('Karan', [{ title: 'W&W Sale: sold', body: r.name + ' → ' + (r.soldTo || 'buyer') + ' ' + money_(r.soldPrice) + '. Buy it from Unvault and invoice.', tag: 'sale-' + r.id, url: 'sale.html' }]); } catch (e) {}
+      return pub_(r);
+    });
+  }
+  function undo(id) {
+    return lock_(function () { var r = find_(id); r.status = r.postedAt ? 'live' : 'pick'; r.soldAt = ''; r.soldTo = ''; r.soldPrice = ''; write_(r); return pub_(r); });
+  }
+  /** "Unsold – decide": back to Unvault, or a fresh 3 days. Never touches any melt list. */
+  function decide(id, what) {
+    return lock_(function () {
+      var r = find_(id);
+      if (what === 'again') { r.postedAt = now_(); r.emailedAt = ''; r.status = 'live'; }
+      else if (what === 'return') { r.status = 'pass'; r.note = txt_((r.note ? r.note + ' · ' : '') + 'Unsold, left with Unvault ' + fmt_(now_(), 'MMM d'), 300); }
+      else throw new Error('Choose Repost or Leave with Unvault.');
+      write_(r); return pub_(r);
+    });
+  }
+  function photo(id, n) {
+    var r = find_(id), ids = String(r.photos || '').split(',').filter(String), fid = ids[Number(n) || 0];
+    if (!fid) throw new Error('No photo.');
+    return { b64: Utilities.base64Encode(DriveApp.getFileById(fid).getBlob().getBytes()) };
+  }
+
+  /* ---- dealer list + the daily email ---- */
+  function setDealers(text) {
+    if (!karan_()) throw new Error('Only Karan can change the dealer list.');
+    return lock_(function () { setting_('dealers', String(text || '').slice(0, 45000)); return boot(); });
+  }
+  function emailHtml_(list, inline) {
+    var cards = list.map(function (r, i) {
+      var ids = String(r.photos || '').split(',').filter(String), img = '';
+      if (ids[0]) { try { inline['p' + i] = DriveApp.getFileById(ids[0]).getBlob().setName('p' + i + '.jpg'); img = '<img src="cid:p' + i + '" width="280" style="width:280px;max-width:100%;border-radius:8px;display:block;margin-bottom:8px" alt="">'; } catch (e) {} }
+      return '<td style="vertical-align:top;padding:10px;width:50%">' + img +
+        '<div style="font:600 16px Georgia,serif;color:#1C2420">' + esc_(r.title || r.name) + '</div>' +
+        '<div style="font:13px Arial,sans-serif;color:#5B6660;margin:4px 0">' + esc_(facts_(r).replace(/^[^·]*·\s*/, '')) + '</div>' +
+        '<div style="font:700 16px Arial,sans-serif;color:#1F3D33">' + money_(num_(r.price)) + ' <span style="font-weight:400;font-size:12px;color:#5B6660">trade · ref ' + esc_(r.id) + '</span></div></td>';
+    });
+    var rowsHtml = ''; for (var i = 0; i < cards.length; i += 2) rowsHtml += '<tr>' + cards[i] + (cards[i + 1] || '<td></td>') + '</tr>';
+    return '<div style="max-width:640px;margin:0 auto;background:#F7F3EA;padding:18px">' +
+      '<div style="font:600 24px Georgia,serif;color:#1F3D33">Worth and Weight</div>' +
+      '<div style="font:14px Arial,sans-serif;color:#5B6660;margin:4px 0 12px">Today\'s Sale · ' + fmt_(now_(), 'EEEE, MMM d') + ' · trade only · tested &amp; authenticated</div>' +
+      '<table style="width:100%;border-collapse:collapse;background:#FFFDF8">' + rowsHtml + '</table>' +
+      '<div style="font:13px Arial,sans-serif;color:#1C2420;margin-top:14px">First confirmed takes it. Reply to this email or WhatsApp 212-754-4966 with the ref number to reserve.<br>' +
+      'Jupiter Rain, Inc. · 580 5th Avenue, Floor 21, New York, NY 10036</div></div>';
+  }
+  function esc_(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  /** Sends every piece posted (and not yet emailed) in one email, BCC to the dealer list. */
+  function sendEmail(auto) {
+    if (!auto && !karan_()) throw new Error('Only Karan can send the email now. It goes out by itself at 5 PM.');
+    return lock_(function () {
+      var list = rows_().filter(function (r) { return r.status === 'live' && !r.emailedAt; });
+      var to = dealers_();
+      if (!list.length) { if (auto) return null; throw new Error('Nothing new to email: post pieces first.'); }
+      if (!to.length) { if (auto) return null; throw new Error('Add dealer emails first (Settings on this page).'); }
+      if (to.length + 1 > MailApp.getRemainingDailyQuota()) throw new Error('Not enough email quota left today (' + MailApp.getRemainingDailyQuota() + ').');
+      var inline = {}, html = emailHtml_(list, inline);
+      for (var i = 0; i < to.length; i += 90) {
+        GmailApp.sendEmail('karan@jupiterrain.com', 'Worth and Weight – Today\'s Sale (' + list.length + ' piece' + (list.length === 1 ? '' : 's') + ')',
+          'Worth and Weight – Today\'s Sale. View this email in HTML.', { htmlBody: html, inlineImages: inline, bcc: to.slice(i, i + 90).join(','),
+          name: 'Jupiter Rain · Worth and Weight', replyTo: 'karan@jupiterrain.com' });
+      }
+      list.forEach(function (r) { r.emailedAt = now_(); write_(r); });
+      if (auto) return list.length;
+      var b = boot(); b.msg = 'Sent ' + list.length + ' piece' + (list.length === 1 ? '' : 's') + ' to ' + to.length + ' dealers.'; return b;
+    });
+  }
+  function testEmail() {
+    if (!karan_()) throw new Error('Only Karan can do this.');
+    var list = rows_().filter(function (r) { return r.status === 'live'; }).slice(-6);
+    if (!list.length) throw new Error('Post at least one piece first.');
+    var inline = {}, html = emailHtml_(list, inline);
+    GmailApp.sendEmail('karan@jupiterrain.com', '[TEST] Worth and Weight – Today\'s Sale', 'Test', { htmlBody: html, inlineImages: inline, name: 'Jupiter Rain · Worth and Weight' });
+    return { msg: 'Test email sent to karan@jupiterrain.com only.' };
+  }
+
+  return { boot: boot, importGmail: importGmail, importCsv: importCsv, pick: pick, save: save, addPhotos: addPhotos, describe: describe,
+           post: post, sold: sold, undo: undo, decide: decide, photo: photo, setDealers: setDealers, sendEmail: sendEmail, testEmail: testEmail,
+           _auto: function () { JR__name = 'Karan'; return sendEmail(true); }, _ss: ss_ };
+})();
+
+/* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
+var JR_SALE_MOD_ = { who: ['Karan', 'Leo'],
+  pub: ['boot', 'importGmail', 'importCsv', 'pick', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'setDealers', 'sendEmail', 'testEmail'] };
+JR_MODS.sale = JR_SALE_MOD_;
+var JR_route_before_sale_ = JR_route_;
+JR_route_ = function (q) {
+  JR_MODS.sale = JR_SALE_MOD_;
+  if (q && String(q.m || '') === 'sale') {
+    var f = String(q.f || ''), a = Array.isArray(q.a) ? q.a : [];
+    if (JR_SALE_MOD_.pub.indexOf(f) < 0) throw new Error('Unknown action.');
+    var name = q.t ? MOD_TASKS._who(String(q.t)) : null;
+    if (!name) return { __auth: true };
+    if (JR_SALE_MOD_.who.indexOf(name) < 0) throw new Error('Worth and Weight Sale is not open to ' + name + '.');
+    JR__name = name;
+    return MOD_SALE[f].apply(null, a);
+  }
+  return JR_route_before_sale_(q);
+};
+
+/* ---- "W&W Sale" button in the Tasks app menu, for Karan and Leo ---- */
+var JR_tasks_api_before_sale_ = MOD_TASKS.api;
+MOD_TASKS.api = function () {
+  var r = JR_tasks_api_before_sale_.apply(null, arguments);
+  if (r && r.me && Array.isArray(r.links) && JR_SALE_MOD_.who.indexOf(r.me) >= 0 &&
+      !r.links.some(function (l) { return l.url === 'sale.html'; })) r.links.push({ name: 'W&W Sale', url: 'sale.html' });
+  return r;
+};
+
+/** 5 PM daily: emails every piece posted today that has not gone out yet. */
+function saleDailyEmail() { try { MOD_SALE._auto(); } catch (e) { Logger.log('W&W Sale email: ' + e.message); } }
+
+/** Run once from the editor after adding this file. */
+function saleSetup() {
+  JR__name = 'Karan';
+  var ss = MOD_SALE._ss(); try { ss.addEditor('karan@jupiterrain.com'); } catch (e) {}
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'saleDailyEmail') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('saleDailyEmail').timeBased().atHour(17).nearMinute(0).everyDays(1).inTimezone('America/New_York').create();
+  GmailApp.search('from:jupiterrain@unvault.co', 0, 1);   // asks for Gmail permission now
+  Logger.log('W&W Sale ready. Sheet: ' + ss.getUrl() + ' · Email quota left today: ' + MailApp.getRemainingDailyQuota());
+}
