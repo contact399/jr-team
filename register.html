@@ -158,7 +158,7 @@ var VIEWS = {};
 VIEWS.review = function(){
   var list = S.rows.filter(function(r){ return r.status !== 'void' && r.review === '1'; }).sort(function(a,b){ return a.date < b.date ? 1 : -1; });
   if (!list.length) return noInvoiceSection() + '<div class="msg ok">Nothing to review. Everything is sorted.</div>';
-  var h = '<div class="msg info">These lines need a decision. Check the suggestion, change it if needed, then tap OK. Tick “Always” to remember the name for next time.</div>' +
+  var h = '<div class="msg info">These lines need a decision. Check the suggestion, change it if needed, then tap OK. For a sale or a stock bill, tap <b>OK → link</b> to go straight to its Uploadify invoice or purchase. Tick “Always” to remember the name for next time.</div>' +
     '<button type="button" class="btn ghost sm" data-act="acceptAll" style="margin-bottom:10px">OK all ' + list.length + ' as suggested</button>';
   return noInvoiceSection() + h + list.slice(0, 80).map(reviewCard).join('') + (list.length > 80 ? '<div class="muted small">Showing 80 of ' + list.length + '. Sort these and the rest will show.</div>' : '');
 };
@@ -175,6 +175,7 @@ function reviewCard(r){
     '<label>Who (customer / vendor / person)</label><input id="p-' + esc(r.id) + '" value="' + esc(r.party) + '">' +
     (k ? '<label style="display:flex;gap:8px;align-items:center;font-size:13px;color:var(--ink);margin-top:10px"><input type="checkbox" id="a-' + esc(r.id) + '" style="width:auto"> Always do this for “' + esc(k) + '”</label>' : '') +
     '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button type="button" class="btn ok" data-act="reviewOk" data-id="' + esc(r.id) + '">OK</button>' +
+    '<button type="button" class="btn" data-act="reviewLink" data-id="' + esc(r.id) + '">OK → link to ' + (r.dir === 'in' ? 'invoice' : 'bill') + '</button>' +
     '<button type="button" class="btn ghost" data-act="edit" data-id="' + esc(r.id) + '">More…</button></div></div>';
 }
 
@@ -1326,7 +1327,7 @@ function editSave(btn, extra, okMsg){
   call('update', [ED.id], p).then(function(u){ upsert(u); bumpBal(u); return cashMirror(r, p); }).then(function(){ return always ? saveRuleFor(r, p.category, p.type, p.party) : null; })
     .then(function(){ closeSheet(); toast(okMsg || 'Saved'); render(); }).catch(function(x){ bumpBal([r]); toast(x.message, 1); btn.disabled = false; });
 }
-function reviewOk(id, btn){
+function reviewOk(id, btn, thenLink){
   var r = S.rows.filter(function(x){ return x.id === id; })[0], cat = $('c-' + id).value, type = $('t-' + id).value, party = $('p-' + id).value.trim();
   if (!cat) return toast('Pick a category', 1);
   var always = $('a-' + id) && $('a-' + id).checked, p = { category: cat, type: type, party: party, review: '', notes: String(r.notes || '').replace(/^Suggested:.*$/, '').trim() };
@@ -1335,7 +1336,12 @@ function reviewOk(id, btn){
   if (C.needsZoho(cat) && !C.zohoStatus(p.notes)) p.notes = C.withZoho(p.notes, 'not_yet');
   btn.disabled = true;
   call('update', [id], p).then(function(u){ upsert(u); return cashMirror(r, p); }).then(function(){ return always ? saveRuleFor(r, cat, p.type, party) : null; })
-    .then(function(){ var c = $('rv-' + id); if (c) c.remove(); renderTabs(); if (!S.counts.review) render(); })
+    .then(function(){ var c = $('rv-' + id); if (c) c.remove(); renderTabs(); if (!S.counts.review) render();
+      if (!thenLink) return;
+      var nr = S.rows.filter(function(x){ return x.id === id; })[0];
+      if (!nr || !linkable(nr)) return toast('Saved. Only sales and stock bills link to an Uploadify invoice or purchase.');
+      if (!S.pay.ok) return toast('Saved. The Uploadify list is still loading — link it from the Uploadify tab.', 1);
+      pvLinkForm(id); })
     .catch(function(x){ toast(x.message, 1); btn.disabled = false; });
 }
 function acceptAll(btn){
@@ -1433,6 +1439,7 @@ document.addEventListener('click', function(e){
   if (act === 'editSave') return editSave(b);
   if (act === 'void') return voidIt(b);
   if (act === 'reviewOk') return reviewOk(id, b);
+  if (act === 'reviewLink') return reviewOk(id, b, true);
   if (act === 'acceptAll') return acceptAll(b);
   if (act === 'recorded') return setUpl(id, 'recorded');
   if (act === 'unrecord') return setUpl(id, 'to_record');
