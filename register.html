@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <title>JR Team · Register</title><script>window.JR_MOD="reg";</script><script src="jr.js"></script>
-<script src="register-core.js"></script>
+<script src="register-core.js?v=20261206"></script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://script.google.com"><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <meta name="theme-color" content="#24508f"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
@@ -122,13 +122,13 @@ function load(year){
     S.sheetUrl = r.sheetUrl; S.today = r.today;
     var ys = S.years.slice(); if (ys.indexOf(String(new Date().getFullYear())) < 0) ys.push(String(new Date().getFullYear()));
     $('year').innerHTML = ys.sort().reverse().map(function(y){ return '<option' + (y === S.year ? ' selected' : '') + '>' + y + '</option>'; }).join('');
-    render(); loadDocs(); loadPay(); loadPeople();
+    render(); loadDocs(); loadPay(); loadPeople(); loadPieces();
   }).catch(function(e){ $('main').innerHTML = '<div class="msg bad">' + esc(e.message) + '</div><button type="button" class="btn" data-act="reload">Try again</button>'; });
 }
 $('year').addEventListener('change', function(){ load(this.value); });
 
 /* ---------- tabs ---------- */
-var TABS = [['week','This week'],['review','Review'],['register','Register'],['uploadify','Uploadify'],['docs','Invoices & bills'],['cash','Rokar'],['people','People'],['loans','Loans & owed'],['import','Import'],['reports','Reports'],['guide','Guide'],['accounts','Accounts']];
+var TABS = [['week','This week'],['review','Review'],['register','Register'],['uploadify','Uploadify'],['docs','Invoices & bills'],['cash','Rokar'],['people','People'],['partners','Partnerships'],['loans','Loans & owed'],['import','Import'],['reports','Reports'],['guide','Guide'],['accounts','Accounts']];
 function renderTabs(){
   $('tabs').innerHTML = TABS.map(function(t){
     var n = t[0] === 'week' ? weekChecks().filter(function(c){ return c.st === 'bad'; }).length : t[0] === 'review' ? S.counts.review : t[0] === 'uploadify' ? S.counts.uploadify : 0;
@@ -222,7 +222,7 @@ VIEWS.uploadify = function(){
 /* ---------- Uploadify invoices: link money-in lines to Uploadify invoices (split any way), send to Claude, undo (backend file zzRegPay) ---------- */
 S.pay = { upl: [], allocs: [], refreshed: '', ok: false };
 var PV = { id: '', q: '' };
-function loadPay(){ return call('payBoot').then(function(r){ setPay(r); if (/^(uploadify|review|docs|week|people)$/.test(S.tab)) render(); }).catch(function(){}); }
+function loadPay(){ return call('payBoot').then(function(r){ setPay(r); if (/^(uploadify|review|docs|week|people)$/.test(S.tab)) render(); }).catch(function(e){ S.pay.err = (e && e.message) || 'error'; if (/^(uploadify|people)$/.test(S.tab)) render(); }); }
 function setPay(r){ if (!r || !r.upl) return; S.pay = { upl: r.upl, allocs: r.allocs || [], refreshed: r.refreshed || '', refreshAsked: r.refreshAsked || '', ok: true }; }
 function payMethod(k){ var a = acct(k); return a.kind === 'cash' ? 'Cash' : (a.bank || a.name || k); }
 function uplOf(id){ for (var i = 0; i < S.pay.upl.length; i++) if (S.pay.upl[i].uplId === String(id)) return S.pay.upl[i]; return null; }
@@ -237,7 +237,7 @@ function docWord(r){ return r.dir === 'in' ? 'invoice' : 'purchase'; }
 function askedNote(r){ var m = String(r.notes || '').match(/(Asked Shivansh|Invoice asked of Claude|Purchase asked of Claude) (\d{4}-\d\d-\d\d)/g); return m ? m[m.length - 1] : ''; }
 var PST = { linked: ['To send', 'b'], sent: ['⏳ Claude adding', ''], 'in': ['In Uploadify', 's'], hand: ['Already in Uploadify', 's'], undo: ['⏳ Claude removing', 'b'] };
 function piecesBlock(r){                                 // the Uploadify part of a money-in card
-  if (!S.pay.ok) return '<div class="small muted" style="flex-basis:100%">Loading Uploadify invoices…</div>';
+  if (!S.pay.ok) return '<div class="small muted" style="flex-basis:100%">' + (S.pay.err ? 'Couldn’t load Uploadify invoices (' + esc(S.pay.err) + '). Refresh the page.' : 'Loading Uploadify invoices…') + '</div>';
   var ps = piecesOf(r.id), left = r2(Number(r.amount) - applied(r.id));
   if (!ps.length) return '<div style="flex-basis:100%;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button type="button" class="btn sm" data-act="pvLink" data-id="' + esc(r.id) + '">Link to Uploadify ' + docWord(r) + '</button>' + (askedNote(r) ? '<span class="pill b">' + esc(askedNote(r)) + '</span>' : '<span class="small muted">No ' + docWord(r) + ' yet? Review has “Ask Shivansh” and “Claude: make”.</span>') + '</div>';
   var nLinked = ps.filter(function(a){ return a.state === 'linked'; }).length;
@@ -320,6 +320,7 @@ function pvConfirm(payId, alId, undo){
 }
 function pvGo(b){
   var payId = b.getAttribute('data-id'), al = b.getAttribute('data-al'), undo = !!b.getAttribute('data-undo'), r = S.rows.filter(function(x){ return x.id === payId; })[0];
+  if (!r) return toast('Line not found. Refresh.', 1);
   b.disabled = true; b.textContent = 'Sending…';
   call('payAsk', payId, al ? [al] : [], payMethod(r.account), undo).then(function(res){ setPay(res); render();
     openSheet('<h3>Claude is on it</h3><div class="msg ok">' + (undo ? 'Removing' : 'Adding') + ' it in Uploadify. Each piece ticks when it’s done; refresh the page in a few minutes.</div>' + (res.url ? '<a class="btn" style="display:inline-block;margin-top:8px" href="' + esc(res.url) + '" target="_blank" rel="noopener">Open Claude’s chat</a> ' : '') + '<button type="button" class="btn ghost" data-act="close" style="margin-top:8px">Close</button>');
@@ -354,7 +355,7 @@ function pvAct(act, b){
   if (act === 'pvHand' || act === 'pvUnhand') return call('markHand', al, act === 'pvHand').then(function(r){ setPay(r); render(); toast(act === 'pvHand' ? 'Marked already in Uploadify' : 'Back to To send'); }, function(e){ toast(e.message, 1); });
   if (act === 'pvRefresh') { b.disabled = true; b.textContent = 'Asking Claude…';
     return call('refreshUpl').then(function(r){ b.textContent = 'Claude is refreshing'; toast('Claude is refreshing the list. Takes a few minutes.'); }, function(e){ b.disabled = false; b.textContent = 'Refresh from Uploadify'; toast(e.message, 1); }); }
-  if (act === 'pvMakeGo') { var r = S.rows.filter(function(x){ return x.id === id; })[0]; b.disabled = true; b.textContent = 'Sending…';
+  if (act === 'pvMakeGo') { var r = S.rows.filter(function(x){ return x.id === id; })[0]; if (!r) return toast('Line not found. Refresh.', 1); b.disabled = true; b.textContent = 'Sending…';
     return call('makeInvoice', id, $('pv-note').value, $('pv-also').checked, payMethod(r.account)).then(function(res){
       openSheet('<h3>Claude is on it</h3><div class="msg ok">Making the invoice in Uploadify. It links itself to this line when done; refresh in a few minutes.</div>' + (res.url ? '<a class="btn" style="display:inline-block;margin-top:8px" href="' + esc(res.url) + '" target="_blank" rel="noopener">Open Claude’s chat</a> ' : '') + '<button type="button" class="btn ghost" data-act="close" style="margin-top:8px">Close</button>');
     }, function(e){ b.disabled = false; b.textContent = 'Try again'; toast(e.message, 1); }); }
@@ -509,7 +510,7 @@ function docAct(act, b){
   if (act === 'docGroupNext') return docGroupNext();
   if (act === 'docPick') return docPickForm(id);
   if (act === 'docLinkPick') return docLinkPickForm(doc);
-  if (act === 'docNewFrom') { var r = S.rows.filter(function(x){ return x.id === id; })[0]; return docForm(null, { kind: r.dir === 'in' ? 'invoice' : 'bill', payIds: [id], party: r.party, total: Number(r.amount).toFixed(2), date: r.date }); }
+  if (act === 'docNewFrom') { var r = S.rows.filter(function(x){ return x.id === id; })[0]; if (!r) return toast('Line not found. Refresh.', 1); return docForm(null, { kind: r.dir === 'in' ? 'invoice' : 'bill', payIds: [id], party: r.party, total: Number(r.amount).toFixed(2), date: r.date }); }
   if (act === 'docLinkOne' || act === 'docUnlink') {
     b.disabled = true;
     return call('linkPay', doc, id, act === 'docLinkOne').then(function(r){ S.docs = r.docs; closeSheet(); render(); toast(act === 'docLinkOne' ? 'Linked' : 'Unlinked'); }, function(e){ b.disabled = false; toast(e.message, 1); });
@@ -630,7 +631,7 @@ function ppPill(x){
 }
 VIEWS.people = function(){
   if (!S.people) { loadPeople(); return '<div class="loading">Loading people…</div>'; }
-  if (!S.pay || !S.pay.ok) return '<div class="loading">Loading Uploadify…</div>';
+  if (!S.pay || !S.pay.ok) return S.pay && S.pay.err ? '<div class="msg bad">Couldn’t load the Uploadify list: ' + esc(S.pay.err) + '</div><button type="button" class="btn" data-act="reload">Try again</button>' : '<div class="loading">Loading Uploadify…</div>';
   var all = ppBuild(), q = ppNm(PP.q);
   var owed = 0, owe = 0; all.forEach(function(x){ if (x.status === 'closed') return; if (x.total > 0.004) owed += x.total; else if (x.total < -0.004) owe -= x.total; });
   var shown = all.filter(function(x){
@@ -659,7 +660,8 @@ function ppCard(x){
   if (Math.abs(x.extra) >= 0.005) parts.push('Extra ' + money(x.extra, 1));
   var h = '<div class="card"' + (x.status === 'closed' ? ' style="opacity:.65"' : '') + '><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;cursor:pointer" data-act="ppOpen" data-v="' + esc(x.name) + '"><b>' + esc(x.name) + (x.auto ? ' <span class="pill b">not set up</span>' : '') + '</b>' + ppPill(x) + '</div>' +
     (parts.length ? '<div class="small muted" style="margin-top:4px">' + parts.join(' · ') + '</div>' : '') +
-    (x.p && x.p.note ? '<div class="small" style="margin-top:4px">' + esc(x.p.note) + '</div>' : '');
+    (x.p && x.p.note ? '<div class="small" style="margin-top:4px">' + esc(x.p.note) + '</div>' : '') +
+    (ptOf(x).some(function(p){ return ptCalc(p).todo; }) ? '<div class="small" style="margin-top:4px"><span class="pill b">partnership to do</span></div>' : '');
   if (!open) return h + '</div>';
   h += x.upl.length ? '<div class="small" style="margin-top:10px;font-weight:700">Uploadify</div>' + x.upl.sort(function(a, b){ return a.date < b.date ? -1 : 1; }).map(function(u){
       var pur = u.kind === 'purchase';
@@ -667,6 +669,11 @@ function ppCard(x){
         '<div class="a ' + (pur ? 'out' : 'in') + '">' + (pur ? '−' : '+') + money(u.due) + '</div><div class="m">' + esc(u.date) + ' · ' + esc(uplName(u)) + ' · total ' + money(u.total) + ', paid ' + money(u.paid) + '</div><div class="r">' + (pur ? 'you owe' : 'owes you') + '</div></div>'; }).join('') : '';
   h += x.reg.length ? '<div class="small" style="margin-top:10px;font-weight:700">Register</div>' + x.reg.sort(function(a, b){ return a.date < b.date ? -1 : 1; }).map(function(r){ return txLine(r, ppSign(r) > 0 ? 'owes you' : 'you owe'); }).join('') : '';
   if (Math.abs(x.extra) >= 0.005) h += '<div class="tx"><div class="p">Extra</div><div class="a ' + (x.extra > 0 ? 'in' : 'out') + '">' + money(x.extra, 1) + '</div><div class="m">' + esc((x.p && x.p.extraNote) || '') + '</div><div class="r"></div></div>';
+  var pcs = ptOf(x);
+  if (pcs.length) { var pend = r2(pcs.reduce(function(t, p){ return t + ptCalc(p).pending; }, 0));
+    h += '<div class="small" style="margin-top:10px;font-weight:700">Partnership pieces (' + pcs.length + ')</div>' + pcs.map(function(p){ var c = ptCalc(p);
+      return '<div class="tx"><div class="p">' + esc((p.sku ? p.sku + ' · ' : '') + p.title) + '</div><div class="a">' + esc(p.pct) + '%</div><div class="m">' + esc(PT_ST[p.status] || p.status) + (c.todo ? ' · <span class="out">' + (c.capTodo ? 'capital not billed' : '') + (c.capTodo && c.shareTodo ? ', ' : '') + (c.shareTodo ? (p.status === 'sold_us' ? 'share not booked' : 'partner not invoiced') : '') + '</span>' : '') + '</div><div class="r"></div></div>'; }).join('') +
+      (Math.abs(pend) >= 0.005 ? '<div class="small" style="margin-top:4px"><span class="pill b">Not in Uploadify yet: ' + money(pend, 1) + '</span> <a href="#" data-tab="partners">Partnerships ›</a></div>' : ''); }
   if (Math.abs(x.zoho) >= 0.005) h += '<div class="small muted" style="margin-top:8px">Old Zoho balance (reference only): ' + money(x.zoho, 1) + '</div>';
   if (x.p && x.p.aliases) h += '<div class="small muted" style="margin-top:4px">Also called: ' + esc(x.p.aliases) + '</div>';
   h += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="btn ghost sm" data-act="ppEdit" data-v="' + esc(x.name) + '">' + (x.p ? 'Edit' : 'Set up') + '</button>' +
@@ -700,6 +707,122 @@ function ppPeople(act, b){
   }
 }
 document.addEventListener('input', function(e){ if (e.target && e.target.id === 'pp-q') { PP.q = e.target.value; var pos = e.target.selectionStart; render(); var q = $('pp-q'); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (x) {} } } });
+
+/* ---------- Partnerships: pieces co-owned with a partner ----------
+   Bought → bill the partner's capital now (invoice, non-stock "Partner capital").
+   We sell → invoice the customer; add a PURCHASE from the partner for their share (Uploadify won't).
+   Partner sells → Partnership box → Invoice Partner (Uploadify makes the invoice for our share).
+   The documents themselves count in People through the Uploadify list; this tab only shows what's still to make. */
+var PT = { q: '', f: 'todo', open: '', edit: '' };
+function loadPieces(){ return call('pieceBoot').then(function(r){ S.pieces = (r && r.pieces) || []; S.piecesImport = (r && r.importAsked) || ''; if (/^(partners|people)$/.test(S.tab)) render(); }).catch(function(){ S.pieces = S.pieces || []; }); }
+var PT_ST = { active: 'Not sold', sold_us: 'Sold by you', sold_partner: 'Sold by partner', returned: 'Returned / undone', closed: 'Closed' };
+function ptCalc(p){
+  var k = (Number(p.pct) || 0) / 100, cap = Number(p.capital) || 0, sf = Number(p.soldFor) || 0, live = !/^(returned|closed)$/.test(p.status);
+  var c = { cap: cap, theirSale: r2(sf * k), ourSale: r2(sf * (1 - k)), sold: /^sold_/.test(p.status) };
+  c.capTodo = live && cap > 0.004 && !p.capitalDoc;
+  c.shareTodo = live && c.sold && !p.shareDoc;
+  c.net = !live ? 0 : p.status === 'sold_us' ? r2(cap - c.theirSale) : p.status === 'sold_partner' ? r2(cap + c.ourSale) : cap;   // + partner owes you
+  c.pending = r2((c.capTodo ? cap : 0) + (c.shareTodo ? (p.status === 'sold_us' ? -c.theirSale : c.ourSale) : 0));             // not in Uploadify yet
+  c.todo = c.capTodo || c.shareTodo;
+  return c;
+}
+function ptOf(x){ return (S.pieces || []).filter(function(p){ return x.keys.indexOf(ppNm(p.partner)) >= 0; }); }
+function ptDoc(num, upl){ if (!num) return ''; var pur = /^P/.test(upl || '');
+  return upl ? '<a href="' + esc(pur ? 'https://app.uploadify.ai/suppliers/purchase/edit/' + String(upl).slice(1) : 'https://app.uploadify.ai/customers/invoice/edit/' + upl) + '" target="_blank" rel="noopener">' + esc(num) + '</a>' : esc(num); }
+VIEWS.partners = function(){
+  if (!S.pieces) { loadPieces(); return '<div class="loading">Loading partnerships…</div>'; }
+  var all = S.pieces.map(function(p){ return { p: p, c: ptCalc(p) }; }), q = ppNm(PT.q);
+  var capT = 0, shrT = 0, invT = 0, nT = 0;
+  all.forEach(function(o){ if (o.c.capTodo) capT += o.c.cap; if (o.c.shareTodo && o.p.status === 'sold_us') shrT += o.c.theirSale; if (o.c.shareTodo && o.p.status === 'sold_partner') invT += o.c.ourSale; if (o.c.todo) nT++; });
+  var shown = all.filter(function(o){
+    if (q && ppNm([o.p.sku, o.p.title, o.p.partner].join(' ')).indexOf(q) < 0) return false;
+    if (PT.f === 'todo') return o.c.todo;
+    if (PT.f === 'active') return o.p.status === 'active';
+    if (PT.f === 'sold') return o.c.sold;
+    return true;
+  }).sort(function(a, b){ return (b.c.todo - a.c.todo) || String(a.p.partner).localeCompare(b.p.partner) || String(a.p.sku).localeCompare(b.p.sku); });
+  var chips = [['todo','Needs doing (' + nT + ')'],['active','Not sold'],['sold','Sold'],['all','All']];
+  return '<div class="stats"><div class="stat"><div class="l">Capital to bill partners</div><div class="n in">' + money(capT) + '</div></div>' +
+      '<div class="stat"><div class="l">Partner shares to book (you sold)</div><div class="n out">' + money(shrT) + '</div></div>' +
+      '<div class="stat"><div class="l">To invoice partners (they sold)</div><div class="n in">' + money(invT) + '</div></div></div>' +
+    '<div class="small muted" style="margin:-4px 0 10px">Bought → bill the partner’s capital now. You sell → invoice your customer, then book a purchase from the partner for their share (Uploadify doesn’t). Partner sells → Invoice Partner in the product’s Partnership box. Once made, those invoices and purchases count in People like any other.</div>' +
+    '<input id="pt-q" placeholder="Search SKU, piece or partner" value="' + esc(PT.q) + '" style="margin-bottom:8px">' +
+    '<div class="chips">' + chips.map(function(c){ return '<button type="button" class="chip' + (PT.f === c[0] ? ' on' : '') + '" data-act="ptF" data-v="' + c[0] + '">' + esc(c[1]) + '</button>'; }).join('') + '</div>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button type="button" class="btn ghost sm" data-act="ptEdit" data-v="+new">+ Add a piece</button>' +
+      '<button type="button" class="btn ghost sm" data-act="ptImport">Claude: list pieces from Uploadify</button>' + (S.piecesImport ? '<span class="small muted" style="align-self:center">last asked ' + esc(S.piecesImport) + '</span>' : '') + '</div>' +
+    (PT.edit === '+new' ? ptForm(null) : '') +
+    (shown.length ? shown.map(ptCard).join('') : '<div class="msg info">' + (all.length ? 'Nothing here.' : 'No pieces yet. Add one, or ask Claude to list them from Uploadify.') + '</div>');
+};
+function ptCard(o){
+  var p = o.p, c = o.c, open = PT.open === p.id, k = Number(p.pct) || 0;
+  var pill = c.todo ? '<span class="pill b">to do</span>' : /^(returned|closed)$/.test(p.status) ? '<span class="pill">' + esc(PT_ST[p.status]) + '</span>' : c.net > 0.004 ? '<span class="pill s">partner owes ' + money(c.net) + '</span>' : c.net < -0.004 ? '<span class="pill r">you owe ' + money(-c.net) + '</span>' : '<span class="pill">even</span>';
+  var h = '<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;cursor:pointer" data-act="ptOpen" data-v="' + esc(p.id) + '"><b>' + esc((p.sku ? p.sku + ' · ' : '') + (p.title || '')) + '</b>' + pill + '</div>' +
+    '<div class="small muted" style="margin-top:4px">' + esc(p.partner) + ' ' + k + '% · cost ' + money(p.cost) + ' · their capital ' + money(c.cap) + ' · ' + esc(PT_ST[p.status] || p.status) + (c.sold ? ' for ' + money(p.soldFor) + (p.soldOn ? ' on ' + esc(p.soldOn) : '') : '') + '</div>';
+  var steps = '<div class="tx"><div class="p">1 · Partner’s capital</div><div class="a in">+' + money(c.cap) + '</div><div class="m">' + (p.capitalDoc ? 'Invoice ' + ptDoc(p.capitalDoc, p.capitalUplId) : c.capTodo ? '<span class="out">not billed yet</span>' : '—') + '</div><div class="r">' +
+      (c.capTodo ? '<button type="button" class="btn sm" data-act="ptAsk" data-v="capital" data-id="' + esc(p.id) + '">Claude: bill it</button>' : p.capitalDoc ? '✓' : '') + '</div></div>';
+  if (p.status === 'sold_us') steps += '<div class="tx"><div class="p">2 · Their share of your sale (' + k + '% of ' + money(p.soldFor) + ')</div><div class="a out">−' + money(c.theirSale) + '</div><div class="m">' + (p.shareDoc ? 'Purchase ' + ptDoc(p.shareDoc, p.shareUplId) : '<span class="out">not booked yet</span>') + '</div><div class="r">' +
+      (c.shareTodo ? '<button type="button" class="btn sm" data-act="ptAsk" data-v="share" data-id="' + esc(p.id) + '">Claude: book it</button>' : '✓') + '</div></div>';
+  if (p.status === 'sold_partner') steps += '<div class="tx"><div class="p">2 · Your share of their sale (' + (100 - k) + '% of ' + money(p.soldFor) + ')</div><div class="a in">+' + money(c.ourSale) + '</div><div class="m">' + (p.shareDoc ? 'Invoice ' + ptDoc(p.shareDoc, p.shareUplId) : '<span class="out">partner not invoiced yet</span>') + '</div><div class="r">' +
+      (c.shareTodo ? '<button type="button" class="btn sm" data-act="ptAsk" data-v="invoicePartner" data-id="' + esc(p.id) + '">Claude: Invoice Partner</button>' : '✓') + '</div></div>';
+  if (!open) return h + (c.todo ? steps : '') + '</div>';
+  h += steps;
+  if (c.sold) h += '<div class="small" style="margin-top:6px">Settle: ' + (c.net > 0.004 ? esc(p.partner) + ' pays you <b>' + money(c.net) + '</b>' : c.net < -0.004 ? 'you pay ' + esc(p.partner) + ' <b>' + money(-c.net) + '</b>' : 'even') + ' (capital ' + money(c.cap) + (p.status === 'sold_us' ? ' − their share ' + money(c.theirSale) : ' + your share ' + money(c.ourSale)) + ').</div>';
+  if (p.note) h += '<div class="small muted" style="margin-top:4px">' + esc(p.note) + '</div>';
+  h += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="btn ghost sm" data-act="ptEdit" data-v="' + esc(p.id) + '">Edit / mark sold</button>' +
+    (p.productId ? '<a class="btn ghost sm" href="https://app.uploadify.ai/inventory/product/' + esc(p.productId) + '" target="_blank" rel="noopener">Open in Uploadify</a>' : '') + '</div>';
+  if (PT.edit === p.id) h += ptForm(p);
+  return h + '</div>';
+}
+function ptForm(p){
+  p = p || { id: '', sku: '', productId: '', title: '', partner: '', pct: 50, cost: '', capital: '', capitalDoc: '', status: 'active', soldOn: '', soldFor: '', shareDoc: '', note: '' };
+  var names = (S.people || []).filter(function(x){ return x.status !== 'closed'; }).map(function(x){ return x.name; }).sort();
+  function inp(id, lab, v, more){ return '<div><label>' + lab + '</label><input id="' + id + '" value="' + esc(v === 0 ? '' : v) + '"' + (more || '') + '></div>'; }
+  return '<div class="card" style="background:var(--bg);margin-top:10px">' +
+    '<div class="row">' + inp('pt-sku', 'SKU', p.sku) + inp('pt-pid', 'Uploadify product page no. (optional)', p.productId, ' inputmode="numeric"') + '</div>' +
+    '<label>Piece</label><input id="pt-title" value="' + esc(p.title) + '">' +
+    '<div class="row"><div><label>Partner</label><input id="pt-partner" list="pt-names" value="' + esc(p.partner) + '"><datalist id="pt-names">' + names.map(function(n){ return '<option value="' + esc(n) + '">'; }).join('') + '</datalist></div>' + inp('pt-pct', 'Partner’s %', p.pct, ' inputmode="decimal"') + '</div>' +
+    '<div class="row">' + inp('pt-cost', 'Whole cost ($)', p.cost, ' inputmode="decimal"') + inp('pt-cap', 'Partner’s capital ($) — blank = cost × %', p.capital, ' inputmode="decimal"') + '</div>' +
+    inp('pt-capdoc', 'Capital invoice no. (blank = not billed yet)', p.capitalDoc) +
+    '<label>Status</label><select id="pt-st">' + Object.keys(PT_ST).map(function(s){ return '<option value="' + s + '"' + (p.status === s ? ' selected' : '') + '>' + esc(PT_ST[s]) + '</option>'; }).join('') + '</select>' +
+    '<div class="row">' + inp('pt-soldfor', 'Sold for ($)', p.soldFor, ' inputmode="decimal"') + '<div><label>Sold on</label><input id="pt-soldon" type="date" value="' + esc(p.soldOn) + '"></div></div>' +
+    inp('pt-sharedoc', 'Share document no. (your purchase from them, or their Invoice Partner invoice)', p.shareDoc) +
+    '<label>Note</label><input id="pt-note" value="' + esc(p.note) + '">' +
+    '<div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="btn ok" data-act="ptSave" data-v="' + esc(p.id) + '">Save</button><button type="button" class="btn ghost" data-act="ptEdit" data-v="-">Cancel</button></div></div>';
+}
+function ptNum(id){ var s = String(($(id) || {}).value || '').replace(/[$,\s%]/g, ''); return s === '' ? null : Number(s); }
+function ptAct(act, b){
+  var v = b.getAttribute('data-v');
+  if (act === 'ptF') { PT.f = v; return render(); }
+  if (act === 'ptOpen') { PT.open = PT.open === v ? '' : v; PT.edit = ''; return render(); }
+  if (act === 'ptEdit') { PT.edit = v === '-' ? '' : v; if (v !== '-' && v !== '+new') PT.open = v; return render(); }
+  if (act === 'ptSave') {
+    var pct = ptNum('pt-pct'), cost = ptNum('pt-cost'), cap = ptNum('pt-cap'), sf = ptNum('pt-soldfor');
+    if ([pct, cost, cap, sf].some(function(n){ return n !== null && !isFinite(n); })) return toast('One of the amounts isn’t a number', 1);
+    if (cap === null) cap = r2((cost || 0) * (pct || 0) / 100);
+    var st = $('pt-st').value;
+    b.disabled = true;
+    return call('pieceSave', { id: v, sku: $('pt-sku').value, productId: $('pt-pid').value, title: $('pt-title').value, partner: $('pt-partner').value, pct: pct || 0, cost: cost || 0, capital: cap,
+        capitalDoc: $('pt-capdoc').value, status: st, soldOn: $('pt-soldon').value || (/^sold_/.test(st) ? today() : ''), soldFor: sf || 0, shareDoc: $('pt-sharedoc').value, note: $('pt-note').value })
+      .then(function(r){ S.pieces = r.pieces || []; PT.edit = ''; toast('Saved'); render(); })
+      .catch(function(e){ b.disabled = false; toast(e.message, 1); });
+  }
+  if (act === 'ptAsk') {
+    b.disabled = true;
+    return call('pieceAsk', b.getAttribute('data-id'), v).then(function(res){
+      if (res.boot) S.pieces = res.boot.pieces || S.pieces; render();
+      openSheet('<h3>Claude is on it</h3><div class="msg ok">' + (v === 'capital' ? 'Billing the partner’s capital' : v === 'share' ? 'Booking the partner’s share as a purchase' : 'Doing Invoice Partner') + ' in Uploadify. The number fills in here when done; refresh in a few minutes.</div>' +
+        (res.url ? '<a class="btn" style="display:inline-block;margin-top:8px" href="' + esc(res.url) + '" target="_blank" rel="noopener">Open Claude’s chat</a> ' : '') + '<button type="button" class="btn ghost" data-act="close" style="margin-top:8px">Close</button>');
+    }).catch(function(e){ b.disabled = false; toast(e.message, 1); });
+  }
+  if (act === 'ptImport') {
+    b.disabled = true;
+    return call('pieceImport').then(function(res){
+      openSheet('<h3>Claude is on it</h3><div class="msg ok">Listing every partnership piece from Uploadify (nothing changes there). Pieces already here stay as they are. Refresh in a few minutes.</div>' +
+        (res.url ? '<a class="btn" style="display:inline-block;margin-top:8px" href="' + esc(res.url) + '" target="_blank" rel="noopener">Open Claude’s chat</a> ' : '') + '<button type="button" class="btn ghost" data-act="close" style="margin-top:8px">Close</button>');
+    }).catch(function(e){ b.disabled = false; toast(e.message, 1); });
+  }
+}
+document.addEventListener('input', function(e){ if (e.target && e.target.id === 'pt-q') { PT.q = e.target.value; var pos = e.target.selectionStart; render(); var q = $('pt-q'); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (x) {} } } });
 
 /* Upload log: per account, which Fridays' weeks had an upload, and which dates the uploaded files don't cover yet. */
 function dIso(d){ return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
@@ -833,7 +956,7 @@ VIEWS.reports = function(){
 VIEWS.guide = function(){
   function sec(t, items){ return '<div class="card"><h2>' + esc(t) + '</h2><ul style="margin:0;padding-left:18px;line-height:1.55">' + items.map(function(x){ return '<li style="margin:0 0 6px">' + x + '</li>'; }).join('') + '</ul></div>'; }
   var h = '<div class="card"><h2>The one rule</h2><p style="margin:0;line-height:1.55"><b>Anything physical goes in Uploadify</b> (it then syncs to Zoho). <b>Everything else goes to Zoho only.</b> The register tracks the money and tells you where each line goes; it never creates Uploadify items itself.</p></div>';
-  h = '<div class="card"><h2>Where to add, where to review</h2>' + '<div class="tbl"><table>' + [['This week','<b>Start here.</b> A checklist that ticks itself from the register: files uploaded, lines sorted, Uploadify matched, Rokar counted, Zoho done. Red = must fix; Fix › takes you there. Copy summary sends the status to Karan.'],['Import','Where you <b>add</b> bank and card statements (Chase CSV or PDF, Bank of America). Pick which account the file is from. Every Friday.'],['+ Add (bottom right)','Where you <b>add</b> anything that isn’t in a bank file: Rokar cash in/out, a loan, money paid for someone, or a check / wire you want in before the statement arrives.'],['Review','Where you <b>review</b> new lines from imports. Give each one a category and type; the number on the tab is how many are left.'],['Register','Every line, with search and filters. Tap a line to fix it, void it, or change where it goes.'],['Uploadify','Lines that still need matching in Uploadify (to record), plus bills queued to enter there. Review and tick them off here.'],['Invoices & bills','Where you <b>add</b> an invoice or bill record, attach the PDF or photo, link payments to it and see the balance still owed. Also group several payments into one invoice.'],['Rokar','The cash book: cash in and out, and Count Rokar to check the cash on hand matches.'],['Loans & owed','Who owes us, who we owe, and money paid for others that still needs billing.'],['Reports','Year totals by month, expenses by type, top customers and suppliers, and the CSV for the accountant.'],['Guide','This page.'],['Accounts','Your bank, card, wallet and cash accounts, plus the monthly backup.']].map(function(r){ return '<tr><td style="white-space:normal;width:38%"><b>' + r[0] + '</b></td><td style="white-space:normal">' + r[1] + '</td></tr>'; }).join('') + '</table></div>' + '</div>' + h;
+  h = '<div class="card"><h2>Where to add, where to review</h2>' + '<div class="tbl"><table>' + [['This week','<b>Start here.</b> A checklist that ticks itself from the register: files uploaded, lines sorted, Uploadify matched, Rokar counted, Zoho done. Red = must fix; Fix › takes you there. Copy summary sends the status to Karan.'],['Import','Where you <b>add</b> bank and card statements (Chase CSV or PDF, Bank of America). Pick which account the file is from. Every Friday.'],['+ Add (bottom right)','Where you <b>add</b> anything that isn’t in a bank file: Rokar cash in/out, a loan, money paid for someone, or a check / wire you want in before the statement arrives.'],['Review','Where you <b>review</b> new lines from imports. Give each one a category and type; the number on the tab is how many are left.'],['Register','Every line, with search and filters. Tap a line to fix it, void it, or change where it goes.'],['Uploadify','Lines that still need matching in Uploadify (to record), plus bills queued to enter there. Review and tick them off here.'],['Invoices & bills','Where you <b>add</b> an invoice or bill record, attach the PDF or photo, link payments to it and see the balance still owed. Also group several payments into one invoice.'],['Rokar','The cash book: cash in and out, and Count Rokar to check the cash on hand matches.'],['People','One running account per person: open Uploadify invoices and purchases, loans, money held and any extra amount, joined up through “Also called” names. This is the balance that goes to Zoho at the cutover.'],['Partnerships','Pieces you co-own with a partner. Bought → bill their capital now. You sell → book a purchase from them for their share. They sell → Invoice Partner in Uploadify. Shows what is still to make.'],['Loans & owed','Who owes us, who we owe, and money paid for others that still needs billing.'],['Reports','Year totals by month, expenses by type, top customers and suppliers, and the CSV for the accountant.'],['Guide','This page.'],['Accounts','Your bank, card, wallet and cash accounts, plus the monthly backup.']].map(function(r){ return '<tr><td style="white-space:normal;width:38%"><b>' + r[0] + '</b></td><td style="white-space:normal">' + r[1] + '</td></tr>'; }).join('') + '</table></div>' + '</div>' + h;
   h += '<div class="card"><h2>What each box means · a line (tap any line)</h2>' + '<div class="tbl"><table>' + [['Date','The day the money moved (as on the statement).'],['Amount ($)','Always a positive number. Money in / Money out says which way it went.'],['Account','Which bank, card, wallet or the Rokar the money went through.'],['In / out','Money in = received. Money out = paid.'],['Category','The big group (Sales, Bills, Expenses, Loans…). It decides where the line gets recorded.'],['Type','The detail inside the category (e.g. Bills → Unvault PO). The <i>Goes to</i> line under it shows where to record it.'],['Who','Customer, vendor or person. Start typing to pick an existing name; + Add for a new one.'],['Check # / ref','Check number or wire reference, so the payment can be matched.'],['Uploadify','Not for Uploadify · To record (still to match in Uploadify) · Recorded (matched) · Bill queued (expense / non-stock, still to enter as an Uploadify purchase) · Bill entered.'],['Zoho','Not yet in Zoho / Recorded in Zoho. Set it once the line is in Zoho.'],['Billed to them?','Only for Paid for others: whether you’ve invoiced the person yet.'],['Notes','Anything useful: invoice #, SKUs, what it was for.'],['Always sort … like this','Tick it to save a rule, so future lines from the same payee get the same category, type and name.'],['Send to Uploadify as a bill','For a payment out: queue it to be entered in Uploadify as an expense or non-stock purchase.'],['Void this line','Cancels a wrong or duplicate line without deleting it. Un-void brings it back.']].map(function(r){ return '<tr><td style="white-space:normal;width:38%"><b>' + r[0] + '</b></td><td style="white-space:normal">' + r[1] + '</td></tr>'; }).join('') + '</table></div>' + '</div>';
   h += '<div class="card"><h2>What each box means · other forms</h2>' + '<div class="tbl"><table>' + [['Rokar / Loan / Paid for others / Check-wire','(+ Add) Picks what kind of entry you’re adding; the boxes below change to match.'],['What happened?','(Loan) Lent money, Borrowed, Repayment received, We repaid. in / out shows the money direction.'],['Paid from / into','(Loan, Paid for others) Which account the money left or arrived in. A bank entry is matched to the statement line later, not added twice.'],['Uploadify invoice / bill # (if made)','(Invoices & bills) The number from Uploadify, if it already exists there.'],['Total ($)','(Invoices & bills) The full invoice or bill amount; payments linked to it count down the balance.'],['Attach / upload the bill','(Invoices & bills) Photo or PDF of the document, kept with the record.'],['Counted amount ($)','(Count Rokar) The cash you actually counted; the difference is saved as an adjustment.'],['Which account is this?','(Import) The account the statement file belongs to.'],['Short code / Kind / Personal card?','(Accounts) A short ID like CH4417; checking, savings, card, wallet or cash; and whether it’s a personal card where only business lines count.']].map(function(r){ return '<tr><td style="white-space:normal;width:38%"><b>' + r[0] + '</b></td><td style="white-space:normal">' + r[1] + '</td></tr>'; }).join('') + '</table></div>' + '</div>';
   h += '<div class="card"><h2>The number boxes</h2>' + '<div class="tbl"><table>' + [['Money in / Money out / Lines','Totals for what’s shown on screen.'],['Sales · Bills · Sales − bills','(Reports) Sales received, purchases paid, and the gap between them for the year.'],['Expenses · Taxes paid','(Reports) Business expenses and taxes paid for the year.'],['Owed to us · We owe','(Loans & owed) Open loan balances each way.'],['Their money we hold · Owed back to us · Not billed yet','(Loans & owed) Paid for others: what we hold for clients, what they still owe us back, and what hasn’t been invoiced.']].map(function(r){ return '<tr><td style="white-space:normal;width:38%"><b>' + r[0] + '</b></td><td style="white-space:normal">' + r[1] + '</td></tr>'; }).join('') + '</table></div>' + '</div>';
@@ -1065,9 +1188,9 @@ function addForm(kind, preset){
 }
 /* Name box with suggestions: as you type it lists matching names (register + Requests customers).
    If nothing matches, "+ Add" saves a new customer to Requests (money in) or just uses the new vendor name (money out). */
-var PP = {};
+var PPK = {};
 function ppHtml(id, val, label, isCust){
-  PP[id] = isCust;
+  PPK[id] = isCust;
   setTimeout(function(){ fillCust(null); var i = $(id); if (!i) return;
     i.addEventListener('input', function(){ ppShow(id); }); i.addEventListener('focus', function(){ ppShow(id); });
     i.addEventListener('blur', function(){ setTimeout(function(){ var s = $(id + '-sug'); if (s && document.activeElement !== i) s.innerHTML = ''; }, 250); }); }, 0);
@@ -1088,13 +1211,13 @@ function ppShow(id){
     if (s >= 0) hits.push([s, n]); });
   hits.sort(function(x, y){ return x[0] - y[0] || x[1].name.localeCompare(y[1].name); });
   box.innerHTML = hits.slice(0, 6).map(function(h){ return '<button type="button" class="pp-row" data-act="ppPick" data-for="' + id + '" data-v="' + esc(h[1].name) + '">' + esc(h[1].name) + (h[1].co ? ' <span class="muted">· ' + esc(h[1].co) + '</span>' : '') + '</button>'; }).join('') +
-    (exact ? '' : '<button type="button" class="pp-row pp-add" data-act="ppAdd" data-for="' + id + '">+ Add “' + esc(i.value.trim()) + '”' + (PP[id] && PP[id]() ? ' as a new customer' : ' as new') + '</button>');
+    (exact ? '' : '<button type="button" class="pp-row pp-add" data-act="ppAdd" data-for="' + id + '">+ Add “' + esc(i.value.trim()) + '”' + (PPK[id] && PPK[id]() ? ' as a new customer' : ' as new') + '</button>');
 }
 function ppAct(act, b){
   var id = b.getAttribute('data-for'), i = $(id), box = $(id + '-sug'); if (!i) return;
   if (act === 'ppPick') { i.value = b.getAttribute('data-v'); if (box) box.innerHTML = ''; return; }
   var name = i.value.trim(); if (!name) return;
-  if (!(PP[id] && PP[id]())) { if (box) box.innerHTML = ''; return toast('New vendor: ' + name); }
+  if (!(PPK[id] && PPK[id]())) { if (box) box.innerHTML = ''; return toast('New vendor: ' + name); }
   b.disabled = true; b.textContent = 'Adding…';
   JR.rpc('calls', 'saveCustomer', [{ name: name }, !!b.getAttribute('data-force')]).then(function(r){
     if (r && r.dupes && r.dupes.length) {             // looks like someone already saved: offer them, or add anyway
@@ -1137,7 +1260,7 @@ function addSave(btn){
   btn.disabled = true; btn.textContent = 'Saving…';
   call('add', [e]).then(function(r){ upsert(r); bumpBal(r); closeSheet(); toast('Saved'); render(); }).catch(function(x){ toast(x.message, 1); btn.disabled = false; btn.textContent = 'Save'; });
 }
-function bumpBal(list, sign){ (list || []).forEach(function(r){ S.balances[r.account] = Math.round(((S.balances[r.account] || 0) + (sign || 1) * signed(r)) * 100) / 100; }); }
+function bumpBal(list, sign){ (list || []).forEach(function(r){ if (!r || r.status === 'void') return; S.balances[r.account] = Math.round(((S.balances[r.account] || 0) + (sign || 1) * signed(r)) * 100) / 100; }); }
 function countForm(){
   openSheet('<h3>Count Rokar</h3><p class="small muted">Count what is in the drawer and type the total. The app records the difference so the register matches.</p>' +
     '<div class="msg info">The register says ' + money(S.balances.CASH || 0) + '</div><label>Counted amount ($)</label><input id="f-count" inputmode="decimal" style="font-size:20px;font-weight:700"><label>Date</label><input id="f-date" type="date" value="' + today() + '">' +
@@ -1148,7 +1271,7 @@ function countSave(btn){
   var diff = Math.round((c - (S.balances.CASH || 0)) * 100) / 100;
   if (Math.abs(diff) < 0.005) { btn.disabled = true;               // still log the count (as $0) so This week sees it
     return call('add', [{ date: $('f-date').value, account: 'CASH', dir: 'in', amount: 0, category: 'Adjustments', type: 'Cash count', party: 'Cash count', notes: 'Counted ' + money(c) + ', matches the register', uploadify: '', source: 'manual' }])
-      .then(function(r){ upsert(r); closeSheet(); toast('Matches the register. Count saved.'); render(); }, function(){ closeSheet(); toast('Matches the register.'); }); }
+      .then(function(r){ upsert(r); closeSheet(); toast('Matches the register. Count saved.'); render(); }, function(x){ btn.disabled = false; toast(x.message, 1); }); }
   btn.disabled = true;
   call('add', [{ date: $('f-date').value, account: 'CASH', dir: diff > 0 ? 'in' : 'out', amount: Math.abs(diff), category: 'Adjustments', type: 'Cash count', party: 'Cash count', notes: 'Counted ' + money(c) + ', register said ' + money(S.balances.CASH || 0), uploadify: '', source: 'manual' }])
     .then(function(r){ upsert(r); bumpBal(r); closeSheet(); toast('Rokar set to ' + money(c)); render(); }).catch(function(x){ toast(x.message, 1); btn.disabled = false; });
@@ -1230,7 +1353,7 @@ function voidIt(btn){
   var r = S.rows.filter(function(x){ return x.id === ED.id; })[0] || S.loans.filter(function(x){ return x.id === ED.id; })[0], undo = r.status === 'void';
   if (!undo && !confirm('Void this line? It stays in the sheet but stops counting.')) return;
   btn.disabled = true;
-  call('update', [ED.id], { status: undo ? 'active' : 'void' }).then(function(u){ bumpBal([r], undo ? 1 : -1); upsert(u); closeSheet(); toast(undo ? 'Restored' : 'Voided'); render(); }).catch(function(x){ toast(x.message, 1); btn.disabled = false; });
+  call('update', [ED.id], { status: undo ? 'active' : 'void' }).then(function(u){ S.balances[r.account] = Math.round(((S.balances[r.account] || 0) + (undo ? 1 : -1) * signed(r)) * 100) / 100; upsert(u); closeSheet(); toast(undo ? 'Restored' : 'Voided'); render(); }).catch(function(x){ toast(x.message, 1); btn.disabled = false; });
 }
 function acctForm(key){
   var a = key ? acct(key) : {};
@@ -1287,6 +1410,7 @@ document.addEventListener('click', function(e){
   if (/^(dfk|dfs|doc)/.test(act)) return docAct(act, b);
   if (act === 'ppPick' || act === 'ppAdd') return ppAct(act, b);
   if (/^pp(F|Open|Edit|Save)$/.test(act)) return ppPeople(act, b);
+  if (/^pt(F|Open|Edit|Save|Ask|Import)$/.test(act)) return ptAct(act, b);
   if (act === 'reload') return load(S.year);
   if (act === 'weekCopy') return weekCopy();
   if (act === 'add') return addForm(b.getAttribute('data-kind') || (S.tab === 'loans' ? 'loan' : 'cash'), { party: b.getAttribute('data-party') || '', back: b.getAttribute('data-back') === '1' });
@@ -1319,7 +1443,7 @@ document.addEventListener('click', function(e){
   if (act === 'impSave') return impSave(Number(b.getAttribute('data-i')), b);
   if (act === 'acctEdit') return acctForm(b.getAttribute('data-k'));
   if (act === 'acctSave') return acctSave(b);
-  if (act === 'ruleDel') { var k = b.getAttribute('data-k'), m = b.getAttribute('data-m'); if (!confirm('Remove the rule for “' + k + '”?')) return; return call('deleteRule', k, m).then(function(){ S.rules = S.rules.filter(function(r){ return !(r.key === k && r.match === m); }); render(); }); }
+  if (act === 'ruleDel') { var k = b.getAttribute('data-k'), m = b.getAttribute('data-m'); if (!confirm('Remove the rule for “' + k + '”?')) return; return call('deleteRule', k, m).then(function(){ S.rules = S.rules.filter(function(r){ return !(r.key === k && r.match === m); }); render(); }, function(x){ toast(x.message, 1); }); }
   if (act === 'backup') return backupAll(b);
   if (act === 'csv' || act === 'csvYear') {
     var rows = act === 'csvYear' ? S.rows.filter(function(r){ return r.date.slice(0,4) === S.year && r.status !== 'void'; }) : S.rows.filter(function(r){ return r.date.slice(0,4) === S.year && (F.cat === '__void' ? r.status === 'void' : r.status !== 'void') && (!F.acct || r.account === F.acct) && (!F.cat || F.cat === '__void' || r.category === F.cat) && (!F.month || r.date.slice(0,7) === F.month); });
