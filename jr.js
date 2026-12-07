@@ -12,7 +12,7 @@
     { id: 'melt', label: 'Melt', href: 'melt.html' },
     { id: 'pearl', label: 'Pearl Chau', href: 'pearl.html' },
     // { id: 'inv', label: 'SKU finder', href: 'finder.html' },   // on hold (Karan, Nov 30) — page + server kept
-    { id: 'regapp', label: 'Register ↗', href: 'https://script.google.com/a/macros/jupiterrain.com/s/AKfycbxNbeSrlD-uCpCkhp8Oc57wjP33ZR1WYyJBi9UBLtWuB4yqN1JEl3FMQYOAety7ODw/exec', only: 'Karan', ext: true },   // private app (Karan's Google account only)
+    { id: 'regapp', label: 'Register ↗', href: 'https://register.jupiterrain.com/', only: 'Karan', ext: true },   // Karan's Register website (own password)
     // { id: 'calls', label: 'Requests', href: 'calls.html' },   // retired (Karan, Dec 3): new requests live on his Tasks page; page + data kept
     { id: 'petty', label: 'Petty cash', href: 'petty.html' }
   ];
