@@ -267,7 +267,8 @@
     }
 
     // own money moving
-    if (/JUPITER RAIN/.test(d) && /B\/O:|BNF:|ORIG:|BOOK TRANSFER/.test(d) ||
+    // own money: the OTHER party is Jupiter Rain (every incoming wire names us as BNF=, so the whole text can't decide it)
+    if (/JUPITER RAIN/.test(String(cp).toUpperCase()) ||
       /ONLINE TRANSFER (TO|FROM)|TRANSFER (TO|FROM) (SAV|CHK|MMA)|AGENT ASSISTED TRANSFER|ONLINE BANKING TRANSFER|TRANSFER FROM SAVINGS|TRANSFER TO SAVINGS/.test(d))
       return sug('Transfers', 'Between own accounts', 'Own account', 'Between your own accounts', false);
     var ach = (d.match(/ORIG CO NAME:\s*(.+?)(?:\s{2,}| ORIG ID)/) || [, ''])[1];
