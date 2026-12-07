@@ -122,13 +122,13 @@ function load(year){
     S.sheetUrl = r.sheetUrl; S.today = r.today;
     var ys = S.years.slice(); if (ys.indexOf(String(new Date().getFullYear())) < 0) ys.push(String(new Date().getFullYear()));
     $('year').innerHTML = ys.sort().reverse().map(function(y){ return '<option' + (y === S.year ? ' selected' : '') + '>' + y + '</option>'; }).join('');
-    render(); loadDocs(); loadPay(); loadPeople();
+    render(); loadDocs(); loadPay(); loadPeople(); loadPieces();
   }).catch(function(e){ $('main').innerHTML = '<div class="msg bad">' + esc(e.message) + '</div><button type="button" class="btn" data-act="reload">Try again</button>'; });
 }
 $('year').addEventListener('change', function(){ load(this.value); });
 
 /* ---------- tabs ---------- */
-var TABS = [['week','This week'],['review','Review'],['register','Register'],['uploadify','Uploadify'],['docs','Invoices & bills'],['cash','Rokar'],['people','People'],['loans','Loans & owed'],['import','Import'],['reports','Reports'],['guide','Guide'],['accounts','Accounts']];
+var TABS = [['week','This week'],['review','Review'],['register','Register'],['uploadify','Uploadify'],['docs','Invoices & bills'],['cash','Rokar'],['people','People'],['partners','Partnerships'],['loans','Loans & owed'],['import','Import'],['reports','Reports'],['guide','Guide'],['accounts','Accounts']];
 function renderTabs(){
   $('tabs').innerHTML = TABS.map(function(t){
     var n = t[0] === 'week' ? weekChecks().filter(function(c){ return c.st === 'bad'; }).length : t[0] === 'review' ? S.counts.review : t[0] === 'uploadify' ? S.counts.uploadify : 0;
@@ -659,7 +659,8 @@ function ppCard(x){
   if (Math.abs(x.extra) >= 0.005) parts.push('Extra ' + money(x.extra, 1));
   var h = '<div class="card"' + (x.status === 'closed' ? ' style="opacity:.65"' : '') + '><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;cursor:pointer" data-act="ppOpen" data-v="' + esc(x.name) + '"><b>' + esc(x.name) + (x.auto ? ' <span class="pill b">not set up</span>' : '') + '</b>' + ppPill(x) + '</div>' +
     (parts.length ? '<div class="small muted" style="margin-top:4px">' + parts.join(' · ') + '</div>' : '') +
-    (x.p && x.p.note ? '<div class="small" style="margin-top:4px">' + esc(x.p.note) + '</div>' : '');
+    (x.p && x.p.note ? '<div class="small" style="margin-top:4px">' + esc(x.p.note) + '</div>' : '') +
+    (ptOf(x).some(function(p){ return ptCalc(p).todo; }) ? '<div class="small" style="margin-top:4px"><span class="pill b">partnership to do</span></div>' : '');
   if (!open) return h + '</div>';
   h += x.upl.length ? '<div class="small" style="margin-top:10px;font-weight:700">Uploadify</div>' + x.upl.sort(function(a, b){ return a.date < b.date ? -1 : 1; }).map(function(u){
       var pur = u.kind === 'purchase';
@@ -667,6 +668,11 @@ function ppCard(x){
         '<div class="a ' + (pur ? 'out' : 'in') + '">' + (pur ? '−' : '+') + money(u.due) + '</div><div class="m">' + esc(u.date) + ' · ' + esc(uplName(u)) + ' · total ' + money(u.total) + ', paid ' + money(u.paid) + '</div><div class="r">' + (pur ? 'you owe' : 'owes you') + '</div></div>'; }).join('') : '';
   h += x.reg.length ? '<div class="small" style="margin-top:10px;font-weight:700">Register</div>' + x.reg.sort(function(a, b){ return a.date < b.date ? -1 : 1; }).map(function(r){ return txLine(r, ppSign(r) > 0 ? 'owes you' : 'you owe'); }).join('') : '';
   if (Math.abs(x.extra) >= 0.005) h += '<div class="tx"><div class="p">Extra</div><div class="a ' + (x.extra > 0 ? 'in' : 'out') + '">' + money(x.extra, 1) + '</div><div class="m">' + esc((x.p && x.p.extraNote) || '') + '</div><div class="r"></div></div>';
+  var pcs = ptOf(x);
+  if (pcs.length) { var pend = r2(pcs.reduce(function(t, p){ return t + ptCalc(p).pending; }, 0));
+    h += '<div class="small" style="margin-top:10px;font-weight:700">Partnership pieces (' + pcs.length + ')</div>' + pcs.map(function(p){ var c = ptCalc(p);
+      return '<div class="tx"><div class="p">' + esc((p.sku ? p.sku + ' · ' : '') + p.title) + '</div><div class="a">' + esc(p.pct) + '%</div><div class="m">' + esc(PT_ST[p.status] || p.status) + (c.todo ? ' · <span class="out">' + (c.capTodo ? 'capital not billed' : '') + (c.capTodo && c.shareTodo ? ', ' : '') + (c.shareTodo ? (p.status === 'sold_us' ? 'share not booked' : 'partner not invoiced') : '') + '</span>' : '') + '</div><div class="r"></div></div>'; }).join('') +
+      (Math.abs(pend) >= 0.005 ? '<div class="small" style="margin-top:4px"><span class="pill b">Not in Uploadify yet: ' + money(pend, 1) + '</span> <a href="#" data-tab="partners">Partnerships ›</a></div>' : ''); }
   if (Math.abs(x.zoho) >= 0.005) h += '<div class="small muted" style="margin-top:8px">Old Zoho balance (reference only): ' + money(x.zoho, 1) + '</div>';
   if (x.p && x.p.aliases) h += '<div class="small muted" style="margin-top:4px">Also called: ' + esc(x.p.aliases) + '</div>';
   h += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="btn ghost sm" data-act="ppEdit" data-v="' + esc(x.name) + '">' + (x.p ? 'Edit' : 'Set up') + '</button>' +
@@ -700,6 +706,122 @@ function ppPeople(act, b){
   }
 }
 document.addEventListener('input', function(e){ if (e.target && e.target.id === 'pp-q') { PP.q = e.target.value; var pos = e.target.selectionStart; render(); var q = $('pp-q'); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (x) {} } } });
+
+/* ---------- Partnerships: pieces co-owned with a partner ----------
+   Bought → bill the partner's capital now (invoice, non-stock "Partner capital").
+   We sell → invoice the customer; add a PURCHASE from the partner for their share (Uploadify won't).
+   Partner sells → Partnership box → Invoice Partner (Uploadify makes the invoice for our share).
+   The documents themselves count in People through the Uploadify list; this tab only shows what's still to make. */
+var PT = { q: '', f: 'todo', open: '', edit: '' };
+function loadPieces(){ return call('pieceBoot').then(function(r){ S.pieces = (r && r.pieces) || []; S.piecesImport = (r && r.importAsked) || ''; if (/^(partners|people)$/.test(S.tab)) render(); }).catch(function(){ S.pieces = S.pieces || []; }); }
+var PT_ST = { active: 'Not sold', sold_us: 'Sold by you', sold_partner: 'Sold by partner', returned: 'Returned / undone', closed: 'Closed' };
+function ptCalc(p){
+  var k = (Number(p.pct) || 0) / 100, cap = Number(p.capital) || 0, sf = Number(p.soldFor) || 0, live = !/^(returned|closed)$/.test(p.status);
+  var c = { cap: cap, theirSale: r2(sf * k), ourSale: r2(sf * (1 - k)), sold: /^sold_/.test(p.status) };
+  c.capTodo = live && cap > 0.004 && !p.capitalDoc;
+  c.shareTodo = live && c.sold && !p.shareDoc;
+  c.net = !live ? 0 : p.status === 'sold_us' ? r2(cap - c.theirSale) : p.status === 'sold_partner' ? r2(cap + c.ourSale) : cap;   // + partner owes you
+  c.pending = r2((c.capTodo ? cap : 0) + (c.shareTodo ? (p.status === 'sold_us' ? -c.theirSale : c.ourSale) : 0));             // not in Uploadify yet
+  c.todo = c.capTodo || c.shareTodo;
+  return c;
+}
+function ptOf(x){ return (S.pieces || []).filter(function(p){ return x.keys.indexOf(ppNm(p.partner)) >= 0; }); }
+function ptDoc(num, upl){ if (!num) return ''; var pur = /^P/.test(upl || '');
+  return upl ? '<a href="' + esc(pur ? 'https://app.uploadify.ai/suppliers/purchase/edit/' + String(upl).slice(1) : 'https://app.uploadify.ai/customers/invoice/edit/' + upl) + '" target="_blank" rel="noopener">' + esc(num) + '</a>' : esc(num); }
+VIEWS.partners = function(){
+  if (!S.pieces) { loadPieces(); return '<div class="loading">Loading partnerships…</div>'; }
+  var all = S.pieces.map(function(p){ return { p: p, c: ptCalc(p) }; }), q = ppNm(PT.q);
+  var capT = 0, shrT = 0, invT = 0, nT = 0;
+  all.forEach(function(o){ if (o.c.capTodo) capT += o.c.cap; if (o.c.shareTodo && o.p.status === 'sold_us') shrT += o.c.theirSale; if (o.c.shareTodo && o.p.status === 'sold_partner') invT += o.c.ourSale; if (o.c.todo) nT++; });
+  var shown = all.filter(function(o){
+    if (q && ppNm([o.p.sku, o.p.title, o.p.partner].join(' ')).indexOf(q) < 0) return false;
+    if (PT.f === 'todo') return o.c.todo;
+    if (PT.f === 'active') return o.p.status === 'active';
+    if (PT.f === 'sold') return o.c.sold;
+    return true;
+  }).sort(function(a, b){ return (b.c.todo - a.c.todo) || String(a.p.partner).localeCompare(b.p.partner) || String(a.p.sku).localeCompare(b.p.sku); });
+  var chips = [['todo','Needs doing (' + nT + ')'],['active','Not sold'],['sold','Sold'],['all','All']];
+  return '<div class="stats"><div class="stat"><div class="l">Capital to bill partners</div><div class="n in">' + money(capT) + '</div></div>' +
+      '<div class="stat"><div class="l">Partner shares to book (you sold)</div><div class="n out">' + money(shrT) + '</div></div>' +
+      '<div class="stat"><div class="l">To invoice partners (they sold)</div><div class="n in">' + money(invT) + '</div></div></div>' +
+    '<div class="small muted" style="margin:-4px 0 10px">Bought → bill the partner’s capital now. You sell → invoice your customer, then book a purchase from the partner for their share (Uploadify doesn’t). Partner sells → Invoice Partner in the product’s Partnership box. Once made, those invoices and purchases count in People like any other.</div>' +
+    '<input id="pt-q" placeholder="Search SKU, piece or partner" value="' + esc(PT.q) + '" style="margin-bottom:8px">' +
+    '<div class="chips">' + chips.map(function(c){ return '<button type="button" class="chip' + (PT.f === c[0] ? ' on' : '') + '" data-act="ptF" data-v="' + c[0] + '">' + esc(c[1]) + '</button>'; }).join('') + '</div>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button type="button" class="btn ghost sm" data-act="ptEdit" data-v="+new">+ Add a piece</button>' +
+      '<button type="button" class="btn ghost sm" data-act="ptImport">Claude: list pieces from Uploadify</button>' + (S.piecesImport ? '<span class="small muted" style="align-self:center">last asked ' + esc(S.piecesImport) + '</span>' : '') + '</div>' +
+    (PT.edit === '+new' ? ptForm(null) : '') +
+    (shown.length ? shown.map(ptCard).join('') : '<div class="msg info">' + (all.length ? 'Nothing here.' : 'No pieces yet. Add one, or ask Claude to list them from Uploadify.') + '</div>');
+};
+function ptCard(o){
+  var p = o.p, c = o.c, open = PT.open === p.id, k = Number(p.pct) || 0;
+  var pill = c.todo ? '<span class="pill b">to do</span>' : /^(returned|closed)$/.test(p.status) ? '<span class="pill">' + esc(PT_ST[p.status]) + '</span>' : c.net > 0.004 ? '<span class="pill s">partner owes ' + money(c.net) + '</span>' : c.net < -0.004 ? '<span class="pill r">you owe ' + money(-c.net) + '</span>' : '<span class="pill">even</span>';
+  var h = '<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;cursor:pointer" data-act="ptOpen" data-v="' + esc(p.id) + '"><b>' + esc((p.sku ? p.sku + ' · ' : '') + (p.title || '')) + '</b>' + pill + '</div>' +
+    '<div class="small muted" style="margin-top:4px">' + esc(p.partner) + ' ' + k + '% · cost ' + money(p.cost) + ' · their capital ' + money(c.cap) + ' · ' + esc(PT_ST[p.status] || p.status) + (c.sold ? ' for ' + money(p.soldFor) + (p.soldOn ? ' on ' + esc(p.soldOn) : '') : '') + '</div>';
+  var steps = '<div class="tx"><div class="p">1 · Partner’s capital</div><div class="a in">+' + money(c.cap) + '</div><div class="m">' + (p.capitalDoc ? 'Invoice ' + ptDoc(p.capitalDoc, p.capitalUplId) : c.capTodo ? '<span class="out">not billed yet</span>' : '—') + '</div><div class="r">' +
+      (c.capTodo ? '<button type="button" class="btn sm" data-act="ptAsk" data-v="capital" data-id="' + esc(p.id) + '">Claude: bill it</button>' : p.capitalDoc ? '✓' : '') + '</div></div>';
+  if (p.status === 'sold_us') steps += '<div class="tx"><div class="p">2 · Their share of your sale (' + k + '% of ' + money(p.soldFor) + ')</div><div class="a out">−' + money(c.theirSale) + '</div><div class="m">' + (p.shareDoc ? 'Purchase ' + ptDoc(p.shareDoc, p.shareUplId) : '<span class="out">not booked yet</span>') + '</div><div class="r">' +
+      (c.shareTodo ? '<button type="button" class="btn sm" data-act="ptAsk" data-v="share" data-id="' + esc(p.id) + '">Claude: book it</button>' : '✓') + '</div></div>';
+  if (p.status === 'sold_partner') steps += '<div class="tx"><div class="p">2 · Your share of their sale (' + (100 - k) + '% of ' + money(p.soldFor) + ')</div><div class="a in">+' + money(c.ourSale) + '</div><div class="m">' + (p.shareDoc ? 'Invoice ' + ptDoc(p.shareDoc, p.shareUplId) : '<span class="out">partner not invoiced yet</span>') + '</div><div class="r">' +
+      (c.shareTodo ? '<button type="button" class="btn sm" data-act="ptAsk" data-v="invoicePartner" data-id="' + esc(p.id) + '">Claude: Invoice Partner</button>' : '✓') + '</div></div>';
+  if (!open) return h + (c.todo ? steps : '') + '</div>';
+  h += steps;
+  if (c.sold) h += '<div class="small" style="margin-top:6px">Settle: ' + (c.net > 0.004 ? esc(p.partner) + ' pays you <b>' + money(c.net) + '</b>' : c.net < -0.004 ? 'you pay ' + esc(p.partner) + ' <b>' + money(-c.net) + '</b>' : 'even') + ' (capital ' + money(c.cap) + (p.status === 'sold_us' ? ' − their share ' + money(c.theirSale) : ' + your share ' + money(c.ourSale)) + ').</div>';
+  if (p.note) h += '<div class="small muted" style="margin-top:4px">' + esc(p.note) + '</div>';
+  h += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="btn ghost sm" data-act="ptEdit" data-v="' + esc(p.id) + '">Edit / mark sold</button>' +
+    (p.productId ? '<a class="btn ghost sm" href="https://app.uploadify.ai/inventory/product/' + esc(p.productId) + '" target="_blank" rel="noopener">Open in Uploadify</a>' : '') + '</div>';
+  if (PT.edit === p.id) h += ptForm(p);
+  return h + '</div>';
+}
+function ptForm(p){
+  p = p || { id: '', sku: '', productId: '', title: '', partner: '', pct: 50, cost: '', capital: '', capitalDoc: '', status: 'active', soldOn: '', soldFor: '', shareDoc: '', note: '' };
+  var names = (S.people || []).filter(function(x){ return x.status !== 'closed'; }).map(function(x){ return x.name; }).sort();
+  function inp(id, lab, v, more){ return '<div><label>' + lab + '</label><input id="' + id + '" value="' + esc(v === 0 ? '' : v) + '"' + (more || '') + '></div>'; }
+  return '<div class="card" style="background:var(--bg);margin-top:10px">' +
+    '<div class="row">' + inp('pt-sku', 'SKU', p.sku) + inp('pt-pid', 'Uploadify product page no. (optional)', p.productId, ' inputmode="numeric"') + '</div>' +
+    '<label>Piece</label><input id="pt-title" value="' + esc(p.title) + '">' +
+    '<div class="row"><div><label>Partner</label><input id="pt-partner" list="pt-names" value="' + esc(p.partner) + '"><datalist id="pt-names">' + names.map(function(n){ return '<option value="' + esc(n) + '">'; }).join('') + '</datalist></div>' + inp('pt-pct', 'Partner’s %', p.pct, ' inputmode="decimal"') + '</div>' +
+    '<div class="row">' + inp('pt-cost', 'Whole cost ($)', p.cost, ' inputmode="decimal"') + inp('pt-cap', 'Partner’s capital ($) — blank = cost × %', p.capital, ' inputmode="decimal"') + '</div>' +
+    inp('pt-capdoc', 'Capital invoice no. (blank = not billed yet)', p.capitalDoc) +
+    '<label>Status</label><select id="pt-st">' + Object.keys(PT_ST).map(function(s){ return '<option value="' + s + '"' + (p.status === s ? ' selected' : '') + '>' + esc(PT_ST[s]) + '</option>'; }).join('') + '</select>' +
+    '<div class="row">' + inp('pt-soldfor', 'Sold for ($)', p.soldFor, ' inputmode="decimal"') + '<div><label>Sold on</label><input id="pt-soldon" type="date" value="' + esc(p.soldOn) + '"></div></div>' +
+    inp('pt-sharedoc', 'Share document no. (your purchase from them, or their Invoice Partner invoice)', p.shareDoc) +
+    '<label>Note</label><input id="pt-note" value="' + esc(p.note) + '">' +
+    '<div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="btn ok" data-act="ptSave" data-v="' + esc(p.id) + '">Save</button><button type="button" class="btn ghost" data-act="ptEdit" data-v="-">Cancel</button></div></div>';
+}
+function ptNum(id){ var s = String(($(id) || {}).value || '').replace(/[$,\s%]/g, ''); return s === '' ? null : Number(s); }
+function ptAct(act, b){
+  var v = b.getAttribute('data-v');
+  if (act === 'ptF') { PT.f = v; return render(); }
+  if (act === 'ptOpen') { PT.open = PT.open === v ? '' : v; PT.edit = ''; return render(); }
+  if (act === 'ptEdit') { PT.edit = v === '-' ? '' : v; if (v !== '-' && v !== '+new') PT.open = v; return render(); }
+  if (act === 'ptSave') {
+    var pct = ptNum('pt-pct'), cost = ptNum('pt-cost'), cap = ptNum('pt-cap'), sf = ptNum('pt-soldfor');
+    if ([pct, cost, cap, sf].some(function(n){ return n !== null && !isFinite(n); })) return toast('One of the amounts isn’t a number', 1);
+    if (cap === null) cap = r2((cost || 0) * (pct || 0) / 100);
+    var st = $('pt-st').value;
+    b.disabled = true;
+    return call('pieceSave', { id: v, sku: $('pt-sku').value, productId: $('pt-pid').value, title: $('pt-title').value, partner: $('pt-partner').value, pct: pct || 0, cost: cost || 0, capital: cap,
+        capitalDoc: $('pt-capdoc').value, status: st, soldOn: $('pt-soldon').value || (/^sold_/.test(st) ? today() : ''), soldFor: sf || 0, shareDoc: $('pt-sharedoc').value, note: $('pt-note').value })
+      .then(function(r){ S.pieces = r.pieces || []; PT.edit = ''; toast('Saved'); render(); })
+      .catch(function(e){ b.disabled = false; toast(e.message, 1); });
+  }
+  if (act === 'ptAsk') {
+    b.disabled = true;
+    return call('pieceAsk', b.getAttribute('data-id'), v).then(function(res){
+      if (res.boot) S.pieces = res.boot.pieces || S.pieces; render();
+      openSheet('<h3>Claude is on it</h3><div class="msg ok">' + (v === 'capital' ? 'Billing the partner’s capital' : v === 'share' ? 'Booking the partner’s share as a purchase' : 'Doing Invoice Partner') + ' in Uploadify. The number fills in here when done; refresh in a few minutes.</div>' +
+        (res.url ? '<a class="btn" style="display:inline-block;margin-top:8px" href="' + esc(res.url) + '" target="_blank" rel="noopener">Open Claude’s chat</a> ' : '') + '<button type="button" class="btn ghost" data-act="close" style="margin-top:8px">Close</button>');
+    }).catch(function(e){ b.disabled = false; toast(e.message, 1); });
+  }
+  if (act === 'ptImport') {
+    b.disabled = true;
+    return call('pieceImport').then(function(res){
+      openSheet('<h3>Claude is on it</h3><div class="msg ok">Listing every partnership piece from Uploadify (nothing changes there). Pieces already here stay as they are. Refresh in a few minutes.</div>' +
+        (res.url ? '<a class="btn" style="display:inline-block;margin-top:8px" href="' + esc(res.url) + '" target="_blank" rel="noopener">Open Claude’s chat</a> ' : '') + '<button type="button" class="btn ghost" data-act="close" style="margin-top:8px">Close</button>');
+    }).catch(function(e){ b.disabled = false; toast(e.message, 1); });
+  }
+}
+document.addEventListener('input', function(e){ if (e.target && e.target.id === 'pt-q') { PT.q = e.target.value; var pos = e.target.selectionStart; render(); var q = $('pt-q'); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (x) {} } } });
 
 /* Upload log: per account, which Fridays' weeks had an upload, and which dates the uploaded files don't cover yet. */
 function dIso(d){ return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
@@ -1065,9 +1187,9 @@ function addForm(kind, preset){
 }
 /* Name box with suggestions: as you type it lists matching names (register + Requests customers).
    If nothing matches, "+ Add" saves a new customer to Requests (money in) or just uses the new vendor name (money out). */
-var PP = {};
+var PPK = {};
 function ppHtml(id, val, label, isCust){
-  PP[id] = isCust;
+  PPK[id] = isCust;
   setTimeout(function(){ fillCust(null); var i = $(id); if (!i) return;
     i.addEventListener('input', function(){ ppShow(id); }); i.addEventListener('focus', function(){ ppShow(id); });
     i.addEventListener('blur', function(){ setTimeout(function(){ var s = $(id + '-sug'); if (s && document.activeElement !== i) s.innerHTML = ''; }, 250); }); }, 0);
@@ -1088,13 +1210,13 @@ function ppShow(id){
     if (s >= 0) hits.push([s, n]); });
   hits.sort(function(x, y){ return x[0] - y[0] || x[1].name.localeCompare(y[1].name); });
   box.innerHTML = hits.slice(0, 6).map(function(h){ return '<button type="button" class="pp-row" data-act="ppPick" data-for="' + id + '" data-v="' + esc(h[1].name) + '">' + esc(h[1].name) + (h[1].co ? ' <span class="muted">· ' + esc(h[1].co) + '</span>' : '') + '</button>'; }).join('') +
-    (exact ? '' : '<button type="button" class="pp-row pp-add" data-act="ppAdd" data-for="' + id + '">+ Add “' + esc(i.value.trim()) + '”' + (PP[id] && PP[id]() ? ' as a new customer' : ' as new') + '</button>');
+    (exact ? '' : '<button type="button" class="pp-row pp-add" data-act="ppAdd" data-for="' + id + '">+ Add “' + esc(i.value.trim()) + '”' + (PPK[id] && PPK[id]() ? ' as a new customer' : ' as new') + '</button>');
 }
 function ppAct(act, b){
   var id = b.getAttribute('data-for'), i = $(id), box = $(id + '-sug'); if (!i) return;
   if (act === 'ppPick') { i.value = b.getAttribute('data-v'); if (box) box.innerHTML = ''; return; }
   var name = i.value.trim(); if (!name) return;
-  if (!(PP[id] && PP[id]())) { if (box) box.innerHTML = ''; return toast('New vendor: ' + name); }
+  if (!(PPK[id] && PPK[id]())) { if (box) box.innerHTML = ''; return toast('New vendor: ' + name); }
   b.disabled = true; b.textContent = 'Adding…';
   JR.rpc('calls', 'saveCustomer', [{ name: name }, !!b.getAttribute('data-force')]).then(function(r){
     if (r && r.dupes && r.dupes.length) {             // looks like someone already saved: offer them, or add anyway
@@ -1287,6 +1409,7 @@ document.addEventListener('click', function(e){
   if (/^(dfk|dfs|doc)/.test(act)) return docAct(act, b);
   if (act === 'ppPick' || act === 'ppAdd') return ppAct(act, b);
   if (/^pp(F|Open|Edit|Save)$/.test(act)) return ppPeople(act, b);
+  if (/^pt(F|Open|Edit|Save|Ask|Import)$/.test(act)) return ptAct(act, b);
   if (act === 'reload') return load(S.year);
   if (act === 'weekCopy') return weekCopy();
   if (act === 'add') return addForm(b.getAttribute('data-kind') || (S.tab === 'loans' ? 'loan' : 'cash'), { party: b.getAttribute('data-party') || '', back: b.getAttribute('data-back') === '1' });
