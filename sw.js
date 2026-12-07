@@ -1,8 +1,8 @@
 /* Service worker: home-screen app, task alerts, and offline opening.
    Pages always come fresh from the network; the last copy is kept so the app still opens with no signal. */
-var CACHE = 'jr-pages-v1';
-var PAGES = ['index.html', 'register.html', 'petty.html', 'payroll.html', 'calls.html', 'captions.html', 'bins.html', 'melt.html', 'pearl.html',
-  'auction.html', 'jr.js', 'register-core.js', 'bins-ns.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+var CACHE = 'jr-pages-v2';   // v2: Register + Payroll pages left this site (now a private app)
+var PAGES = ['index.html', 'petty.html', 'calls.html', 'captions.html', 'bins.html', 'melt.html', 'pearl.html',
+  'auction.html', 'jr.js', 'bins-ns.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', function (e) {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then(function (c) { return Promise.all(PAGES.map(function (u) { return c.add(u).catch(function () {}); })); }));
