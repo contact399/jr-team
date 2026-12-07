@@ -84,7 +84,7 @@ function take(r){S.rows=r.rows||[];S.cats=r.cats||[];S.balance=r.balance;S.me=r.
 function load(){return call('boot').then(take).catch(function(e){$('main').innerHTML='<div class="msg bad">'+esc(e.message)+'</div><button class="btn" id="retry" type="button">Try again</button>';var b=$('retry');if(b)b.onclick=load})}
 
 function render(){
-  $('crumb').innerHTML=S.me==='Karan'?'<a href="https://script.google.com/a/macros/jupiterrain.com/s/AKfycbxNbeSrlD-uCpCkhp8Oc57wjP33ZR1WYyJBi9UBLtWuB4yqN1JEl3FMQYOAety7ODw/exec" target="_blank" rel="noopener">Register ↗</a><span>›</span><span>Petty cash</span>'+(S.sheetUrl?'<a href="'+esc(S.sheetUrl)+'" target="_blank" rel="noopener" style="margin-left:auto">Open sheet</a>':''):'<span>Signed in as '+esc(S.me)+'</span>';
+  $('crumb').innerHTML=S.me==='Karan'?'<a href="https://register.jupiterrain.com/" target="_blank" rel="noopener">Register ↗</a><span>›</span><span>Petty cash</span>'+(S.sheetUrl?'<a href="'+esc(S.sheetUrl)+'" target="_blank" rel="noopener" style="margin-left:auto">Open sheet</a>':''):'<span>Signed in as '+esc(S.me)+'</span>';
   $('add').hidden=false;
   var live=S.rows.filter(function(r){return r.status!=='void'});
   var mIn=0,mOut=0,ym=(S.today||'').slice(0,7);
