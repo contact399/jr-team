@@ -163,7 +163,10 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
   ];
   function upd(it) { D.items = D.items.map(function (x) { return x.id === it.id ? it : x; }); draw(); }
   function load(r) { if (r) { D = r; if (r.msg) note(r.msg); } draw(); }
-  function boot() { run('boot').then(load, function (e) { note(e.message, 'bad'); }); }
+  function boot() {
+    if (!D.items.length) $('list').innerHTML = '<div class="empty"><span class="spin" aria-hidden="true"></span> Loading the list… (5,000+ pieces can take a few seconds)</div>';
+    run('boot').then(load, function (e) { $('list').innerHTML = ''; note(e.message, 'bad'); });
+  }
 
   function draw() {
     var tb = $('tabs'); tb.innerHTML = '';

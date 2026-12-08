@@ -31,7 +31,12 @@ var MOD_SALE = (function () {
     try { return fn(); } finally { l.releaseLock(); }
   }
   function now_() { return new Date(); }
-  function fmt_(d, f) { return d instanceof Date ? Utilities.formatDate(d, TZ, f || 'MMM d, h:mm a') : String(d || ''); }
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function fmt_(d, f) {
+    if (!(d instanceof Date)) return String(d || '');
+    if (f === 'MMM d') return MON[d.getMonth()] + ' ' + d.getDate();          // fast path (script time zone is New York); used for thousands of rows
+    return Utilities.formatDate(d, TZ, f || 'MMM d, h:mm a');
+  }
   function txt_(s, n) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, n || 200); }
   function num_(v) { var n = parseFloat(String(v == null ? '' : v).replace(/[$,\s]/g, '')); return isFinite(n) ? n : 0; }
   function folder_() {
@@ -79,21 +84,21 @@ var MOD_SALE = (function () {
   function quota_() { try { return MailApp.getRemainingDailyQuota(); } catch (e) { return null; } }
   function canMail_() { var q = quota_(); if (q == null) throw new Error('Email sending is not switched on yet: the app still needs Google\'s permission to send email.'); return q; }
   function deadline_(r) { return r.postedAt instanceof Date ? new Date(r.postedAt.getTime() + DAYS * 864e5) : null; }
-  function pub_(r) {
+  function pub_(r, lite) {
     var dl = deadline_(r), st = String(r.status || 'new'), left = dl ? dl.getTime() - Date.now() : null;
     return {
       id: String(r.id), order: String(r.order), added: fmt_(r.added, 'MMM d'), name: r.name, metal: r.metal, karat: r.karat,
       gross: r.gross, net: r.net, stones: r.stones, itemValue: num_(r.itemValue), price: num_(r.price),
       status: st, decide: st === 'live' && left != null && left <= 0, hoursLeft: left == null ? null : Math.max(0, Math.round(left / 36e5)),
       title: r.title, post: r.post, photos: String(r.photos || '').split(',').filter(String).length,
-      postedAt: fmt_(r.postedAt), postedBy: r.postedBy, emailed: !!r.emailedAt, emailedAt: fmt_(r.emailedAt),
+      postedAt: lite ? '' : fmt_(r.postedAt), postedBy: r.postedBy, emailed: !!r.emailedAt, emailedAt: lite ? '' : fmt_(r.emailedAt),
       soldAt: fmt_(r.soldAt, 'MMM d'), soldTo: r.soldTo, soldPrice: num_(r.soldPrice), note: r.note,
       link: String(r.link || ''), path: String(r.path || ''), category: String(r.category || ''), thumb: String(r.thumb || ''), photo: String(r.photo || ''), slug: String(r.slug || ''), videos: String(r.videos || '').split(',').filter(String).length
     };
   }
   /** Small version of a piece for the list (keeps the page fast with thousands of pieces). */
   function lite_(r) {
-    var o = pub_(r); o.hasPhoto = !!o.photo; delete o.photo; delete o.post; delete o.postedAt; delete o.emailedAt; delete o.net; delete o.order;
+    var o = pub_(r, true); o.hasPhoto = !!o.photo; delete o.photo; delete o.post; delete o.postedAt; delete o.emailedAt; delete o.net; delete o.order;
     if (!o.thumb) delete o.thumb; if (!o.link) delete o.link; if (!o.note) delete o.note; if (!o.stones) delete o.stones;
     return o;
   }
@@ -105,8 +110,8 @@ var MOD_SALE = (function () {
     return out;
   }
   function boot() {
-    var all = rows_().map(lite_), today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
-    var waiting = rows_().filter(function (r) { return r.status === 'live' && !r.emailedAt; }).length;
+    var rows = rows_(), all = rows.map(lite_), today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+    var waiting = rows.filter(function (r) { return r.status === 'live' && !r.emailedAt; }).length;
     return { me: JR__name, items: all.reverse(), karan: karan_(), dealers: karan_() ? dealers_().length : null,
              dealerList: karan_() ? setting_('dealers') : '', emailWaiting: waiting, markup: MARKUP, days: DAYS,
              today: today, quota: karan_() ? quota_() : null };
