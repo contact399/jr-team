@@ -299,7 +299,7 @@ var MOD_SALE = (function () {
   }
 
   /* ---- the post text (Claude from the test results; plain template without a key) ---- */
-  function key_() { return P.getProperty('sale.ANTHROPIC_API_KEY') || P.getProperty('calls.ANTHROPIC_API_KEY') || P.getProperty('auction.ANTHROPIC_API_KEY'); }
+  function key_() { return P.getProperty('sale.ANTHROPIC_API_KEY'); }   // only a key set just for this page; otherwise the instant built-in line is used
   function money_(n) { return '$' + Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
   function facts_(r) {
     var k = String(r.karat || '').toUpperCase();
@@ -318,9 +318,40 @@ var MOD_SALE = (function () {
   function assemble_(r, title, desc, facts) {
     return '*' + title + '*\n' + desc + '\n' + (facts || factsLine_(r)) + ' · Price: DM for details\n\n👉 Interested? Tap to reply: ' + link_(r);
   }
-  function template_(r) { var t = txt_(r.name, 90); return { title: t, post: assemble_(r, t, 'Tested & authenticated. Ready to ship.', '') }; }
+  /** Short, ready-to-post description line built from the item name, type and stones (no API key needed). */
+  function line_(r) {
+    var n = String(r.name || '').toLowerCase(), cat = String(r.category || '').toLowerCase();
+    var GEMS = ['diamond', 'sapphire', 'ruby', 'emerald', 'topaz', 'amethyst', 'pearl', 'opal', 'garnet', 'onyx', 'peridot', 'aquamarine', 'tanzanite', 'moonstone', 'citrine', 'alexandrite', 'tourmaline', 'turquoise', 'jade', 'quartz', 'rhodolite'];
+    var gems = GEMS.filter(function (g) { return n.indexOf(g) >= 0; });
+    if (!gems.length) gems = String(r.stones || '').toLowerCase().split('; ').map(function (x) { return (x.match(/(diamond|sapphire|ruby|emerald|topaz|amethyst|pearl|opal|garnet|peridot|aquamarine|tanzanite|citrine)/) || [])[1]; }).filter(function (g, i, a) { return g && a.indexOf(g) === i; });
+    var has = function (w) { return new RegExp('\\b' + w).test(n); };
+    var join = function (a) { return a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : (a[0] || ''); };
+    var PL = { diamond: 'diamonds', sapphire: 'sapphires', ruby: 'rubies', emerald: 'emeralds', pearl: 'pearls', opal: 'opals', garnet: 'garnets', amethyst: 'amethysts', peridot: 'peridots' };
+    var g = join(gems), gp = join(gems.map(function (x) { return PL[x] || x; }));   // g = "diamond and sapphire", gp = "diamonds and sapphires"
+    var ring = /^(ring|band)/.test(cat) || has('ring') || has('band'), neck = /necklace/.test(cat) || has('necklace') || has('pendant') || has('chain'),
+        ear = /earring/.test(cat) || has('earring') || has('stud') || has('hoop') || has('huggie'), brace = /bracelet/.test(cat) || has('bracelet') || has('bangle'), watch = /watch/.test(cat) || has('watch');
+    var line;
+    if (has('bridal') || has('wedding set') || has('ring set') || has('ring duo')) line = 'Matching set, ready to sell together.';
+    else if (has('tennis')) line = 'Classic tennis ' + (brace ? 'bracelet' : 'line') + (g ? ' set with ' + gp : '') + '. Always a strong seller.';
+    else if (has('eternity')) line = 'Eternity band' + (g ? ' lined with ' + gp : '') + '. Stackable and comfortable every day.';
+    else if (has('halo')) line = 'Halo setting' + (g ? ' of ' + gp : '') + ' that gives the centre stone extra sparkle.';
+    else if (has('solitaire')) line = 'Clean solitaire setting. Timeless and easy to wear.';
+    else if (has('three stone') || has('three-stone') || has('trio')) line = 'Three-stone design with a balanced, classic look.';
+    else if (has('cluster')) line = 'Cluster setting gives a big look' + (g ? ' in ' + gp : '') + '.';
+    else if (has('signet')) line = 'Solid, classic signet with a polished finish.';
+    else if (has('vintage') || has('antique') || has('milgrain') || has('filigree')) line = 'Vintage character and fine detail' + (g ? ', set with ' + gp : '') + '.';
+    else if (ear) line = (has('hoop') ? 'Everyday hoops' : has('stud') ? 'Classic studs' : 'A pretty pair') + (g ? ' with ' + gp : '') + ', easy to wear.';
+    else if (ring) line = (g ? g.charAt(0).toUpperCase() + g.slice(1) + ' ring' : 'A well-made ring') + ', easy to wear every day.';
+    else if (neck) line = (has('chain') && !has('pendant') ? 'Solid chain, a staple piece.' : 'Elegant ' + (g ? g + ' ' : '') + 'pendant, easy to wear and layer.');
+    else if (brace) line = has('bangle') ? 'Sleek bangle, easy to stack.' : 'Wearable bracelet' + (g ? ' with ' + gp : '') + ' and a polished finish.';
+    else if (watch) line = 'Classic dress watch with a polished finish.';
+    else line = 'A well-made piece' + (g ? ' set with ' + gp : '') + '.';
+    return line + ' Tested & authenticated.';
+  }
+  function template_(r) { var t = txt_(r.name, 90); return { title: t, post: assemble_(r, t, line_(r), '') }; }
+  /** Fills the post instantly from the item details. (Claude via API is used only if a working key is set in sale.ANTHROPIC_API_KEY.) */
   function describe(id) {
-    var r = find_(id), key = key_(), out = null, why = key ? '' : 'no Claude key set';
+    var r = find_(id), key = key_(), out = null, why = '';
     if (key) {
       var prompt = 'Write a WhatsApp post for Worth and Weight, a trade-only jewellery channel run by Jupiter Rain, New York.\n' +
         'Item name: ' + r.name + '\nLab results: ' + facts_(r) + '\n' +
@@ -346,7 +377,7 @@ var MOD_SALE = (function () {
       } catch (e) { why = 'error: ' + txt_(e.message, 120); }
     }
     if (!out) { out = template_(r); Logger.log('W&W describe fallback: ' + why); }
-    return lock_(function () { var x = find_(id); x.title = out.title; x.post = out.post; write_(x); var o = pub_(x); if (why && out.post.indexOf('Ready to ship.') >= 0) o.aiNote = why; return o; });
+    return lock_(function () { var x = find_(id); x.title = out.title; x.post = out.post; write_(x); var o = pub_(x);  return o; });
   }
 
   /* ---- go live, sold, decide ---- */
