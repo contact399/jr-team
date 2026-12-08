@@ -58,6 +58,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .find{margin:0 0 8px}
 .pf{display:flex;gap:6px;overflow-x:auto;margin:0 0 8px}.pf button{flex:0 0 auto;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:5px 11px;font:600 13px inherit;font-family:inherit;color:var(--ink);cursor:pointer;min-height:34px}
 .pf button[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:#fff}
+.mini img.th,.it img.th{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;background:var(--gold-soft);display:block}
+.it img.th{width:72px;height:72px;flex:0 0 72px}
 .mini .tg{font-size:11px;font-weight:700;color:var(--warn)}
 a.ph{font-size:13px;color:var(--acc);font-weight:600}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
@@ -169,7 +171,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     else if (i.decide) a = btn('again', 'Repost 3 more days', 'btn') + btn('return', 'Leave with Unvault', 'btn ghost') + btn('sold', 'Mark sold', 'btn ghost sm');
     else if (i.status === 'sold') a = btn('undo', 'Undo', 'btn ghost sm');
     else if (i.status === 'pass') a = btn('unpick', 'Move back', 'btn ghost sm');
-    return '<div class="card"><div class="it"><div class="t"><div class="nm">' + esc(i.title || i.name) + '</div>' +
+    return '<div class="card"><div class="it">' + (i.thumb ? '<img class="th" src="' + i.thumb + '" alt="">' : '') + '<div class="t"><div class="nm">' + esc(i.title || i.name) + '</div>' +
       '<div class="m">' + esc(meta) + '</div>' + (i.link ? '<div><a class="ph" href="' + esc(i.link) + '" target="_blank" rel="noopener">View Unvault photos ↗</a></div>' : '') + '<div class="m">Ref ' + esc(i.id) + ' · added ' + esc(i.added) + (i.note ? ' · ' + esc(i.note) : '') + '</div>' + (tag ? '<div style="margin-top:4px">' + tag + '</div>' : '') + '</div>' +
       '<div class="price">' + money(i.status === 'sold' ? i.soldPrice : i.price) + '<small>Item Value ' + money(i.itemValue) + ' + 10%</small></div></div>' +
       '<div class="acts" data-id="' + esc(i.id) + '">' + a + '</div></div>';
@@ -186,7 +188,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
       (paths.length > 1 ? '<div class="pf" role="group" aria-label="Path">' + [''].concat(paths).map(function (p) { return '<button type="button" data-pf="' + esc(p) + '" aria-pressed="' + (PF === p) + '">' + (p ? esc(p) : 'All') + '</button>'; }).join('') + '</div>' : '') +
       '<div class="grid">' + shown.map(function (i) {
         return '<button type="button" class="mini" data-id="' + esc(i.id) + '" aria-pressed="' + (!!SEL[i.id]) + '"><span class="ck" aria-hidden="true"></span>' +
-          '<span class="tg">' + esc([i.path, i.category].filter(String).join(' · ')) + '</span><span class="n">' + esc(i.name) + '</span><span class="s">' + esc([String(i.karat || '').toUpperCase() + (i.metal && i.metal !== 'gold' ? ' ' + i.metal : ''), i.gross ? i.gross + ' g' : ''].filter(function (x) { return String(x).trim(); }).join(' · ')) + '</span>' +
+          (i.thumb ? '<img class="th" src="' + i.thumb + '" alt="">' : '') + '<span class="tg">' + esc([i.path, i.category].filter(String).join(' · ')) + '</span><span class="n">' + esc(i.name) + '</span><span class="s">' + esc([String(i.karat || '').toUpperCase() + (i.metal && i.metal !== 'gold' ? ' ' + i.metal : ''), i.gross ? i.gross + ' g' : ''].filter(function (x) { return String(x).trim(); }).join(' · ')) + '</span>' +
           (i.stones ? '<span class="s">' + esc(i.stones) + '</span>' : '') + '<span class="p">' + (i.price ? money(i.price) : 'No value') + '</span></button>';
       }).join('') + '</div>' + (shown.length ? '' : '<div class="empty">No match.</div>') +
       (n ? '<div class="sbar" role="region" aria-label="Ticked pieces"><span class="c">' + n + ' ticked</span>' +
@@ -272,6 +274,14 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
   $('bCopy').onclick = function () { navigator.clipboard.writeText(text()).then(function () { dmsg('Text copied.'); }); };
   $('bClose').onclick = function () { $('dlg').close(); };
   function text() { return $('po').value.trim(); }
+  function thumb(url) {
+    return new Promise(function (ok) {
+      var img = new Image(); img.onload = function () {
+        var z = 240, c = document.createElement('canvas'), w = img.width, h = img.height, m = Math.min(w, h);
+        c.width = z; c.height = z; c.getContext('2d').drawImage(img, (w - m) / 2, (h - m) / 2, m, m, 0, 0, z, z); ok(c.toDataURL('image/jpeg', 0.7));
+      }; img.onerror = function () { ok(''); }; img.src = url;
+    });
+  }
   function toFile(url, n) { var b = atob(url.split(',')[1]), a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return new File([a], 'WW-' + cur.id + '-' + n + '.jpg', { type: 'image/jpeg' }); }
   $('bGo').onclick = function () {
     var b = this;
@@ -284,7 +294,8 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     var shared = canShare ? navigator.share(share).then(function () { return true; }, function (e) { return e && e.name === 'AbortError' ? false : true; }) : Promise.resolve(null);
     busy(b, true, 'Saving…');
     var fresh = shots.filter(function (s) { return !s.saved; }).map(function (s) { return s.url; });
-    var save = (fresh.length ? run('addPhotos', [cur.id, fresh]) : Promise.resolve(cur)).then(function () { return run('post', [cur.id, { price: $('pr').value, post: text() }]); });
+    var save = (fresh.length ? run('addPhotos', [cur.id, fresh]) : Promise.resolve(cur)).then(function () { return thumb(shots[0].url); })
+      .then(function (t) { return run('post', [cur.id, { price: $('pr').value, post: text(), thumb: t }]); });
     Promise.all([shared, save]).then(function (r) {
       busy(b, false); upd(r[1]); cur = r[1]; shots.forEach(function (s) { s.saved = true; });
       if (r[0] === false) { dmsg('Saved and live (in today\'s email). The WhatsApp share was cancelled: tap Post to WhatsApp again to share.', 'info'); return; }
