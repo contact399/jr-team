@@ -20,7 +20,8 @@ var MOD_SALE = (function () {
   var TZ = 'America/New_York', P = PropertiesService.getScriptProperties();
   var MARKUP = 1.10, DAYS = 3, FROM = 'jupiterrain@unvault.co';
   var COLS = ['id', 'order', 'added', 'source', 'name', 'metal', 'karat', 'gross', 'net', 'stones', 'itemValue', 'offer', 'price',
-              'status', 'title', 'post', 'photos', 'postedAt', 'postedBy', 'emailedAt', 'soldAt', 'soldTo', 'soldPrice', 'note', 'updated'];
+              'status', 'title', 'post', 'photos', 'postedAt', 'postedBy', 'emailedAt', 'soldAt', 'soldTo', 'soldPrice', 'note', 'updated',
+              'link', 'path', 'category'];
   // status: new | pick | live | sold | pass   ("Unsold – decide" = live and past the 3-day mark)
 
   // Own lock (user lock = this API's account), so W&W Sale never waits behind Tasks, Bins, Melt etc.
@@ -50,7 +51,11 @@ var MOD_SALE = (function () {
     }
     return ss;
   }
-  function items_() { return ss_().getSheetByName('Items'); }
+  function items_() {
+    var sh = ss_().getSheetByName('Items');
+    if (sh.getRange(1, COLS.length).getValue() !== COLS[COLS.length - 1]) sh.getRange(1, 1, 1, COLS.length).setValues([COLS]);   // new columns
+    return sh;
+  }
   function rows_() {
     var sh = items_(), last = sh.getLastRow();
     if (last < 2) return [];
@@ -79,7 +84,8 @@ var MOD_SALE = (function () {
       status: st, decide: st === 'live' && left != null && left <= 0, hoursLeft: left == null ? null : Math.max(0, Math.round(left / 36e5)),
       title: r.title, post: r.post, photos: String(r.photos || '').split(',').filter(String).length,
       postedAt: fmt_(r.postedAt), postedBy: r.postedBy, emailed: !!r.emailedAt, emailedAt: fmt_(r.emailedAt),
-      soldAt: fmt_(r.soldAt, 'MMM d'), soldTo: r.soldTo, soldPrice: num_(r.soldPrice), note: r.note
+      soldAt: fmt_(r.soldAt, 'MMM d'), soldTo: r.soldTo, soldPrice: num_(r.soldPrice), note: r.note,
+      link: String(r.link || ''), path: String(r.path || ''), category: String(r.category || '')
     };
   }
   function boot() {
@@ -111,10 +117,24 @@ var MOD_SALE = (function () {
   function addRows_(t, source) {
     var H = t[0].map(function (h) { return String(h).trim().toLowerCase(); });
     function col(r, name) { var i = H.indexOf(name.toLowerCase()); return i < 0 ? '' : String(r[i] || '').trim(); }
-    if (H.indexOf('slug') < 0 || H.indexOf('item value') < 0) throw new Error('That file is not in Unvault\'s item-list layout (needs Slug and Item Value).');
+    var sortFile = H.indexOf('auth value (usd)') >= 0 && H.indexOf('photos (app link)') >= 0;   // "Orders Sort In Progress – All Items" export
+    if (!sortFile && (H.indexOf('slug') < 0 || H.indexOf('item value') < 0)) throw new Error('That file is not an Unvault item list (needs Slug + Item Value, or Auth Value + Photos link).');
     var have = {}; rows_().forEach(function (r) { have[String(r.id)] = 1; });
     var add = [];
     t.slice(1).forEach(function (r) {
+      if (sortFile) {
+        var link = col(r, 'Photos (app link)'), u = (link.match(/jewelry\/([0-9a-f]{4,})/i) || [])[1] || '';
+        var sid = (col(r, 'Order') + '-' + u.slice(0, 4)).toUpperCase(); if (!u || have[sid]) return; have[sid] = 1;
+        var av = num_(col(r, 'Auth Value (USD)')) || num_(col(r, 'Offer (USD)')), kt = col(r, 'Karat'), mt = col(r, 'Metal');
+        if (/^(unknown|other)$/i.test(kt)) kt = ''; if (/^(unknown|other)$/i.test(mt)) mt = '';
+        // Customer column is deliberately NOT read.
+        add.push(COLS.map(function (c) {
+          return ({ id: sid, order: col(r, 'Order'), added: now_(), source: source, name: col(r, 'Item'), metal: mt.replace(/-/g, ' ').toLowerCase(),
+                    karat: kt, gross: num_(col(r, 'Weight (g)')) || '', net: '', stones: '', itemValue: av, offer: num_(col(r, 'Offer (USD)')),
+                    price: Math.round(av * MARKUP), status: 'new', updated: now_(), link: link, path: col(r, 'Path'), category: col(r, 'Category') })[c];
+        }).map(function (v) { return v == null ? '' : v; }));
+        return;
+      }
       var id = col(r, 'Slug'); if (!id || have[id]) return; have[id] = 1;
       var stones = [];
       for (var s = 1; s <= 4; s++) {
@@ -217,7 +237,8 @@ var MOD_SALE = (function () {
     var k = String(r.karat || '').toUpperCase(), st = String(r.stones || '').split('; ').filter(String).map(function (x) {
       var m = x.match(/^(.*?)\s*([\d.]+) ct(.*)$/); return m ? Number(m[2]).toFixed(2) + 'ct ' + m[1].toLowerCase() + (/diamond|stone|sapphire|ruby|emerald|pearl/i.test(m[1]) && Number(m[2]) !== 1 ? 's' : '') : x;
     });
-    return [k ? k + ' ' + (r.metal || 'gold') : r.metal].concat(st, r.gross ? [r.gross + ' g'] : []).filter(String).join(' · ');
+    var mt = String(r.metal || '').toLowerCase();
+    return [k ? k + ' ' + (mt || 'gold') : mt].concat(st, r.gross ? [r.gross + ' g'] : []).filter(String).join(' · ');
   }
   /** Ready-to-paste WhatsApp post in Karan's format. The facts, price line and reply link are always filled in here, not by Claude. */
   function assemble_(r, title, desc, facts) {
