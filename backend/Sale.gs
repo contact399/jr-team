@@ -308,6 +308,7 @@ var MOD_SALE = (function () {
   function link_(r) { return 'https://wa.me/12127544966?text=' + encodeURIComponent("Hi, I'm interested in SKU " + (r.slug || r.id)).replace(/'/g, '%27'); }
   function factsLine_(r) {
     var k = String(r.karat || '').toUpperCase(), st = String(r.stones || '').split('; ').filter(String).map(function (x) {
+      x = x.replace(/(\w+)_(\w+)/g, '$2 $1').replace(/_/g, ' ');
       var m = x.match(/^(.*?)\s*([\d.]+) ct(.*)$/); return m ? Number(m[2]).toFixed(2) + 'ct ' + m[1].toLowerCase() + (/diamond|stone|sapphire|ruby|emerald|pearl/i.test(m[1]) && Number(m[2]) !== 1 ? 's' : '') : x;
     });
     var mt = String(r.metal || '').toLowerCase();
@@ -319,7 +320,7 @@ var MOD_SALE = (function () {
   }
   function template_(r) { var t = txt_(r.name, 90); return { title: t, post: assemble_(r, t, 'Tested & authenticated. Ready to ship.', '') }; }
   function describe(id) {
-    var r = find_(id), key = key_(), out = null;
+    var r = find_(id), key = key_(), out = null, why = key ? '' : 'no Claude key set';
     if (key) {
       var prompt = 'Write a WhatsApp post for Worth and Weight, a trade-only jewellery channel run by Jupiter Rain, New York.\n' +
         'Item name: ' + r.name + '\nLab results: ' + facts_(r) + '\n' +
@@ -340,12 +341,12 @@ var MOD_SALE = (function () {
           var j = m ? JSON.parse(m[0]) : null;
           if (j && j.title && j.desc && !/melt|scrap|item value|unvault|\$/i.test(j.title + j.desc + (j.facts || ''))) {
             var ti = txt_(j.title, 100); out = { title: ti, post: assemble_(r, ti, txt_(j.desc, 220), txt_(j.facts, 160)) };
-          }
-        }
-      } catch (e) {}
+          } else why = j ? 'reply failed the checks' : 'reply was not JSON';
+        } else { var er = {}; try { er = JSON.parse(res.getContentText()).error || {}; } catch (e2) {} why = 'Claude API ' + res.getResponseCode() + ' ' + (er.type || '') + ' ' + txt_(er.message || '', 120); }
+      } catch (e) { why = 'error: ' + txt_(e.message, 120); }
     }
-    if (!out) out = template_(r);
-    return lock_(function () { var x = find_(id); x.title = out.title; x.post = out.post; write_(x); return pub_(x); });
+    if (!out) { out = template_(r); Logger.log('W&W describe fallback: ' + why); }
+    return lock_(function () { var x = find_(id); x.title = out.title; x.post = out.post; write_(x); var o = pub_(x); if (why && out.post.indexOf('Ready to ship.') >= 0) o.aiNote = why; return o; });
   }
 
   /* ---- go live, sold, decide ---- */

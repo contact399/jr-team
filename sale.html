@@ -255,7 +255,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
   }
   function write() {
     var b = $('bRe'); busy(b, true, 'Writing…'); $('po').placeholder = 'Claude is writing the post…';
-    run('describe', [cur.id]).then(function (r) { cur = r; upd(r); $('po').value = r.post; busy(b, false); }, function (e) { busy(b, false); dmsg(e.message, 'bad'); });
+    run('describe', [cur.id]).then(function (r) { cur = r; upd(r); $('po').value = r.post; busy(b, false); if (r.aiNote) dmsg('Claude could not write this one (' + r.aiNote + '), so the simple text is used. You can edit it.', 'info'); }, function (e) { busy(b, false); dmsg(e.message, 'bad'); });
   }
   function dmsg(t, k) { $('dmsg').innerHTML = t ? '<div class="msg ' + (k || 'ok') + '">' + esc(t) + '</div>' : ''; }
   function addShot(url, saved) {
