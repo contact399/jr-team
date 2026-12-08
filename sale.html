@@ -127,7 +127,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
 
 <script>
 (function () {
-  var D = { items: [] }, TAB = sessionStorage.getItem('sale_tab') || 'new', cur = null, shots = [], video = null, SEL = {}, Q = '', PF = '', PH = {}, MORE = 60, CF = '', VF = '', SORT = '';
+  var D = { items: [] }, TAB = sessionStorage.getItem('sale_tab') || 'new', cur = null, shots = [], video = null, SEL = {}, Q = '', PF = '', PH = {}, MORE = 60, CF = '', VF = '', SORT = '', KF = '', BF = '';
   var run = function (f, a) { return JR.rpc('sale', f, a || []); };
   var $ = function (id) { return document.getElementById(id); };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -183,6 +183,22 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
       '<div class="acts" data-id="' + esc(i.id) + '">' + a + '</div></div>';
   }
   /* ---------- Master: small cards, tap to tick, move ticked to Selected ---------- */
+  /* Karat group (his standard: 8–10K → 10K, 11–13K → 14K, 15–17K → 18K) and brand, worked out from the item details. */
+  function ktOf(i) {
+    var t = (String(i.karat || '') + ' ' + String(i.metal || '') + ' ' + String(i.name || '')).toLowerCase();
+    if (/platinum|\bplat\b|pt ?950|pt ?900/.test(t)) return 'Platinum';
+    var m = String(i.karat || '').match(/(\d{1,2})\s*k/i) || String(i.name || '').match(/\b(\d{1,2})\s*k(?:t|arat)?\b/i);
+    if (m) { var k = Number(m[1]); return k <= 10 ? '10K' : k <= 13 ? '14K' : k <= 19 ? '18K' : '22K+'; }
+    if (/silver|sterling|\b925\b/.test(t)) return 'Silver';
+    return 'Other';
+  }
+  var BRANDS = [['Tiffany', /tiffany|elsa peretti|paloma picasso/i], ['Cartier', /cartier/i], ['David Yurman', /david yurman/i], ['Rolex', /rolex/i], ['Omega', /\bomega\b/i],
+    ['Le Vian', /le ?vian/i], ['Neil Lane', /neil lane/i], ['Effy', /\beffy\b/i], ['Bulgari', /bulgari|bvlgari/i], ['Hermès', /herm[eè]s/i], ['Roberto Coin', /roberto coin/i],
+    ['John Hardy', /john hardy/i], ['Damiani', /damiani/i], ['Van Cleef', /van cleef/i], ['Chanel', /chanel/i], ['Louis Vuitton', /louis vuitton/i], ['Fendi', /fendi/i],
+    ['Tacori', /tacori/i], ['Vera Wang', /vera wang/i], ['Hearts on Fire', /hearts on fire/i], ['Pandora', /pandora/i], ['Kay', /\bkay\b/i], ['Zales', /zales/i],
+    ['Helzberg', /helzberg/i], ['Jared', /\bjared\b/i], ['James Avery', /james avery/i], ['Longines', /longines/i], ['Baume & Mercier', /baume/i], ['Hamilton', /hamilton/i],
+    ['Bulova', /bulova/i], ['Citizen', /\bcitizen\b/i], ['Elgin', /\belgin\b/i], ['Waltham', /waltham/i], ['Wittnauer', /wittnauer/i], ['Gruen', /gruen/i], ['Fossil', /fossil/i], ['Disney', /disney/i]];
+  function brandOf(i) { var n = String(i.name || ''); for (var b = 0; b < BRANDS.length; b++) if (BRANDS[b][1].test(n)) return BRANDS[b][0]; return ''; }
   function master(list) {
     Object.keys(SEL).forEach(function (k) { if (!list.some(function (i) { return i.id === k; })) delete SEL[k]; });
     if (!list.length) { $('list').innerHTML = '<div class="empty">The master list is empty. Tap “Upload master” and choose Unvault\'s CSV.</div>'; return; }
@@ -193,13 +209,19 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     if (CF && cats.indexOf(CF) < 0) CF = '';
     var VR = { u250: [0.01, 250], u500: [250, 500], u1k: [500, 1000], u2500: [1000, 2500], o2500: [2500, 1e12], none: [0, 0] };
     var inV = function (p) { if (!VF) return true; var r = VR[VF]; return VF === 'none' ? !p : p >= r[0] && p < r[1]; };
-    var q = Q.toLowerCase(), shown = list.filter(function (i) { return (!PF || i.path === PF) && (!CF || catOf(i) === CF) && inV(Number(i.price) || 0) && (!q || [i.name, i.id, i.slug, i.karat, i.metal, i.stones, i.category].join(' ').toLowerCase().indexOf(q) >= 0); });
+    var KTS = ['10K', '14K', '18K', '22K+', 'Platinum', 'Silver', 'Other'];
+    var bc = {}; list.forEach(function (i) { var b = brandOf(i); if (b) bc[b] = (bc[b] || 0) + 1; });
+    var brands = Object.keys(bc).sort(function (a, b) { return bc[b] - bc[a] || a.localeCompare(b); });
+    var inB = function (i) { if (!BF) return true; var b = brandOf(i); return BF === '*' ? !!b : b === BF; };
+    var q = Q.toLowerCase(), shown = list.filter(function (i) { return (!PF || i.path === PF) && (!CF || catOf(i) === CF) && (!KF || ktOf(i) === KF) && inB(i) && inV(Number(i.price) || 0) && (!q || [i.name, i.id, i.slug, i.karat, i.metal, i.stones, i.category].join(' ').toLowerCase().indexOf(q) >= 0); });
     if (SORT === 'hi') shown.sort(function (a, b) { return (b.price || 0) - (a.price || 0); });
     else if (SORT === 'lo') shown.sort(function (a, b) { return (a.price || 1e12) - (b.price || 1e12); });
     var chip = function (attr, val, cur, label) { return '<button type="button" data-' + attr + '="' + esc(val) + '" aria-pressed="' + (cur === val) + '">' + label + '</button>'; };
     var n = Object.keys(SEL).length;
     $('list').innerHTML = '<div class="find"><label for="q" class="hide">Search</label><input id="q" type="search" placeholder="Search ' + list.length + ' pieces (SKU, name, 18k…)" value="' + esc(Q) + '"></div>' +
       '<div class="pf" role="group" aria-label="Type">' + chip('cf', '', CF, 'All types') + cats.map(function (c) { return chip('cf', c, CF, esc(c)); }).join('') + '</div>' +
+      '<div class="pf" role="group" aria-label="Karat">' + chip('kf', '', KF, 'Any karat') + KTS.map(function (k) { return chip('kf', k, KF, k); }).join('') + '</div>' +
+      (brands.length ? '<div class="pf" role="group" aria-label="Brand">' + chip('bf', '', BF, 'Any brand') + chip('bf', '*', BF, 'All branded (' + brands.reduce(function (t, b) { return t + bc[b]; }, 0) + ')') + brands.map(function (b) { return chip('bf', b, BF, esc(b) + ' (' + bc[b] + ')'); }).join('') + '</div>' : '') +
       '<div class="pf" role="group" aria-label="Value">' + chip('vf', '', VF, 'Any value') + chip('vf', 'u250', VF, 'Under $250') + chip('vf', 'u500', VF, '$250–500') + chip('vf', 'u1k', VF, '$500–1,000') + chip('vf', 'u2500', VF, '$1,000–2,500') + chip('vf', 'o2500', VF, '$2,500+') + chip('vf', 'none', VF, 'No value') +
         '<span style="flex:0 0 8px"></span>' + chip('so', '', SORT, 'Newest') + chip('so', 'hi', SORT, 'Price ↓') + chip('so', 'lo', SORT, 'Price ↑') + '</div>' +
       (paths.length > 1 ? '<div class="pf" role="group" aria-label="Path">' + [''].concat(paths).map(function (p) { return '<button type="button" data-pf="' + esc(p) + '" aria-pressed="' + (PF === p) + '">' + (p ? esc(p) : 'All lists') + '</button>'; }).join('') + '</div>' : '') +
@@ -243,6 +265,8 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     if (e.target.closest('button[data-more]')) { MORE += 120; draw(); return; }
     var pf = e.target.closest('button[data-pf]');
     if (pf) { PF = pf.dataset.pf; MORE = 60; draw(); return; }
+    var kfb = e.target.closest('button[data-kf]'); if (kfb) { KF = kfb.dataset.kf; MORE = 60; draw(); return; }
+    var bfb = e.target.closest('button[data-bf]'); if (bfb) { BF = bfb.dataset.bf; MORE = 60; draw(); return; }
     var cfb = e.target.closest('button[data-cf]'); if (cfb) { CF = cfb.dataset.cf; MORE = 60; draw(); return; }
     var vfb = e.target.closest('button[data-vf]'); if (vfb) { VF = vfb.dataset.vf; MORE = 60; draw(); return; }
     var sob = e.target.closest('button[data-so]'); if (sob) { SORT = sob.dataset.so; MORE = 60; draw(); return; }
