@@ -23,7 +23,12 @@ var MOD_SALE = (function () {
               'status', 'title', 'post', 'photos', 'postedAt', 'postedBy', 'emailedAt', 'soldAt', 'soldTo', 'soldPrice', 'note', 'updated'];
   // status: new | pick | live | sold | pass   ("Unsold – decide" = live and past the 3-day mark)
 
-  function lock_(fn) { var l = LockService.getScriptLock(); l.waitLock(25000); try { return fn(); } finally { l.releaseLock(); } }
+  // Own lock (user lock = this API's account), so W&W Sale never waits behind Tasks, Bins, Melt etc.
+  function lock_(fn) {
+    var l = LockService.getUserLock();
+    if (!l.tryLock(15000)) throw new Error('Busy saving another change. Try again in a few seconds.');
+    try { return fn(); } finally { l.releaseLock(); }
+  }
   function now_() { return new Date(); }
   function fmt_(d, f) { return d instanceof Date ? Utilities.formatDate(d, TZ, f || 'MMM d, h:mm a') : String(d || ''); }
   function txt_(s, n) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, n || 200); }
@@ -101,6 +106,9 @@ var MOD_SALE = (function () {
   }
   function addCsv_(text, source) {
     var t = parseCsv_(text); if (t.length < 2) return 0;
+    return lock_(function () { return addRows_(t, source); });
+  }
+  function addRows_(t, source) {
     var H = t[0].map(function (h) { return String(h).trim().toLowerCase(); });
     function col(r, name) { var i = H.indexOf(name.toLowerCase()); return i < 0 ? '' : String(r[i] || '').trim(); }
     if (H.indexOf('slug') < 0 || H.indexOf('item value') < 0) throw new Error('That file is not in Unvault\'s item-list layout (needs Slug and Item Value).');
@@ -128,10 +136,10 @@ var MOD_SALE = (function () {
   }
   /** Reads Unvault's emailed CSVs (last 30 days) that were not imported before. */
   function importGmail() {
-    return lock_(function () {
+    return (function () {
       var done = JSON.parse(setting_('imported') || '[]'), n = 0, files = 0, threads;
       try { threads = GmailApp.search('from:' + FROM + ' has:attachment filename:csv newer_than:30d', 0, 30); }
-      catch (e) { throw new Error('Reading Unvault\'s emails is not switched on yet. Use "Upload CSV" for now.'); }
+      catch (e) { throw new Error('Reading Unvault\'s emails is not switched on yet. Use "Upload master" for now.'); }
       threads.forEach(function (th) {
         th.getMessages().forEach(function (m) {
           if (m.getFrom().toLowerCase().indexOf(FROM) < 0 || done.indexOf(m.getId()) >= 0) return;
@@ -142,13 +150,14 @@ var MOD_SALE = (function () {
           done.push(m.getId());
         });
       });
-      setting_('imported', JSON.stringify(done.slice(-500)));
+      lock_(function () { setting_('imported', JSON.stringify(done.slice(-500))); });
       var b = boot(); b.msg = files ? n + ' new piece' + (n === 1 ? '' : 's') + ' added from ' + files + ' Unvault file' + (files === 1 ? '' : 's') + '.' : 'No new Unvault lists in email.';
       return b;
-    });
+    })();
   }
   function importCsv(text, fileName) {
-    return lock_(function () { var n = addCsv_(text, 'Upload: ' + txt_(fileName, 80)); var b = boot(); b.msg = n + ' new piece' + (n === 1 ? '' : 's') + ' added.'; return b; });
+    var n = addCsv_(text, 'Upload: ' + txt_(fileName, 80)), b = boot();
+    b.msg = n ? n + ' new piece' + (n === 1 ? '' : 's') + ' added to the master list.' : 'No new pieces: everything in that file is already on the list.'; return b;
   }
 
   /* ---- picking and editing ---- */
@@ -156,6 +165,19 @@ var MOD_SALE = (function () {
     return lock_(function () {
       var r = find_(id); if (r.status === 'live' || r.status === 'sold') throw new Error('That piece is already posted.');
       r.status = on === 'pass' ? 'pass' : on ? 'pick' : 'new'; write_(r); return pub_(r);
+    });
+  }
+  /** Tick several cards at once: on = true (Selected), 'pass' (Not selling) or false (back to Master). */
+  function pickMany(ids, on) {
+    ids = (Array.isArray(ids) ? ids : []).map(String); if (!ids.length) throw new Error('Tick at least one piece.');
+    return lock_(function () {
+      var sh = items_(), want = {}; ids.forEach(function (i) { want[i] = 1; });
+      var st = on === 'pass' ? 'pass' : on ? 'pick' : 'new', n = 0;
+      rows_().forEach(function (r) {
+        if (!want[String(r.id)] || r.status === 'live' || r.status === 'sold') return;
+        r.status = st; write_(r); n++;
+      });
+      var b = boot(); b.msg = n + ' piece' + (n === 1 ? '' : 's') + (st === 'pick' ? ' moved to Selected.' : st === 'pass' ? ' marked Not selling.' : ' moved back to Master.'); return b;
     });
   }
   function save(id, f) {
@@ -309,14 +331,14 @@ var MOD_SALE = (function () {
     return { msg: 'Test email sent to karan@jupiterrain.com only.' };
   }
 
-  return { boot: boot, importGmail: importGmail, importCsv: importCsv, pick: pick, save: save, addPhotos: addPhotos, describe: describe,
+  return { boot: boot, importGmail: importGmail, importCsv: importCsv, pick: pick, pickMany: pickMany, save: save, addPhotos: addPhotos, describe: describe,
            post: post, sold: sold, undo: undo, decide: decide, photo: photo, setDealers: setDealers, sendEmail: sendEmail, testEmail: testEmail,
            _auto: function () { JR__name = 'Karan'; return sendEmail(true); }, _ss: ss_ };
 })();
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_SALE_MOD_ = { who: ['Karan', 'Leo'],
-  pub: ['boot', 'importGmail', 'importCsv', 'pick', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'setDealers', 'sendEmail', 'testEmail'] };
+  pub: ['boot', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'setDealers', 'sendEmail', 'testEmail'] };
 JR_MODS.sale = JR_SALE_MOD_;
 var JR_route_before_sale_ = JR_route_;
 JR_route_ = function (q) {
