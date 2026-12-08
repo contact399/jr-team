@@ -197,6 +197,22 @@ main{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px))}
       <div id="p2Msg"></div>
     </div>
     <div class="card"><h2>P2 shipments</h2><div class="tbl"><table id="p2Table"><thead><tr><th>Shipment</th><th>Shipped</th><th>Pieces</th><th>Gross g</th><th>Net g</th><th>Note</th><th>Export</th></tr></thead><tbody></tbody></table></div></div>
+    <div class="card" id="rcCard">
+      <div class="step">Recheck</div>
+      <h2>Recheck a shipment or setter bag</h2>
+      <p class="muted" style="margin:0 0 8px">Scan every piece that is physically in the bag. You'll see which ones are on the shipment, which aren't (and why), and which pieces on the shipment you haven't scanned.</p>
+      <label>Shipment or setter bag</label><select id="rcId"></select>
+      <div style="display:flex;gap:8px"><input id="rcSku" class="scan" placeholder="Scan or type SKU, press Enter" autocomplete="off" autocapitalize="off"><button class="btn camBtn" data-target="rcSku" type="button" aria-label="Scan with camera">📷</button></div>
+      <div id="rcScanMsg"></div>
+      <div class="calc" id="rcCalc"></div>
+      <div id="rcOut"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn" id="rcSave" type="button">Save this recheck</button>
+        <button class="btn ghost" id="rcExtras" type="button">Put the extras that can ship into a new P2 shipment</button>
+        <button class="btn ghost" id="rcClear" type="button">Start over</button>
+      </div>
+      <div id="rcMsg"></div>
+    </div>
   </section>
 
   <!-- RETURN -->
@@ -358,7 +374,7 @@ function nextId(prefix, existing, pad){
 
 /* ---------- Render ---------- */
 function refocus(){ const v=document.querySelector("#nav button.on")?.dataset.v; const f={prescan:"qSku",send:"sSku",p2ship:"p2Sku",return:"rScan",premelt:"pScan"}[v]; if(f && document.activeElement?.tagName!=="INPUT" && document.activeElement?.tagName!=="SELECT") $(f).focus(); }
-function renderAll(){ setTimeout(refocus,0); renderP2(); renderOverview(); renderLots(); renderPrescan(); renderSend(); renderReturn(); renderPre(); renderPour(); }
+function renderAll(){ setTimeout(refocus,0); renderP2(); renderRecheck(); renderOverview(); renderLots(); renderPrescan(); renderSend(); renderReturn(); renderPre(); renderPour(); }
 
 function renderOverview(){
   const ids = Object.keys(S.batches).sort().reverse();
@@ -690,6 +706,68 @@ function addP2(raw){
   msg("p2ScanMsg","ok",`Added ${esc(s)}${it.lot?` · lot ${esc(it.lot)}`:""} · ${it.gross!=null?f2(it.gross)+" g":"gross MISSING"}`);
   renderP2();
 }
+
+/* ---------- Recheck: scan what is physically in a shipped P2 bag or setter bag and compare ---------- */
+let rc = { id: "", scans: [] };
+try{ const q=JSON.parse(localStorage.getItem("jr_recheck")||"null"); if(q&&Array.isArray(q.scans)) rc=q; }catch(e){}
+function rcShip(id){ return S.p2[id] ? {kind:"P2 shipment", skus:S.p2[id].skus} : S.batches[id] ? {kind:"setter bag", skus:S.batches[id].skus} : null; }
+function rcWhy(s){
+  const id=rc.id, it=S.items[s];
+  const p2=Object.values(S.p2).find(x=>x.skus.includes(s)); if(p2 && p2.id!==id) return {ok:false, why:`Went out in ${p2.id}`};
+  const bag=Object.values(S.batches).find(b=>b.skus.includes(s)); if(bag && bag.id!==id) return {ok:false, why:`In setter bag ${bag.id}`};
+  if(!it) return {ok:false, why: S.master.has(s) ? "Not on any Unvault lot list in the tracker (only in Master)" : "Unknown code. Check the label"};
+  if(it.path!=="P2") return {ok:false, why:`Path is ${it.path||"blank"}, not P2`};
+  if(isNotForMelt(it)) return {ok:false, why:`Marked ${it.state||it.metal}`};
+  if(!S.prescanned[s]) return {ok:false, why:"Not pre-scanned against its list (step 0)" + (it.lot?` · lot ${it.lot}`:"")};
+  return {ok:true, why:"Never shipped. It can go in a new P2 shipment"};
+}
+function renderRecheck(){
+  const ids=[...Object.keys(S.p2).filter(k=>S.p2[k].at).sort().reverse(), ...Object.keys(S.batches).sort().reverse()];
+  const sel=$("rcId"); if(!sel) return;
+  if(!rc.id || !rcShip(rc.id)) rc.id = ids[0] || "";
+  sel.innerHTML = ids.map(k=>`<option value="${esc(k)}"${k===rc.id?" selected":""}>${esc(k)} · ${rcShip(k).skus.length} pieces${S.p2[k]?"":" (setter)"}</option>`).join("");
+  const sh=rcShip(rc.id); if(!sh){ $("rcCalc").innerHTML=""; $("rcOut").innerHTML=""; return; }
+  const on=new Set(sh.skus), scanned=new Set(rc.scans);
+  const inBoth=rc.scans.filter(s=>on.has(s)), extra=rc.scans.filter(s=>!on.has(s)), notScanned=sh.skus.filter(s=>!scanned.has(s));
+  $("rcCalc").innerHTML = `<span class="k">On ${esc(rc.id)}</span><span class="v">${sh.skus.length}</span>
+    <span class="k">Scanned now</span><span class="v">${rc.scans.length}</span>
+    <span class="k">Scanned &amp; on it</span><span class="v">${inBoth.length}</span>
+    <span class="k">Scanned, NOT on it</span><span class="v">${extra.length?`<span class="flag">${extra.length}</span>`:"0"}</span>
+    <span class="k">On it, not scanned yet</span><span class="v">${notScanned.length?`<span class="flag">${notScanned.length}</span>`:"0"}</span>`;
+  let h="";
+  if(extra.length) h+=`<h3 style="font-size:15px;margin:12px 0 4px">In the bag but not on ${esc(rc.id)}</h3><div class="tbl"><table><thead><tr><th>SKU</th><th>Why it isn't on it</th><th>Lot</th><th>Gross g</th></tr></thead><tbody>`+
+    extra.map(s=>{ const w=rcWhy(s), it=S.items[s]||{}; return `<tr><td><b>${esc(s)}</b></td><td style="text-align:left;white-space:normal" class="${w.ok?"":"flag"}">${esc(w.why)}</td><td style="text-align:left">${esc(it.lot||"")}</td><td>${it.gross!=null?f2(it.gross):"–"}</td></tr>`; }).join("")+`</tbody></table></div>`;
+  if(notScanned.length) h+=`<h3 style="font-size:15px;margin:12px 0 4px">On ${esc(rc.id)} but not scanned yet</h3><div class="tbl"><table><thead><tr><th>SKU</th><th>Item</th><th>Gross g</th></tr></thead><tbody>`+
+    notScanned.map(s=>{ const it=S.items[s]||{}; return `<tr><td><b>${esc(s)}</b></td><td style="text-align:left;white-space:normal">${esc(it.name||"")}</td><td>${it.gross!=null?f2(it.gross):"–"}</td></tr>`; }).join("")+`</tbody></table></div>`;
+  if(rc.scans.length && !extra.length && !notScanned.length) h+=`<div class="msg ok">Every piece matches ${esc(rc.id)}.</div>`;
+  $("rcOut").innerHTML=h;
+  $("rcExtras").disabled = !extra.some(s=>rcWhy(s).ok);
+  $("rcSave").disabled = !rc.scans.length;
+  try{ localStorage.setItem("jr_recheck", JSON.stringify(rc)); }catch(e){}
+}
+function addRecheck(raw){
+  const s=String(raw||"").trim(); if(!s) return;
+  if(!rcShip(rc.id)) return msg("rcScanMsg","bad","Pick a shipment or bag first.");
+  if(rc.scans.includes(s)) return msg("rcScanMsg","warn",`${esc(s)} is already scanned in this recheck.`);
+  rc.scans.push(s);
+  const on=rcShip(rc.id).skus.includes(s);
+  msg("rcScanMsg", on?"ok":"bad", on ? `${esc(s)} ✓ on ${esc(rc.id)}` : `${esc(s)} is NOT on ${esc(rc.id)}: ${esc(rcWhy(s).why)}`);
+  renderRecheck();
+}
+scanBox($("rcSku"), v=>addRecheck(toSlug(v)));
+$("rcId").onchange=()=>{ if(rc.scans.length && !confirm("Switch? This recheck's scans will be cleared.")){ $("rcId").value=rc.id; return; } rc={id:$("rcId").value, scans:[]}; msg("rcScanMsg","",""); msg("rcMsg","",""); renderRecheck(); };
+$("rcClear").onclick=()=>{ rc={id:rc.id, scans:[]}; msg("rcScanMsg","",""); msg("rcMsg","",""); renderRecheck(); };
+$("rcExtras").onclick=()=>{ const ok=rc.scans.filter(s=>!rcShip(rc.id).skus.includes(s) && rcWhy(s).ok && !p2draft.skus.includes(s));
+  ok.forEach(s=>p2draft.skus.push(s)); renderP2(); msg("rcMsg","ok",`Added ${ok.length} piece${ok.length===1?"":"s"} to the new P2 shipment ${esc(p2draft.id)} above. Check it and tap Close &amp; ship P2.`); $("p2Id").scrollIntoView({behavior:"smooth",block:"center"}); };
+$("rcSave").onclick = () => guarded("rcSave","rcMsg", async ()=>{
+  if(!await load()) throw {message:"Couldn\u2019t read the sheet, so nothing was saved."};
+  const sh=rcShip(rc.id); if(!sh) throw {message:"Pick a shipment or bag."};
+  const t=now(), on=new Set(sh.skus), sc=new Set(rc.scans);
+  const rows=rc.scans.map(s=>[t,"RECHECK",txt(rc.id),txt(s),txt(rc.id), on.has(s)?"ON IT":"NOT ON IT · "+rcWhy(s).why])
+    .concat(sh.skus.filter(s=>!sc.has(s)).map(s=>[t,"RECHECK",txt(rc.id),txt(s),txt(rc.id),"ON IT · NOT SCANNED"]));
+  await writeAll([["Scans", rows]]);
+  msg("rcMsg","ok",`Saved: ${rc.scans.length} scanned for ${esc(rc.id)} · ${rc.scans.filter(s=>!on.has(s)).length} not on it · ${sh.skus.filter(s=>!sc.has(s)).length} on it but not scanned.`);
+});
 
 /* ---------- Exports: CSV (Unvault layout) and PDF summary ----------
    The server builds the CSV from Unvault's raw lot files and now also returns its text, so the file is
