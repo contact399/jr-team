@@ -129,8 +129,10 @@ var MOD_SALE = (function () {
   /** Reads Unvault's emailed CSVs (last 30 days) that were not imported before. */
   function importGmail() {
     return lock_(function () {
-      var done = JSON.parse(setting_('imported') || '[]'), n = 0, files = 0;
-      GmailApp.search('from:' + FROM + ' has:attachment filename:csv newer_than:30d', 0, 30).forEach(function (th) {
+      var done = JSON.parse(setting_('imported') || '[]'), n = 0, files = 0, threads;
+      try { threads = GmailApp.search('from:' + FROM + ' has:attachment filename:csv newer_than:30d', 0, 30); }
+      catch (e) { throw new Error('Reading Unvault\'s emails is not switched on yet. Use "Upload CSV" for now.'); }
+      threads.forEach(function (th) {
         th.getMessages().forEach(function (m) {
           if (m.getFrom().toLowerCase().indexOf(FROM) < 0 || done.indexOf(m.getId()) >= 0) return;
           m.getAttachments().forEach(function (a) {
@@ -289,7 +291,7 @@ var MOD_SALE = (function () {
       if (to.length + 1 > MailApp.getRemainingDailyQuota()) throw new Error('Not enough email quota left today (' + MailApp.getRemainingDailyQuota() + ').');
       var inline = {}, html = emailHtml_(list, inline);
       for (var i = 0; i < to.length; i += 90) {
-        GmailApp.sendEmail('karan@jupiterrain.com', 'Worth and Weight – Today\'s Sale (' + list.length + ' piece' + (list.length === 1 ? '' : 's') + ')',
+        MailApp.sendEmail('karan@jupiterrain.com', 'Worth and Weight – Today\'s Sale (' + list.length + ' piece' + (list.length === 1 ? '' : 's') + ')',
           'Worth and Weight – Today\'s Sale. View this email in HTML.', { htmlBody: html, inlineImages: inline, bcc: to.slice(i, i + 90).join(','),
           name: 'Jupiter Rain · Worth and Weight', replyTo: 'karan@jupiterrain.com' });
       }
@@ -303,7 +305,7 @@ var MOD_SALE = (function () {
     var list = rows_().filter(function (r) { return r.status === 'live'; }).slice(-6);
     if (!list.length) throw new Error('Post at least one piece first.');
     var inline = {}, html = emailHtml_(list, inline);
-    GmailApp.sendEmail('karan@jupiterrain.com', '[TEST] Worth and Weight – Today\'s Sale', 'Test', { htmlBody: html, inlineImages: inline, name: 'Jupiter Rain · Worth and Weight' });
+    MailApp.sendEmail('karan@jupiterrain.com', '[TEST] Worth and Weight – Today\'s Sale', 'Test', { htmlBody: html, inlineImages: inline, name: 'Jupiter Rain · Worth and Weight' });
     return { msg: 'Test email sent to karan@jupiterrain.com only.' };
   }
 
@@ -349,6 +351,5 @@ function saleSetup() {
   var ss = MOD_SALE._ss(); try { ss.addEditor('karan@jupiterrain.com'); } catch (e) {}
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'saleDailyEmail') ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('saleDailyEmail').timeBased().atHour(17).nearMinute(0).everyDays(1).inTimezone('America/New_York').create();
-  GmailApp.search('from:jupiterrain@unvault.co', 0, 1);   // asks for Gmail permission now
   Logger.log('W&W Sale ready. Sheet: ' + ss.getUrl() + ' · Email quota left today: ' + MailApp.getRemainingDailyQuota());
 }
