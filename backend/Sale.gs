@@ -91,8 +91,21 @@ var MOD_SALE = (function () {
       link: String(r.link || ''), path: String(r.path || ''), category: String(r.category || ''), thumb: String(r.thumb || ''), photo: String(r.photo || ''), slug: String(r.slug || ''), videos: String(r.videos || '').split(',').filter(String).length
     };
   }
+  /** Small version of a piece for the list (keeps the page fast with thousands of pieces). */
+  function lite_(r) {
+    var o = pub_(r); o.hasPhoto = !!o.photo; delete o.photo; delete o.post; delete o.postedAt; delete o.emailedAt; delete o.net; delete o.order;
+    if (!o.thumb) delete o.thumb; if (!o.link) delete o.link; if (!o.note) delete o.note; if (!o.stones) delete o.stones;
+    return o;
+  }
+  function item(id) { return pub_(find_(id)); }
+  /** Photo links for the cards on screen. */
+  function photoUrls(ids) {
+    var want = {}; (Array.isArray(ids) ? ids : []).slice(0, 200).forEach(function (i) { want[String(i)] = 1; });
+    var out = {}; rows_().forEach(function (r) { if (want[String(r.id)] && r.photo) out[String(r.id)] = String(r.photo); });
+    return out;
+  }
   function boot() {
-    var all = rows_().map(pub_), today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+    var all = rows_().map(lite_), today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
     var waiting = rows_().filter(function (r) { return r.status === 'live' && !r.emailedAt; }).length;
     return { me: JR__name, items: all.reverse(), karan: karan_(), dealers: karan_() ? dealers_().length : null,
              dealerList: karan_() ? setting_('dealers') : '', emailWaiting: waiting, markup: MARKUP, days: DAYS,
@@ -114,6 +127,16 @@ var MOD_SALE = (function () {
     return out.filter(function (r) { return r.some(function (c) { return String(c).trim(); }); });
   }
   var lastEnriched_ = 0;
+  function cat_(name) {
+    var n = String(name || '').toLowerCase();
+    if (/earring|stud|hoop|huggie/.test(n)) return 'Earrings';
+    if (/bracelet|bangle/.test(n)) return 'Bracelet';
+    if (/necklace|pendant|chain|choker|locket/.test(n)) return 'Necklace';
+    if (/watch/.test(n)) return 'Watch';
+    if (/brooch|pin\b/.test(n)) return 'Brooch';
+    if (/ring|band|bridal|wedding set|engagement|solitaire/.test(n)) return 'Ring';
+    return 'Other';
+  }
   function addCsv_(text, source) {
     var t = parseCsv_(text); if (t.length < 2) return 0;
     return lock_(function () { return addRows_(t, source); });
@@ -126,7 +149,7 @@ var MOD_SALE = (function () {
     var existing = rows_(), have = {}; existing.forEach(function (r) { have[String(r.id)] = 1; });
     var distFile = H.indexOf('distribution stage') >= 0;   // big "distribution in progress" export: only adds photos/refs to pieces already listed
     var byKey = {}; existing.forEach(function (r) { var k = String(r.order).toUpperCase() + '|' + String(r.name).trim().toLowerCase(); (byKey[k] = byKey[k] || []).push(r); });
-    var enriched = 0;
+    var enriched = 0, slugHave = {}; existing.forEach(function (r) { if (r.slug) slugHave[String(r.slug)] = 1; });
     var add = [];
     t.slice(1).forEach(function (r) {
       if (sortFile) {
@@ -150,7 +173,7 @@ var MOD_SALE = (function () {
         if (!ex.stones) { var st0 = []; for (var s0 = 1; s0 <= 6; s0++) { var t0 = col(r, 'Stone ' + s0 + ' Type'); if (t0) { var c0 = col(r, 'Stone ' + s0 + ' Total Carat'), o0 = col(r, 'Stone ' + s0 + ' Origin'); st0.push([o0, t0].filter(String).join(' ') + (c0 ? ' ' + c0 + ' ct' : '')); } } ex.stones = st0.join('; '); }
         ex._dirty = 1; enriched++; return;
       }
-      if (distFile || !id || have[id]) return; have[id] = 1;
+      if (!id || have[id] || slugHave[id]) return; have[id] = 1; slugHave[id] = 1;
       var stones = [];
       for (var s = 1; s <= 4; s++) {
         var ty = col(r, 'Stone ' + s + ' Type'); if (!ty) continue;
@@ -163,7 +186,7 @@ var MOD_SALE = (function () {
         return ({ id: id, order: col(r, 'Order Short ID'), added: now_(), source: source, name: col(r, 'Item Name'),
                   metal: col(r, 'Metal Type'), karat: col(r, 'Purity/Karat'), gross: col(r, 'Gross Weight'), net: col(r, 'Net Weight'),
                   stones: stones.join('; '), itemValue: iv, offer: num_(col(r, 'Actual Unvault Offer')),
-                  price: Math.round(iv * MARKUP), status: 'new', updated: now_(), slug: id, photo: (/^https:\/\//.test(col(r, 'Item Photo')) ? col(r, 'Item Photo').slice(0, 1500) : '') })[c];
+                  price: Math.round(iv * MARKUP), status: 'new', updated: now_(), slug: id, category: cat_(col(r, 'Item Name')), path: distFile ? 'Distribution' : '', photo: (/^https:\/\//.test(col(r, 'Item Photo')) ? col(r, 'Item Photo').slice(0, 1500) : '') })[c];
       }).map(function (v) { return v == null ? '' : v; }));
     });
     if (enriched) {                                // one write for all updated rows
@@ -199,7 +222,7 @@ var MOD_SALE = (function () {
     lastEnriched_ = 0;
     var n = addCsv_(text, 'Upload: ' + txt_(fileName, 80)), b = boot(), m = [];
     if (n) m.push(n + ' new piece' + (n === 1 ? '' : 's') + ' added to the master list');
-    if (lastEnriched_) m.push('photos and Unvault refs added to ' + lastEnriched_ + ' piece' + (lastEnriched_ === 1 ? '' : 's'));
+    if (lastEnriched_) m.push('photos and Unvault refs updated on ' + lastEnriched_ + ' piece' + (lastEnriched_ === 1 ? '' : 's') + ' already on the list');
     b.msg = m.length ? m.join('; ') + '.' : 'Nothing new: everything in that file is already on the list.'; return b;
   }
 
@@ -473,14 +496,14 @@ var MOD_SALE = (function () {
     return { msg: 'Test email sent to karan@jupiterrain.com only.' };
   }
 
-  return { boot: boot, importGmail: importGmail, importCsv: importCsv, pick: pick, pickMany: pickMany, save: save, addPhotos: addPhotos, describe: describe,
+  return { boot: boot, item: item, photoUrls: photoUrls, importGmail: importGmail, importCsv: importCsv, pick: pick, pickMany: pickMany, save: save, addPhotos: addPhotos, describe: describe,
            post: post, sold: sold, undo: undo, decide: decide, photo: photo, clearPhotos: clearPhotos, startVideo: startVideo, videoChunk: videoChunk, video: video, setDealers: setDealers, sendEmail: sendEmail, testEmail: testEmail,
            _auto: function () { JR__name = 'Karan'; return sendEmail(true); }, _ss: ss_ };
 })();
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_SALE_MOD_ = { who: ['Karan', 'Leo'],
-  pub: ['boot', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'clearPhotos', 'startVideo', 'videoChunk', 'video', 'setDealers', 'sendEmail', 'testEmail'] };
+  pub: ['boot', 'item', 'photoUrls', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'clearPhotos', 'startVideo', 'videoChunk', 'video', 'setDealers', 'sendEmail', 'testEmail'] };
 JR_MODS.sale = JR_SALE_MOD_;
 var JR_route_before_sale_ = JR_route_;
 JR_route_ = function (q) {
