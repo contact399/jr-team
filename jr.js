@@ -11,6 +11,7 @@
     { id: 'bins', label: 'Bins', href: 'bins.html' },
     { id: 'melt', label: 'Melt', href: 'melt.html' },
     { id: 'pearl', label: 'Pearl Chau', href: 'pearl.html' },
+    { id: 'sale', label: 'W&W Sale', href: 'sale.html' },   // Worth and Weight Sale (Karan + Leo; backend/Sale.gs)
     // { id: 'inv', label: 'SKU finder', href: 'finder.html' },   // on hold (Karan, Nov 30) — page + server kept
     { id: 'regapp', label: 'Register ↗', href: 'https://register.jupiterrain.com/', only: 'Karan', ext: true },   // Karan's Register website (own password)
     // { id: 'calls', label: 'Requests', href: 'calls.html' },   // retired (Karan, Dec 3): new requests live on his Tasks page; page + data kept
