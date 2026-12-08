@@ -56,6 +56,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 @keyframes s{to{transform:rotate(1turn)}}
 .hide{display:none!important}
 .find{margin:0 0 8px}
+.pf{display:flex;gap:6px;overflow-x:auto;margin:0 0 8px}.pf button{flex:0 0 auto;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:5px 11px;font:600 13px inherit;font-family:inherit;color:var(--ink);cursor:pointer;min-height:34px}
+.pf button[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:#fff}
+.mini .tg{font-size:11px;font-weight:700;color:var(--warn)}
+a.ph{font-size:13px;color:var(--acc);font-weight:600}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .mini{position:relative;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:9px 10px;font:inherit;color:var(--ink);cursor:pointer;min-height:92px;display:flex;flex-direction:column;gap:3px}
 .mini .n{font-weight:700;font-size:13px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;padding-right:20px}
@@ -116,7 +120,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 
 <script>
 (function () {
-  var D = { items: [] }, TAB = sessionStorage.getItem('sale_tab') || 'new', cur = null, shots = [], video = null, SEL = {}, Q = '';
+  var D = { items: [] }, TAB = sessionStorage.getItem('sale_tab') || 'new', cur = null, shots = [], video = null, SEL = {}, Q = '', PF = '';
   var run = function (f, a) { return JR.rpc('sale', f, a || []); };
   var $ = function (id) { return document.getElementById(id); };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -166,7 +170,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     else if (i.status === 'sold') a = btn('undo', 'Undo', 'btn ghost sm');
     else if (i.status === 'pass') a = btn('unpick', 'Move back', 'btn ghost sm');
     return '<div class="card"><div class="it"><div class="t"><div class="nm">' + esc(i.title || i.name) + '</div>' +
-      '<div class="m">' + esc(meta) + '</div><div class="m">Ref ' + esc(i.id) + ' · added ' + esc(i.added) + (i.note ? ' · ' + esc(i.note) : '') + '</div>' + (tag ? '<div style="margin-top:4px">' + tag + '</div>' : '') + '</div>' +
+      '<div class="m">' + esc(meta) + '</div>' + (i.link ? '<div><a class="ph" href="' + esc(i.link) + '" target="_blank" rel="noopener">View Unvault photos ↗</a></div>' : '') + '<div class="m">Ref ' + esc(i.id) + ' · added ' + esc(i.added) + (i.note ? ' · ' + esc(i.note) : '') + '</div>' + (tag ? '<div style="margin-top:4px">' + tag + '</div>' : '') + '</div>' +
       '<div class="price">' + money(i.status === 'sold' ? i.soldPrice : i.price) + '<small>Item Value ' + money(i.itemValue) + ' + 10%</small></div></div>' +
       '<div class="acts" data-id="' + esc(i.id) + '">' + a + '</div></div>';
   }
@@ -174,13 +178,16 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function master(list) {
     Object.keys(SEL).forEach(function (k) { if (!list.some(function (i) { return i.id === k; })) delete SEL[k]; });
     if (!list.length) { $('list').innerHTML = '<div class="empty">The master list is empty. Tap “Upload master” and choose Unvault\'s CSV.</div>'; return; }
-    var q = Q.toLowerCase(), shown = list.filter(function (i) { return !q || [i.name, i.id, i.karat, i.metal, i.stones].join(' ').toLowerCase().indexOf(q) >= 0; });
+    var paths = list.map(function (i) { return i.path || ''; }).filter(function (p, k, a) { return p && a.indexOf(p) === k; }).sort();
+    if (PF && paths.indexOf(PF) < 0) PF = '';
+    var q = Q.toLowerCase(), shown = list.filter(function (i) { return (!PF || i.path === PF) && (!q || [i.name, i.id, i.karat, i.metal, i.stones, i.category].join(' ').toLowerCase().indexOf(q) >= 0); });
     var n = Object.keys(SEL).length;
     $('list').innerHTML = '<div class="find"><label for="q" class="hide">Search</label><input id="q" type="search" placeholder="Search ' + list.length + ' pieces (name, ref, 18k…)" value="' + esc(Q) + '"></div>' +
+      (paths.length > 1 ? '<div class="pf" role="group" aria-label="Path">' + [''].concat(paths).map(function (p) { return '<button type="button" data-pf="' + esc(p) + '" aria-pressed="' + (PF === p) + '">' + (p ? esc(p) : 'All') + '</button>'; }).join('') + '</div>' : '') +
       '<div class="grid">' + shown.map(function (i) {
         return '<button type="button" class="mini" data-id="' + esc(i.id) + '" aria-pressed="' + (!!SEL[i.id]) + '"><span class="ck" aria-hidden="true"></span>' +
-          '<span class="n">' + esc(i.name) + '</span><span class="s">' + esc([String(i.karat || '').toUpperCase(), i.gross ? i.gross + ' g' : ''].filter(String).join(' · ')) + '</span>' +
-          (i.stones ? '<span class="s">' + esc(i.stones) + '</span>' : '') + '<span class="p">' + money(i.price) + '</span></button>';
+          '<span class="tg">' + esc([i.path, i.category].filter(String).join(' · ')) + '</span><span class="n">' + esc(i.name) + '</span><span class="s">' + esc([String(i.karat || '').toUpperCase() + (i.metal && i.metal !== 'gold' ? ' ' + i.metal : ''), i.gross ? i.gross + ' g' : ''].filter(function (x) { return String(x).trim(); }).join(' · ')) + '</span>' +
+          (i.stones ? '<span class="s">' + esc(i.stones) + '</span>' : '') + '<span class="p">' + (i.price ? money(i.price) : 'No value') + '</span></button>';
       }).join('') + '</div>' + (shown.length ? '' : '<div class="empty">No match.</div>') +
       (n ? '<div class="sbar" role="region" aria-label="Ticked pieces"><span class="c">' + n + ' ticked</span>' +
         '<button type="button" class="btn ghost sm" data-m="clear">Clear</button><button type="button" class="btn ghost sm" data-m="pass">Not selling</button>' +
@@ -190,6 +197,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function btn(act, label, cls) { return '<button type="button" class="' + cls + '" data-a="' + act + '">' + label + '</button>'; }
 
   $('list').addEventListener('click', function (e) {
+    var pf = e.target.closest('button[data-pf]');
+    if (pf) { PF = pf.dataset.pf; draw(); return; }
     var mi = e.target.closest('.mini');
     if (mi) { var k = mi.dataset.id; if (SEL[k]) delete SEL[k]; else SEL[k] = 1; draw(); return; }
     var mb = e.target.closest('button[data-m]');
@@ -222,7 +231,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function open(it) {
     cur = it; shots = []; video = null; $('shots').innerHTML = ''; $('vidInfo').textContent = ''; $('dmsg').innerHTML = '';
     $('dt').textContent = it.title || it.name;
-    $('dsub').innerHTML = '<b>1</b> Take 2–3 photos · <b>2</b> Check price &amp; text · <b>3</b> Post';
+    $('dsub').innerHTML = '<b>1</b> Take 2–3 photos · <b>2</b> Check price &amp; text · <b>3</b> Post' + (it.link ? ' · <a class="ph" href="' + esc(it.link) + '" target="_blank" rel="noopener">Unvault photos ↗</a>' : '');
     $('pr').value = it.price; $('po').value = it.post || '';
     $('dlg').showModal();
     if (it.photos && it.status === 'live') loadSaved(it);
