@@ -1,8 +1,8 @@
 /* Service worker: home-screen app, task alerts, and offline opening.
    Pages always come fresh from the network; the last copy is kept so the app still opens with no signal. */
-var CACHE = 'jr-pages-v2';   // v2: Register + Payroll pages left this site (now a private app)
+var CACHE = 'jr-pages-v3';   // v3: always ask the site for the newest page (no 10-minute browser copy); W&W Sale page added
 var PAGES = ['index.html', 'petty.html', 'calls.html', 'captions.html', 'bins.html', 'melt.html', 'pearl.html',
-  'auction.html', 'jr.js', 'bins-ns.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+  'auction.html', 'sale.html', 'jr.js', 'bins-ns.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', function (e) {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then(function (c) { return Promise.all(PAGES.map(function (u) { return c.add(u).catch(function () {}); })); }));
@@ -16,7 +16,8 @@ self.addEventListener('fetch', function (e) {
   if (r.method !== 'GET') return;
   var u = new URL(r.url);
   if (u.origin !== self.location.origin) return;               // server calls and other sites: untouched
-  e.respondWith(fetch(r).then(function (res) {
+  // cache: 'no-cache' = always check with the site, so a new version shows on the next open (GitHub otherwise lets phones reuse a page for 10 minutes)
+  e.respondWith(fetch(u.href, { cache: 'no-cache', credentials: 'same-origin' }).then(function (res) {
     if (res && res.ok) { var cp = res.clone(); caches.open(CACHE).then(function (c) { c.put(u.origin + u.pathname, cp); }); }
     return res;
   }).catch(function () {
