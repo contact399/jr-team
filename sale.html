@@ -188,7 +188,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     var t = (String(i.karat || '') + ' ' + String(i.metal || '') + ' ' + String(i.name || '')).toLowerCase();
     if (/platinum|\bplat\b|pt ?950|pt ?900/.test(t)) return 'Platinum';
     var m = String(i.karat || '').match(/(\d{1,2})\s*k/i) || String(i.name || '').match(/\b(\d{1,2})\s*k(?:t|arat)?\b/i);
-    if (m) { var k = Number(m[1]); return k <= 10 ? '10K' : k <= 13 ? '14K' : k <= 19 ? '18K' : '22K+'; }
+    if (m) { var k = Number(m[1]); return k <= 10 ? '10K' : k <= 14 ? '14K' : k <= 19 ? '18K' : '22K+'; }
     if (/silver|sterling|\b925\b/.test(t)) return 'Silver';
     return 'Other';
   }
