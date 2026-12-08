@@ -212,28 +212,41 @@ var MOD_SALE = (function () {
     var k = String(r.karat || '').toUpperCase();
     return [r.name, k && r.metal ? k + ' ' + r.metal : r.metal, r.gross ? r.gross + ' g' : '', r.stones].filter(String).join(' · ');
   }
-  function template_(r) {
-    return { title: txt_(r.name, 120),
-             post: '✨ ' + r.name + '\n' + [String(r.karat || '').toUpperCase() + ' ' + (r.metal || ''), r.gross ? r.gross + ' g' : '', r.stones].filter(function (x) { return String(x).trim(); }).join(' · ') +
-                   '\nTested & authenticated\n💰 ' + money_(num_(r.price)) + ' (trade)\nFirst confirmed takes it. DM to reserve.\n#' + r.id };
+  function link_(r) { return 'https://wa.me/12127544966?text=' + encodeURIComponent("Hi, I'm interested in SKU " + r.id).replace(/'/g, '%27'); }
+  function factsLine_(r) {
+    var k = String(r.karat || '').toUpperCase(), st = String(r.stones || '').split('; ').filter(String).map(function (x) {
+      var m = x.match(/^(.*?)\s*([\d.]+) ct(.*)$/); return m ? Number(m[2]).toFixed(2) + 'ct ' + m[1].toLowerCase() + (/diamond|stone|sapphire|ruby|emerald|pearl/i.test(m[1]) && Number(m[2]) !== 1 ? 's' : '') : x;
+    });
+    return [k ? k + ' ' + (r.metal || 'gold') : r.metal].concat(st, r.gross ? [r.gross + ' g'] : []).filter(String).join(' · ');
   }
+  /** Ready-to-paste WhatsApp post in Karan's format. The facts, price line and reply link are always filled in here, not by Claude. */
+  function assemble_(r, title, desc, facts) {
+    return '*' + title + '*\n' + desc + '\n' + (facts || factsLine_(r)) + ' · Price: DM for details\n\n👉 Interested? Tap to reply: ' + link_(r);
+  }
+  function template_(r) { var t = txt_(r.name, 90); return { title: t, post: assemble_(r, t, 'Tested & authenticated. Ready to ship.', '') }; }
   function describe(id) {
     var r = find_(id), key = key_(), out = null;
     if (key) {
-      var prompt = 'Write a short WhatsApp post for Worth and Weight, a trade-only (wholesale) jewellery sale channel run by Jupiter Rain, New York.\n' +
-        'Piece (from the lab test results): ' + facts_(r) + '\nTrade price: ' + money_(num_(r.price)) + '\nRef: ' + r.id + '\n' +
-        'Rules: plain, confident trade tone; 4-6 short lines; first line = what it is (brand only if the item name gives it); then karat/metal, gram weight, stones exactly as tested; ' +
-        'say "Tested & authenticated"; the price line "💰 ' + money_(num_(r.price)) + ' (trade)"; last line "First confirmed takes it. DM to reserve. #' + r.id + '". ' +
-        'NEVER mention melt, scrap, gold value, cost, Item Value, Unvault, or the seller. No hype words, max 2 emojis besides 💰. Do not invent facts.\n' +
-        'Return ONLY JSON: {"title":"short title, max 60 chars","post":"the post with \\n line breaks"}';
+      var prompt = 'Write a WhatsApp post for Worth and Weight, a trade-only jewellery channel run by Jupiter Rain, New York.\n' +
+        'Item name: ' + r.name + '\nLab results: ' + facts_(r) + '\n' +
+        'Example of the style (a different piece):\n' +
+        'title: Le Vian Diamond Paw Print Earrings – 14K rose gold\n' +
+        'desc: Paws pavé-set with chocolate and white diamonds. Playful, petite and easy to wear every day.\n' +
+        'facts: 14K rose gold · 0.10ct natural diamonds · 2.8 g\n' +
+        'Rules: title = item name (keep the brand only if the item name has it) + " – " + karat and colour of gold if the name says it; ' +
+        'desc = ONE or TWO short sentences, max 25 words, what makes it appealing, no hype; facts = karat/metal, stones with carat, gram weight, ONLY from the lab results. ' +
+        'NEVER mention melt, scrap, gold value, price, cost, Unvault or the seller. Do not invent details.\n' +
+        'Return ONLY JSON: {"title":"...","desc":"...","facts":"..."}';
       try {
         var res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
           headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-          payload: JSON.stringify({ model: P.getProperty('sale.MODEL') || P.getProperty('calls.MODEL') || P.getProperty('auction.MODEL') || 'claude-sonnet-5-5', max_tokens: 600, messages: [{ role: 'user', content: prompt }] }) });
+          payload: JSON.stringify({ model: P.getProperty('sale.MODEL') || P.getProperty('calls.MODEL') || P.getProperty('auction.MODEL') || 'claude-sonnet-5-5', max_tokens: 400, messages: [{ role: 'user', content: prompt }] }) });
         if (res.getResponseCode() === 200) {
           var t = ((JSON.parse(res.getContentText()).content || [])[0] || {}).text || '', m = t.match(/\{[\s\S]*\}/);
           var j = m ? JSON.parse(m[0]) : null;
-          if (j && j.post && !/melt|scrap|item value|unvault/i.test(j.post)) out = { title: txt_(j.title, 120), post: String(j.post).slice(0, 1500) };
+          if (j && j.title && j.desc && !/melt|scrap|item value|unvault|\$/i.test(j.title + j.desc + (j.facts || ''))) {
+            var ti = txt_(j.title, 100); out = { title: ti, post: assemble_(r, ti, txt_(j.desc, 220), txt_(j.facts, 160)) };
+          }
         }
       } catch (e) {}
     }
