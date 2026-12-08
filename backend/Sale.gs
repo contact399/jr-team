@@ -75,6 +75,9 @@ var MOD_SALE = (function () {
       .filter(function (e, i, a) { return /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(e) && a.indexOf(e) === i; });
   }
   function karan_() { return JR__name === 'Karan'; }
+  /** Emails left today, or null while the app has no permission to send email yet. */
+  function quota_() { try { return MailApp.getRemainingDailyQuota(); } catch (e) { return null; } }
+  function canMail_() { var q = quota_(); if (q == null) throw new Error('Email sending is not switched on yet: the app still needs Google\'s permission to send email.'); return q; }
   function deadline_(r) { return r.postedAt instanceof Date ? new Date(r.postedAt.getTime() + DAYS * 864e5) : null; }
   function pub_(r) {
     var dl = deadline_(r), st = String(r.status || 'new'), left = dl ? dl.getTime() - Date.now() : null;
@@ -93,7 +96,7 @@ var MOD_SALE = (function () {
     var waiting = rows_().filter(function (r) { return r.status === 'live' && !r.emailedAt; }).length;
     return { me: JR__name, items: all.reverse(), karan: karan_(), dealers: karan_() ? dealers_().length : null,
              dealerList: karan_() ? setting_('dealers') : '', emailWaiting: waiting, markup: MARKUP, days: DAYS,
-             today: today, quota: karan_() ? MailApp.getRemainingDailyQuota() : null };
+             today: today, quota: karan_() ? quota_() : null };
   }
 
   /* ---- Unvault CSV ---- */
@@ -344,7 +347,7 @@ var MOD_SALE = (function () {
       var to = dealers_();
       if (!list.length) { if (auto) return null; throw new Error('Nothing new to email: post pieces first.'); }
       if (!to.length) { if (auto) return null; throw new Error('Add dealer emails first (Settings on this page).'); }
-      if (to.length + 1 > MailApp.getRemainingDailyQuota()) throw new Error('Not enough email quota left today (' + MailApp.getRemainingDailyQuota() + ').');
+      var qn = canMail_(); if (to.length + 1 > qn) throw new Error('Not enough email quota left today (' + qn + ').');
       var inline = {}, html = emailHtml_(list, inline);
       for (var i = 0; i < to.length; i += 90) {
         MailApp.sendEmail('karan@jupiterrain.com', 'Worth and Weight – Today\'s Sale (' + list.length + ' piece' + (list.length === 1 ? '' : 's') + ')',
@@ -360,6 +363,7 @@ var MOD_SALE = (function () {
     if (!karan_()) throw new Error('Only Karan can do this.');
     var list = rows_().filter(function (r) { return r.status === 'live'; }).slice(-6);
     if (!list.length) throw new Error('Post at least one piece first.');
+    canMail_();
     var inline = {}, html = emailHtml_(list, inline);
     MailApp.sendEmail('karan@jupiterrain.com', '[TEST] Worth and Weight – Today\'s Sale', 'Test', { htmlBody: html, inlineImages: inline, name: 'Jupiter Rain · Worth and Weight' });
     return { msg: 'Test email sent to karan@jupiterrain.com only.' };
