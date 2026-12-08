@@ -21,7 +21,7 @@ var MOD_SALE = (function () {
   var MARKUP = 1.10, DAYS = 3, FROM = 'jupiterrain@unvault.co';
   var COLS = ['id', 'order', 'added', 'source', 'name', 'metal', 'karat', 'gross', 'net', 'stones', 'itemValue', 'offer', 'price',
               'status', 'title', 'post', 'photos', 'postedAt', 'postedBy', 'emailedAt', 'soldAt', 'soldTo', 'soldPrice', 'note', 'updated',
-              'link', 'path', 'category', 'thumb'];
+              'link', 'path', 'category', 'thumb', 'photo', 'slug'];
   // status: new | pick | live | sold | pass   ("Unsold – decide" = live and past the 3-day mark)
 
   // Own lock (user lock = this API's account), so W&W Sale never waits behind Tasks, Bins, Melt etc.
@@ -88,7 +88,7 @@ var MOD_SALE = (function () {
       title: r.title, post: r.post, photos: String(r.photos || '').split(',').filter(String).length,
       postedAt: fmt_(r.postedAt), postedBy: r.postedBy, emailed: !!r.emailedAt, emailedAt: fmt_(r.emailedAt),
       soldAt: fmt_(r.soldAt, 'MMM d'), soldTo: r.soldTo, soldPrice: num_(r.soldPrice), note: r.note,
-      link: String(r.link || ''), path: String(r.path || ''), category: String(r.category || ''), thumb: String(r.thumb || '')
+      link: String(r.link || ''), path: String(r.path || ''), category: String(r.category || ''), thumb: String(r.thumb || ''), photo: String(r.photo || ''), slug: String(r.slug || '')
     };
   }
   function boot() {
@@ -113,6 +113,7 @@ var MOD_SALE = (function () {
     if (cur || row.length) { row.push(cur); out.push(row); }
     return out.filter(function (r) { return r.some(function (c) { return String(c).trim(); }); });
   }
+  var lastEnriched_ = 0;
   function addCsv_(text, source) {
     var t = parseCsv_(text); if (t.length < 2) return 0;
     return lock_(function () { return addRows_(t, source); });
@@ -122,7 +123,10 @@ var MOD_SALE = (function () {
     function col(r, name) { var i = H.indexOf(name.toLowerCase()); return i < 0 ? '' : String(r[i] || '').trim(); }
     var sortFile = H.indexOf('auth value (usd)') >= 0 && H.indexOf('photos (app link)') >= 0;   // "Orders Sort In Progress – All Items" export
     if (!sortFile && (H.indexOf('slug') < 0 || H.indexOf('item value') < 0)) throw new Error('That file is not an Unvault item list (needs Slug + Item Value, or Auth Value + Photos link).');
-    var have = {}; rows_().forEach(function (r) { have[String(r.id)] = 1; });
+    var existing = rows_(), have = {}; existing.forEach(function (r) { have[String(r.id)] = 1; });
+    var distFile = H.indexOf('distribution stage') >= 0;   // big "distribution in progress" export: only adds photos/refs to pieces already listed
+    var byKey = {}; existing.forEach(function (r) { var k = String(r.order).toUpperCase() + '|' + String(r.name).trim().toLowerCase(); (byKey[k] = byKey[k] || []).push(r); });
+    var enriched = 0;
     var add = [];
     t.slice(1).forEach(function (r) {
       if (sortFile) {
@@ -138,7 +142,15 @@ var MOD_SALE = (function () {
         }).map(function (v) { return v == null ? '' : v; }));
         return;
       }
-      var id = col(r, 'Slug'); if (!id || have[id]) return; have[id] = 1;
+      var id = col(r, 'Slug'), cands = byKey[col(r, 'Order Short ID').toUpperCase() + '|' + col(r, 'Item Name').toLowerCase()] || [];
+      var ex = cands.filter(function (c) { return c.slug === id; })[0] || cands.filter(function (c) { return !c._dirty && !c.slug; })[0] || cands.filter(function (c) { return !c._dirty; })[0];
+      if (ex) {                                    // same piece already on the list (e.g. from the sort master): add photo, Unvault ref, stones
+        var ph = col(r, 'Item Photo'); if (/^https:\/\//.test(ph)) ex.photo = ph.slice(0, 1500);
+        if (id) ex.slug = id;
+        if (!ex.stones) { var st0 = []; for (var s0 = 1; s0 <= 6; s0++) { var t0 = col(r, 'Stone ' + s0 + ' Type'); if (t0) { var c0 = col(r, 'Stone ' + s0 + ' Total Carat'), o0 = col(r, 'Stone ' + s0 + ' Origin'); st0.push([o0, t0].filter(String).join(' ') + (c0 ? ' ' + c0 + ' ct' : '')); } } ex.stones = st0.join('; '); }
+        ex._dirty = 1; enriched++; return;
+      }
+      if (distFile || !id || have[id]) return; have[id] = 1;
       var stones = [];
       for (var s = 1; s <= 4; s++) {
         var ty = col(r, 'Stone ' + s + ' Type'); if (!ty) continue;
@@ -151,10 +163,15 @@ var MOD_SALE = (function () {
         return ({ id: id, order: col(r, 'Order Short ID'), added: now_(), source: source, name: col(r, 'Item Name'),
                   metal: col(r, 'Metal Type'), karat: col(r, 'Purity/Karat'), gross: col(r, 'Gross Weight'), net: col(r, 'Net Weight'),
                   stones: stones.join('; '), itemValue: iv, offer: num_(col(r, 'Actual Unvault Offer')),
-                  price: Math.round(iv * MARKUP), status: 'new', updated: now_() })[c];
+                  price: Math.round(iv * MARKUP), status: 'new', updated: now_(), slug: id, photo: (/^https:\/\//.test(col(r, 'Item Photo')) ? col(r, 'Item Photo').slice(0, 1500) : '') })[c];
       }).map(function (v) { return v == null ? '' : v; }));
     });
+    if (enriched) {                                // one write for all updated rows
+      var sh = items_(), vals = existing.map(function (r) { return COLS.map(function (c) { return r[c] == null ? '' : r[c]; }); });
+      sh.getRange(2, 1, vals.length, COLS.length).setValues(vals);
+    }
     if (add.length) items_().getRange(items_().getLastRow() + 1, 1, add.length, COLS.length).setValues(add);
+    lastEnriched_ = enriched;
     return add.length;
   }
   /** Reads Unvault's emailed CSVs (last 30 days) that were not imported before. */
@@ -179,8 +196,11 @@ var MOD_SALE = (function () {
     })();
   }
   function importCsv(text, fileName) {
-    var n = addCsv_(text, 'Upload: ' + txt_(fileName, 80)), b = boot();
-    b.msg = n ? n + ' new piece' + (n === 1 ? '' : 's') + ' added to the master list.' : 'No new pieces: everything in that file is already on the list.'; return b;
+    lastEnriched_ = 0;
+    var n = addCsv_(text, 'Upload: ' + txt_(fileName, 80)), b = boot(), m = [];
+    if (n) m.push(n + ' new piece' + (n === 1 ? '' : 's') + ' added to the master list');
+    if (lastEnriched_) m.push('photos and Unvault refs added to ' + lastEnriched_ + ' piece' + (lastEnriched_ === 1 ? '' : 's'));
+    b.msg = m.length ? m.join('; ') + '.' : 'Nothing new: everything in that file is already on the list.'; return b;
   }
 
   /* ---- picking and editing ---- */
@@ -235,7 +255,7 @@ var MOD_SALE = (function () {
     var k = String(r.karat || '').toUpperCase();
     return [r.name, k && r.metal ? k + ' ' + r.metal : r.metal, r.gross ? r.gross + ' g' : '', r.stones].filter(String).join(' · ');
   }
-  function link_(r) { return 'https://wa.me/12127544966?text=' + encodeURIComponent("Hi, I'm interested in SKU " + r.id).replace(/'/g, '%27'); }
+  function link_(r) { return 'https://wa.me/12127544966?text=' + encodeURIComponent("Hi, I'm interested in SKU " + (r.slug || r.id)).replace(/'/g, '%27'); }
   function factsLine_(r) {
     var k = String(r.karat || '').toUpperCase(), st = String(r.stones || '').split('; ').filter(String).map(function (x) {
       var m = x.match(/^(.*?)\s*([\d.]+) ct(.*)$/); return m ? Number(m[2]).toFixed(2) + 'ct ' + m[1].toLowerCase() + (/diamond|stone|sapphire|ruby|emerald|pearl/i.test(m[1]) && Number(m[2]) !== 1 ? 's' : '') : x;
