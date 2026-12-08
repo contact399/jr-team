@@ -126,7 +126,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
 
 <script>
 (function () {
-  var D = { items: [] }, TAB = sessionStorage.getItem('sale_tab') || 'new', cur = null, shots = [], video = null, SEL = {}, Q = '', PF = '';
+  var D = { items: [] }, TAB = sessionStorage.getItem('sale_tab') || 'new', cur = null, shots = [], video = null, SEL = {}, Q = '', PF = '', PH = {}, MORE = 60;
   var run = function (f, a) { return JR.rpc('sale', f, a || []); };
   var $ = function (id) { return document.getElementById(id); };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -162,7 +162,8 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     var h = hint ? '<p class="m" style="font-size:13px;color:var(--muted);margin:0 0 8px">' + esc(hint) + '</p>' : '';
     if (TAB === 'new') { master(list); return; }
     if (!list.length) { $('list').innerHTML = h + '<div class="empty">Nothing here.</div>'; return; }
-    $('list').innerHTML = h + list.map(card).join('');
+    $('list').innerHTML = h + list.slice(0, 200).map(card).join('') + (list.length > 200 ? '<div class="empty">Showing 200 of ' + list.length + '.</div>' : '');
+    setTimeout(fillPhotos, 0);
   }
   function card(i) {
     var meta = [String(i.karat || '').toUpperCase() + ' ' + (i.metal || ''), i.gross ? i.gross + ' g' : '', i.stones].filter(function (x) { return String(x).trim(); }).join(' · ');
@@ -175,7 +176,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     else if (i.decide) a = btn('again', 'Repost 3 more days', 'btn') + btn('return', 'Leave with Unvault', 'btn ghost') + btn('sold', 'Mark sold', 'btn ghost sm');
     else if (i.status === 'sold') a = btn('undo', 'Undo', 'btn ghost sm');
     else if (i.status === 'pass') a = btn('unpick', 'Move back', 'btn ghost sm');
-    return '<div class="card"><div class="it">' + (i.thumb || i.photo ? '<img class="th" loading="lazy" decoding="async" src="' + esc(i.thumb || i.photo) + '" alt="" onerror="this.remove()">' : '') + '<div class="t"><div class="nm">' + esc(i.title || i.name) + '</div>' +
+    return '<div class="card"><div class="it">' + img(i) + '<div class="t"><div class="nm">' + esc(i.title || i.name) + '</div>' +
       '<div class="m">' + esc(meta) + '</div>' + (i.link ? '<div><a class="ph" href="' + esc(i.link) + '" target="_blank" rel="noopener">View Unvault photos ↗</a></div>' : '') + '<div class="m">Ref ' + esc(i.slug || i.id) + ' · added ' + esc(i.added) + (i.note ? ' · ' + esc(i.note) : '') + '</div>' + (tag ? '<div style="margin-top:4px">' + tag + '</div>' : '') + '</div>' +
       '<div class="price">' + money(i.status === 'sold' ? i.soldPrice : i.price) + '<small>Item Value ' + money(i.itemValue) + ' + 10%</small></div></div>' +
       '<div class="acts" data-id="' + esc(i.id) + '">' + a + '</div></div>';
@@ -190,24 +191,46 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     var n = Object.keys(SEL).length;
     $('list').innerHTML = '<div class="find"><label for="q" class="hide">Search</label><input id="q" type="search" placeholder="Search ' + list.length + ' pieces (name, ref, 18k…)" value="' + esc(Q) + '"></div>' +
       (paths.length > 1 ? '<div class="pf" role="group" aria-label="Path">' + [''].concat(paths).map(function (p) { return '<button type="button" data-pf="' + esc(p) + '" aria-pressed="' + (PF === p) + '">' + (p ? esc(p) : 'All') + '</button>'; }).join('') + '</div>' : '') +
-      '<div class="grid">' + shown.map(function (i) {
+      '<p class="m" style="font-size:12px;color:var(--muted);margin:0 0 6px">' + shown.length + ' piece' + (shown.length === 1 ? '' : 's') + (shown.length > MORE ? ', showing ' + MORE : '') + '</p>' +
+      '<div class="grid">' + shown.slice(0, MORE).map(function (i) {
         return '<div class="cell"><button type="button" class="mini" data-id="' + esc(i.id) + '" aria-pressed="' + (!!SEL[i.id]) + '"><span class="ck" aria-hidden="true"></span>' +
-          (i.thumb || i.photo ? '<img class="th" loading="lazy" decoding="async" src="' + esc(i.thumb || i.photo) + '" alt="" onerror="this.remove()">' : '') + '<span class="tg">' + esc([i.path, i.category].filter(String).join(' · ')) + '</span><span class="n">' + esc(i.name) + '</span><span class="s">' + esc([String(i.karat || '').toUpperCase() + (i.metal && i.metal !== 'gold' ? ' ' + i.metal : ''), i.gross ? i.gross + ' g' : ''].filter(function (x) { return String(x).trim(); }).join(' · ')) + '</span>' +
+          img(i) + '<span class="tg">' + esc([i.path, i.category].filter(String).join(' · ')) + '</span><span class="n">' + esc(i.name) + '</span><span class="s">' + esc([String(i.karat || '').toUpperCase() + (i.metal && i.metal !== 'gold' ? ' ' + i.metal : ''), i.gross ? i.gross + ' g' : ''].filter(function (x) { return String(x).trim(); }).join(' · ')) + '</span>' +
           (i.stones ? '<span class="s">' + esc(i.stones) + '</span>' : '') + '<span class="p">' + (i.price ? money(i.price) : 'No value') + '</span></button>' +
           '<button type="button" class="cam" data-cam="' + esc(i.id) + '" aria-label="Photos and video for ' + esc(i.name) + '">📷' + (i.photos ? '<b>' + i.photos + '</b>' : '') + '</button></div>';
       }).join('') + '</div>' + (shown.length ? '' : '<div class="empty">No match.</div>') +
+      (shown.length > MORE ? '<div class="acts" style="justify-content:center"><button type="button" class="btn ghost" data-more="1">Show more (' + (shown.length - MORE) + ' left)</button></div>' : '') +
       (n ? '<div class="sbar" role="region" aria-label="Ticked pieces"><span class="c">' + n + ' ticked</span>' +
         '<button type="button" class="btn ghost sm" data-m="clear">Clear</button><button type="button" class="btn ghost sm" data-m="pass">Not selling</button>' +
         '<button type="button" class="btn sm" data-m="pick">Move to Selected</button></div>' : '');
-    var qi = $('q'); qi.oninput = function () { Q = qi.value; var p = qi.selectionStart; draw(); var x = $('q'); x.focus(); try { x.setSelectionRange(p, p); } catch (e) {} };
+    setTimeout(fillPhotos, 0);
+    var qi = $('q'); qi.oninput = function () { Q = qi.value; MORE = 60; var p = qi.selectionStart; draw(); var x = $('q'); x.focus(); try { x.setSelectionRange(p, p); } catch (e) {} };
+  }
+  /* Photos: the list itself carries no photo links (keeps 5,000+ pieces fast); links for the cards on screen are fetched in batches. */
+  function img(i) {
+    var u = i.thumb || PH[i.id];
+    if (u) return '<img class="th" loading="lazy" decoding="async" src="' + esc(u) + '" alt="" onerror="this.remove()">';
+    return i.hasPhoto ? '<img class="th" data-ph="' + esc(i.id) + '" alt="">' : '';
+  }
+  var phBusy = false;
+  function fillPhotos() {
+    if (phBusy) return;
+    var need = [].slice.call(document.querySelectorAll('img[data-ph]')).map(function (e) { return e.dataset.ph; }).filter(function (id, k, a) { return !PH[id] && a.indexOf(id) === k; }).slice(0, 120);
+    if (!need.length) return;
+    phBusy = true;
+    run('photoUrls', [need]).then(function (m) {
+      phBusy = false; need.forEach(function (id) { PH[id] = m[id] || ''; });
+      [].slice.call(document.querySelectorAll('img[data-ph]')).forEach(function (e) { var u = PH[e.dataset.ph]; if (u) { e.src = u; e.loading = 'lazy'; e.onerror = function () { e.remove(); }; e.removeAttribute('data-ph'); } else if (u === '') e.remove(); });
+      fillPhotos();
+    }, function () { phBusy = false; });
   }
   function btn(act, label, cls) { return '<button type="button" class="' + cls + '" data-a="' + act + '">' + label + '</button>'; }
 
   $('list').addEventListener('click', function (e) {
     var cm = e.target.closest('button[data-cam]');
     if (cm) { var ci = D.items.filter(function (x) { return x.id === cm.dataset.cam; })[0]; if (ci) open(ci); return; }
+    if (e.target.closest('button[data-more]')) { MORE += 120; draw(); return; }
     var pf = e.target.closest('button[data-pf]');
-    if (pf) { PF = pf.dataset.pf; draw(); return; }
+    if (pf) { PF = pf.dataset.pf; MORE = 60; draw(); return; }
     var mi = e.target.closest('.mini');
     if (mi) { var k = mi.dataset.id; if (SEL[k]) delete SEL[k]; else SEL[k] = 1; draw(); return; }
     var mb = e.target.closest('button[data-m]');
@@ -237,12 +260,17 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
   function prompt_(q, d) { return window.prompt(q, d || ''); }
 
   /* ---------- Shoot & Post ---------- */
-  function open(it) {
+  function open(lite) {
+    $('dmsg').innerHTML = ''; $('dt').textContent = lite.title || lite.name; $('po').value = ''; $('shots').innerHTML = ''; $('dlg').showModal();
+    dmsg('Opening…', 'info');
+    run('item', [lite.id]).then(function (full) { dmsg(''); openFull(full); }, function (e) { dmsg(e.message, 'bad'); });
+  }
+  function openFull(it) {
     cur = it; shots = []; video = null; $('shots').innerHTML = ''; $('vidInfo').textContent = ''; $('dmsg').innerHTML = '';
     $('dt').textContent = it.title || it.name;
     $('dsub').innerHTML = '<b>1</b> Take 2–3 photos · <b>2</b> Check price &amp; text · <b>3</b> Post' + (it.link ? ' · <a class="ph" href="' + esc(it.link) + '" target="_blank" rel="noopener">Unvault photos ↗</a>' : '');
     $('pr').value = it.price; $('po').value = it.post || '';
-    $('dlg').showModal();
+    if (!$('dlg').open) $('dlg').showModal();
     if (it.photos) loadSaved(it);
     if (it.videos) $('vidInfo').textContent = 'Video saved (' + it.videos + '). It is added to the WhatsApp share.';
     $('bClr').classList.toggle('hide', !it.photos);
@@ -349,8 +377,8 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
 
   /* ---------- import + email ---------- */
   $('bImport').onclick = function () { var b = this; busy(b, true, 'Checking email…'); run('importGmail').then(function (r) { busy(b, false); TAB = 'new'; load(r); }, function (e) { busy(b, false); note(e.message, 'bad'); }); };
-  /* The big Unvault "distribution in progress" export (17 MB) is cut down on this phone to the pieces already on the list,
-     so only a few hundred rows (photo link, ref, stones) are sent. */
+  /* The big Unvault "distribution in progress" export (17 MB): this phone keeps only the columns the sale needs
+     (no seller names or emails) before sending. Every piece is added; pieces already listed get photo, ref and stones. */
   function parseCsv(t) {
     var out = [], row = [], cur = '', q = false; t = t.replace(/^\uFEFF/, '');
     for (var i = 0; i < t.length; i++) { var c = t[i];
@@ -363,9 +391,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
   function compact(t) {
     if (t.slice(0, 3000).indexOf('Distribution Stage') < 0) return t;
     var rows = parseCsv(t), h = rows[0], keep = h.map(function (c, i) { return /^(Slug|Order Short ID|Item Name|Item Photo|Item Value|Metal Type|Purity\/Karat|Gross Weight|Distribution Stage)$|^Stone \d (Type|Origin|Total Carat)$/.test(c) ? i : -1; }).filter(function (i) { return i >= 0; });
-    var oi = h.indexOf('Order Short ID'), orders = {}; D.items.forEach(function (i) { orders[String(i.order).toUpperCase()] = 1; });
-    var body = rows.slice(1).filter(function (r) { return orders[String(r[oi] || '').toUpperCase()]; });
-    if (!D.items.length) throw new Error('Upload the sort master first, then this file to add photos.');
+    var body = rows.slice(1).filter(function (r) { return r.length > 3; });   // all pieces; seller name/email columns are dropped here
     return [keep.map(function (i) { return h[i]; })].concat(body.map(function (r) { return keep.map(function (i) { return r[i]; }); })).map(function (r) { return r.map(csvCell).join(','); }).join('\n');
   }
   $('fCsv').onchange = function () {
