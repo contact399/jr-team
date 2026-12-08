@@ -171,8 +171,8 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     else if (i.decide) a = btn('again', 'Repost 3 more days', 'btn') + btn('return', 'Leave with Unvault', 'btn ghost') + btn('sold', 'Mark sold', 'btn ghost sm');
     else if (i.status === 'sold') a = btn('undo', 'Undo', 'btn ghost sm');
     else if (i.status === 'pass') a = btn('unpick', 'Move back', 'btn ghost sm');
-    return '<div class="card"><div class="it">' + (i.thumb ? '<img class="th" src="' + i.thumb + '" alt="">' : '') + '<div class="t"><div class="nm">' + esc(i.title || i.name) + '</div>' +
-      '<div class="m">' + esc(meta) + '</div>' + (i.link ? '<div><a class="ph" href="' + esc(i.link) + '" target="_blank" rel="noopener">View Unvault photos ↗</a></div>' : '') + '<div class="m">Ref ' + esc(i.id) + ' · added ' + esc(i.added) + (i.note ? ' · ' + esc(i.note) : '') + '</div>' + (tag ? '<div style="margin-top:4px">' + tag + '</div>' : '') + '</div>' +
+    return '<div class="card"><div class="it">' + (i.thumb || i.photo ? '<img class="th" loading="lazy" decoding="async" src="' + esc(i.thumb || i.photo) + '" alt="" onerror="this.remove()">' : '') + '<div class="t"><div class="nm">' + esc(i.title || i.name) + '</div>' +
+      '<div class="m">' + esc(meta) + '</div>' + (i.link ? '<div><a class="ph" href="' + esc(i.link) + '" target="_blank" rel="noopener">View Unvault photos ↗</a></div>' : '') + '<div class="m">Ref ' + esc(i.slug || i.id) + ' · added ' + esc(i.added) + (i.note ? ' · ' + esc(i.note) : '') + '</div>' + (tag ? '<div style="margin-top:4px">' + tag + '</div>' : '') + '</div>' +
       '<div class="price">' + money(i.status === 'sold' ? i.soldPrice : i.price) + '<small>Item Value ' + money(i.itemValue) + ' + 10%</small></div></div>' +
       '<div class="acts" data-id="' + esc(i.id) + '">' + a + '</div></div>';
   }
@@ -188,7 +188,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
       (paths.length > 1 ? '<div class="pf" role="group" aria-label="Path">' + [''].concat(paths).map(function (p) { return '<button type="button" data-pf="' + esc(p) + '" aria-pressed="' + (PF === p) + '">' + (p ? esc(p) : 'All') + '</button>'; }).join('') + '</div>' : '') +
       '<div class="grid">' + shown.map(function (i) {
         return '<button type="button" class="mini" data-id="' + esc(i.id) + '" aria-pressed="' + (!!SEL[i.id]) + '"><span class="ck" aria-hidden="true"></span>' +
-          (i.thumb ? '<img class="th" src="' + i.thumb + '" alt="">' : '') + '<span class="tg">' + esc([i.path, i.category].filter(String).join(' · ')) + '</span><span class="n">' + esc(i.name) + '</span><span class="s">' + esc([String(i.karat || '').toUpperCase() + (i.metal && i.metal !== 'gold' ? ' ' + i.metal : ''), i.gross ? i.gross + ' g' : ''].filter(function (x) { return String(x).trim(); }).join(' · ')) + '</span>' +
+          (i.thumb || i.photo ? '<img class="th" loading="lazy" decoding="async" src="' + esc(i.thumb || i.photo) + '" alt="" onerror="this.remove()">' : '') + '<span class="tg">' + esc([i.path, i.category].filter(String).join(' · ')) + '</span><span class="n">' + esc(i.name) + '</span><span class="s">' + esc([String(i.karat || '').toUpperCase() + (i.metal && i.metal !== 'gold' ? ' ' + i.metal : ''), i.gross ? i.gross + ' g' : ''].filter(function (x) { return String(x).trim(); }).join(' · ')) + '</span>' +
           (i.stones ? '<span class="s">' + esc(i.stones) + '</span>' : '') + '<span class="p">' + (i.price ? money(i.price) : 'No value') + '</span></button>';
       }).join('') + '</div>' + (shown.length ? '' : '<div class="empty">No match.</div>') +
       (n ? '<div class="sbar" role="region" aria-label="Ticked pieces"><span class="c">' + n + ' ticked</span>' +
@@ -306,9 +306,29 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
 
   /* ---------- import + email ---------- */
   $('bImport').onclick = function () { var b = this; busy(b, true, 'Checking email…'); run('importGmail').then(function (r) { busy(b, false); TAB = 'new'; load(r); }, function (e) { busy(b, false); note(e.message, 'bad'); }); };
+  /* The big Unvault "distribution in progress" export (17 MB) is cut down on this phone to the pieces already on the list,
+     so only a few hundred rows (photo link, ref, stones) are sent. */
+  function parseCsv(t) {
+    var out = [], row = [], cur = '', q = false; t = t.replace(/^\uFEFF/, '');
+    for (var i = 0; i < t.length; i++) { var c = t[i];
+      if (q) { if (c === '"') { if (t[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; continue; }
+      if (c === '"') q = true; else if (c === ',') { row.push(cur); cur = ''; }
+      else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; row.push(cur); out.push(row); row = []; cur = ''; } else cur += c; }
+    if (cur || row.length) { row.push(cur); out.push(row); } return out;
+  }
+  function csvCell(v) { v = String(v == null ? '' : v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+  function compact(t) {
+    if (t.slice(0, 3000).indexOf('Distribution Stage') < 0) return t;
+    var rows = parseCsv(t), h = rows[0], keep = h.map(function (c, i) { return /^(Slug|Order Short ID|Item Name|Item Photo|Item Value|Metal Type|Purity\/Karat|Gross Weight|Distribution Stage)$|^Stone \d (Type|Origin|Total Carat)$/.test(c) ? i : -1; }).filter(function (i) { return i >= 0; });
+    var oi = h.indexOf('Order Short ID'), orders = {}; D.items.forEach(function (i) { orders[String(i.order).toUpperCase()] = 1; });
+    var body = rows.slice(1).filter(function (r) { return orders[String(r[oi] || '').toUpperCase()]; });
+    if (!D.items.length) throw new Error('Upload the sort master first, then this file to add photos.');
+    return [keep.map(function (i) { return h[i]; })].concat(body.map(function (r) { return keep.map(function (i) { return r[i]; }); })).map(function (r) { return r.map(csvCell).join(','); }).join('\n');
+  }
   $('fCsv').onchange = function () {
     var f = (this.files || [])[0]; this.value = ''; if (!f) return;
-    f.text().then(function (t) { return run('importCsv', [t, f.name]); }).then(function (r) { TAB = 'new'; load(r); }, function (e) { note(e.message, 'bad'); });
+    note('Reading ' + f.name + '…', 'info');
+    f.text().then(function (t) { return run('importCsv', [compact(t), f.name]); }).then(function (r) { TAB = 'new'; load(r); }, function (e) { note(e.message, 'bad'); });
   };
   $('bSaveDl').onclick = function () { var b = this; busy(b, true); run('setDealers', [$('dl').value]).then(function (r) { busy(b, false); load(r); note('Dealer list saved: ' + r.dealers + ' emails.'); }, function (e) { busy(b, false); note(e.message, 'bad'); }); };
   $('bTest').onclick = function () { var b = this; busy(b, true); run('testEmail').then(function (r) { busy(b, false); note(r.msg); }, function (e) { busy(b, false); note(e.message, 'bad'); }); };
