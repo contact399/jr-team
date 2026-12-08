@@ -21,7 +21,7 @@ var MOD_SALE = (function () {
   var MARKUP = 1.10, DAYS = 3, FROM = 'jupiterrain@unvault.co';
   var COLS = ['id', 'order', 'added', 'source', 'name', 'metal', 'karat', 'gross', 'net', 'stones', 'itemValue', 'offer', 'price',
               'status', 'title', 'post', 'photos', 'postedAt', 'postedBy', 'emailedAt', 'soldAt', 'soldTo', 'soldPrice', 'note', 'updated',
-              'link', 'path', 'category'];
+              'link', 'path', 'category', 'thumb'];
   // status: new | pick | live | sold | pass   ("Unsold – decide" = live and past the 3-day mark)
 
   // Own lock (user lock = this API's account), so W&W Sale never waits behind Tasks, Bins, Melt etc.
@@ -88,7 +88,7 @@ var MOD_SALE = (function () {
       title: r.title, post: r.post, photos: String(r.photos || '').split(',').filter(String).length,
       postedAt: fmt_(r.postedAt), postedBy: r.postedBy, emailed: !!r.emailedAt, emailedAt: fmt_(r.emailedAt),
       soldAt: fmt_(r.soldAt, 'MMM d'), soldTo: r.soldTo, soldPrice: num_(r.soldPrice), note: r.note,
-      link: String(r.link || ''), path: String(r.path || ''), category: String(r.category || '')
+      link: String(r.link || ''), path: String(r.path || ''), category: String(r.category || ''), thumb: String(r.thumb || '')
     };
   }
   function boot() {
@@ -285,6 +285,7 @@ var MOD_SALE = (function () {
       if (f.price != null && num_(f.price) > 0) r.price = Math.round(num_(f.price));
       if (f.post != null) r.post = String(f.post).slice(0, 1500);
       if (f.title != null) r.title = txt_(f.title, 120);
+      if (f.thumb) r.thumb = /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(f.thumb) ? String(f.thumb).slice(0, 45000) : r.thumb;
       if (!r.post) throw new Error('Write the post first.');
       if (r.status !== 'live') { r.status = 'live'; r.postedAt = now_(); r.postedBy = JR__name; }
       write_(r); return pub_(r);
