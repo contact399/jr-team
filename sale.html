@@ -12,10 +12,10 @@
   --ok:#1d7a46;--ok-soft:#e3f3e9;--warn:#8a4b00;--warn-soft:#fdf0dc;--bad:#b3261e;--bad-soft:#fbe6e4}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Public Sans",-apple-system,system-ui,sans-serif;overflow-x:hidden}
-header{padding:14px 14px 4px;max-width:1000px;margin:0 auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{padding:14px 14px 4px;max-width:1280px;margin:0 auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 header h1{margin:0;font:600 26px "Cormorant Garamond",Georgia,serif}
 header .sp{flex:1}
-main{padding:0 12px calc(90px + env(safe-area-inset-bottom,0px));max-width:1000px;margin:0 auto}
+main{padding:0 12px calc(90px + env(safe-area-inset-bottom,0px));max-width:1280px;margin:0 auto}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--acc);border-radius:10px;background:var(--acc);color:#fff;font:600 15px inherit;font-family:inherit;padding:10px 14px;min-height:44px;cursor:pointer}
 .btn.ghost{background:var(--card);color:var(--acc);border-color:var(--line)}
 .btn.gold{background:var(--gold);border-color:var(--gold)}
@@ -55,7 +55,26 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .spin{display:inline-block;width:16px;height:16px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:s .8s linear infinite}
 @keyframes s{to{transform:rotate(1turn)}}
 .hide{display:none!important}
-.find{margin:0 0 8px}
+.find{margin:0 0 8px;display:flex;gap:8px}.find input{flex:1}
+.mlay{display:grid;grid-template-columns:230px minmax(0,1fr);gap:14px;align-items:start}
+.side{position:sticky;top:8px;max-height:calc(100vh - 16px);overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px 8px 12px}
+.side .sh{display:flex;align-items:center;justify-content:space-between;padding:6px 4px}
+.side .sh b{font:600 18px "Cormorant Garamond",Georgia,serif}
+.sg h3{font:700 11px/1.2 "Public Sans",system-ui,sans-serif;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin:12px 6px 4px}
+.sopts button{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;text-align:left;border:0;background:none;padding:7px 8px;border-radius:8px;font:inherit;font-size:14px;color:var(--ink);cursor:pointer;min-height:36px}
+.sopts button:hover{background:var(--gold-soft)}
+.sopts button[aria-pressed=true]{background:var(--acc);color:#fff}
+.sopts .ct{opacity:.7;font-size:12px;font-variant-numeric:tabular-nums}
+.sopts.long{max-height:260px;overflow:auto}
+.fbtn,.side .x{display:none}
+.scrim{display:none}
+@media (max-width:760px){
+  .mlay{grid-template-columns:1fr}
+  .side{position:fixed;left:0;top:0;bottom:0;width:min(310px,86vw);max-height:none;border-radius:0 14px 14px 0;z-index:60;transform:translateX(-105%);transition:transform .2s;padding-top:calc(6px + env(safe-area-inset-top,0px))}
+  .side.open{transform:none;box-shadow:0 0 40px rgba(0,0,0,.25)}
+  .scrim.open{display:block;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:55}
+  .fbtn,.side .x{display:inline-flex}
+}
 .pf{display:flex;gap:6px;overflow-x:auto;margin:0 0 8px}.pf button{flex:0 0 auto;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:5px 11px;font:600 13px inherit;font-family:inherit;color:var(--ink);cursor:pointer;min-height:34px}
 .pf button[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:#fff}
 .mini img.th,.it img.th{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;background:var(--gold-soft);display:block}
@@ -127,7 +146,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
 
 <script>
 (function () {
-  var D = { items: [] }, TAB = sessionStorage.getItem('sale_tab') || 'new', cur = null, shots = [], video = null, SEL = {}, Q = '', PF = '', PH = {}, MORE = 60, CF = '', VF = '', SORT = '', KF = '', BF = '';
+  var D = { items: [] }, TAB = sessionStorage.getItem('sale_tab') || 'new', cur = null, shots = [], video = null, SEL = {}, Q = '', PF = '', PH = {}, MORE = 60, CF = '', VF = '', SORT = '', KF = '', BF = '', SIDE = false;
   var run = function (f, a) { return JR.rpc('sale', f, a || []); };
   var $ = function (id) { return document.getElementById(id); };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -216,15 +235,26 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     var q = Q.toLowerCase(), shown = list.filter(function (i) { return (!PF || i.path === PF) && (!CF || catOf(i) === CF) && (!KF || ktOf(i) === KF) && inB(i) && inV(Number(i.price) || 0) && (!q || [i.name, i.id, i.slug, i.karat, i.metal, i.stones, i.category].join(' ').toLowerCase().indexOf(q) >= 0); });
     if (SORT === 'hi') shown.sort(function (a, b) { return (b.price || 0) - (a.price || 0); });
     else if (SORT === 'lo') shown.sort(function (a, b) { return (a.price || 1e12) - (b.price || 1e12); });
-    var chip = function (attr, val, cur, label) { return '<button type="button" data-' + attr + '="' + esc(val) + '" aria-pressed="' + (cur === val) + '">' + label + '</button>'; };
+    var nKt = {}, nCat = {}, nV = { u250: 0, u500: 0, u1k: 0, u2500: 0, o2500: 0, none: 0 }, nP = {};
+    list.forEach(function (i) {
+      var k = ktOf(i); nKt[k] = (nKt[k] || 0) + 1; var c = catOf(i); nCat[c] = (nCat[c] || 0) + 1; nP[i.path || ''] = (nP[i.path || ''] || 0) + 1;
+      var p = Number(i.price) || 0; Object.keys(VR).forEach(function (v) { var r = VR[v]; if (v === 'none' ? !p : p >= r[0] && p < r[1]) nV[v]++; });
+    });
+    var opt = function (attr, val, cur, label, count) { return '<button type="button" data-' + attr + '="' + esc(val) + '" aria-pressed="' + (cur === val) + '"><span>' + label + '</span>' + (count != null ? '<span class="ct">' + count + '</span>' : '') + '</button>'; };
+    var grp = function (title, inner, long) { return '<div class="sg"><h3>' + title + '</h3><div class="sopts' + (long ? ' long' : '') + '">' + inner + '</div></div>'; };
+    var active = [PF, CF, KF, BF, VF].filter(String).length;
+    var side = '<aside class="side' + (SIDE ? ' open' : '') + '" aria-label="Filters"><div class="sh"><b>Filters</b><span>' +
+        (active ? '<button type="button" class="btn ghost sm" data-clearf="1">Clear all</button> ' : '') + '<button type="button" class="btn ghost sm x" data-side="close" aria-label="Close filters">✕</button></span></div>' +
+      grp('Sort', opt('so', '', SORT, 'Newest') + opt('so', 'hi', SORT, 'Price: high to low') + opt('so', 'lo', SORT, 'Price: low to high')) +
+      grp('Type', opt('cf', '', CF, 'All types', list.length) + cats.map(function (c) { return opt('cf', c, CF, esc(c), nCat[c]); }).join('')) +
+      grp('Karat', opt('kf', '', KF, 'Any karat') + KTS.filter(function (k) { return nKt[k]; }).map(function (k) { return opt('kf', k, KF, k, nKt[k]); }).join('')) +
+      grp('Value', opt('vf', '', VF, 'Any value') + [['u250', 'Under $250'], ['u500', '$250–500'], ['u1k', '$500–1,000'], ['u2500', '$1,000–2,500'], ['o2500', '$2,500+'], ['none', 'No value']].map(function (v) { return opt('vf', v[0], VF, v[1], nV[v[0]]); }).join('')) +
+      (brands.length ? grp('Brand', opt('bf', '', BF, 'Any brand') + opt('bf', '*', BF, 'All branded', brands.reduce(function (t, b) { return t + bc[b]; }, 0)) + brands.map(function (b) { return opt('bf', b, BF, esc(b), bc[b]); }).join(''), true) : '') +
+      (paths.length > 1 ? grp('List', opt('pf', '', PF, 'All lists') + paths.map(function (p) { return opt('pf', p, PF, esc(p), nP[p]); }).join('')) : '') +
+      '</aside><div class="scrim' + (SIDE ? ' open' : '') + '" data-side="close"></div>';
     var n = Object.keys(SEL).length;
-    $('list').innerHTML = '<div class="find"><label for="q" class="hide">Search</label><input id="q" type="search" placeholder="Search ' + list.length + ' pieces (SKU, name, 18k…)" value="' + esc(Q) + '"></div>' +
-      '<div class="pf" role="group" aria-label="Type">' + chip('cf', '', CF, 'All types') + cats.map(function (c) { return chip('cf', c, CF, esc(c)); }).join('') + '</div>' +
-      '<div class="pf" role="group" aria-label="Karat">' + chip('kf', '', KF, 'Any karat') + KTS.map(function (k) { return chip('kf', k, KF, k); }).join('') + '</div>' +
-      (brands.length ? '<div class="pf" role="group" aria-label="Brand">' + chip('bf', '', BF, 'Any brand') + chip('bf', '*', BF, 'All branded (' + brands.reduce(function (t, b) { return t + bc[b]; }, 0) + ')') + brands.map(function (b) { return chip('bf', b, BF, esc(b) + ' (' + bc[b] + ')'); }).join('') + '</div>' : '') +
-      '<div class="pf" role="group" aria-label="Value">' + chip('vf', '', VF, 'Any value') + chip('vf', 'u250', VF, 'Under $250') + chip('vf', 'u500', VF, '$250–500') + chip('vf', 'u1k', VF, '$500–1,000') + chip('vf', 'u2500', VF, '$1,000–2,500') + chip('vf', 'o2500', VF, '$2,500+') + chip('vf', 'none', VF, 'No value') +
-        '<span style="flex:0 0 8px"></span>' + chip('so', '', SORT, 'Newest') + chip('so', 'hi', SORT, 'Price ↓') + chip('so', 'lo', SORT, 'Price ↑') + '</div>' +
-      (paths.length > 1 ? '<div class="pf" role="group" aria-label="Path">' + [''].concat(paths).map(function (p) { return '<button type="button" data-pf="' + esc(p) + '" aria-pressed="' + (PF === p) + '">' + (p ? esc(p) : 'All lists') + '</button>'; }).join('') + '</div>' : '') +
+    $('list').innerHTML = '<div class="mlay">' + side + '<div class="mmain">' +
+      '<div class="find"><button type="button" class="btn ghost sm fbtn" data-side="open">☰ Filters' + (active ? ' (' + active + ')' : '') + '</button><label for="q" class="hide">Search</label><input id="q" type="search" placeholder="Search ' + list.length + ' pieces (SKU, name, 18k…)" value="' + esc(Q) + '"></div>' +
       '<p class="m" style="font-size:12px;color:var(--muted);margin:0 0 6px">' + shown.length + ' piece' + (shown.length === 1 ? '' : 's') + (shown.length > MORE ? ', showing ' + MORE : '') + '</p>' +
       '<div class="grid">' + shown.slice(0, MORE).map(function (i) {
         return '<div class="cell"><button type="button" class="mini" data-id="' + esc(i.id) + '" aria-pressed="' + (!!SEL[i.id]) + '"><span class="ck" aria-hidden="true"></span>' +
@@ -232,7 +262,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
           (i.stones ? '<span class="s">' + esc(i.stones) + '</span>' : '') + '<span class="p">' + (i.price ? money(i.price) : 'No value') + '</span></button>' +
           '<button type="button" class="cam" data-cam="' + esc(i.id) + '" aria-label="Photos and video for ' + esc(i.name) + '">📷' + (i.photos ? '<b>' + i.photos + '</b>' : '') + '</button></div>';
       }).join('') + '</div>' + (shown.length ? '' : '<div class="empty">No match.</div>') +
-      (shown.length > MORE ? '<div class="acts" style="justify-content:center"><button type="button" class="btn ghost" data-more="1">Show more (' + (shown.length - MORE) + ' left)</button></div>' : '') +
+      (shown.length > MORE ? '<div class="acts" style="justify-content:center"><button type="button" class="btn ghost" data-more="1">Show more (' + (shown.length - MORE) + ' left)</button></div>' : '') + '</div></div>' +
       (n ? '<div class="sbar" role="region" aria-label="Ticked pieces"><span class="c">' + n + ' ticked</span>' +
         '<button type="button" class="btn ghost sm" data-m="clear">Clear</button><button type="button" class="btn ghost sm" data-m="pass">Not selling</button>' +
         '<button type="button" class="btn sm" data-m="pick">Move to Selected</button></div>' : '');
@@ -263,6 +293,8 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     var cm = e.target.closest('button[data-cam]');
     if (cm) { var ci = D.items.filter(function (x) { return x.id === cm.dataset.cam; })[0]; if (ci) open(ci); return; }
     if (e.target.closest('button[data-more]')) { MORE += 120; draw(); return; }
+    var sd = e.target.closest('[data-side]'); if (sd) { SIDE = sd.dataset.side === 'open'; draw(); return; }
+    if (e.target.closest('button[data-clearf]')) { PF = CF = KF = BF = VF = ''; MORE = 60; draw(); return; }
     var pf = e.target.closest('button[data-pf]');
     if (pf) { PF = pf.dataset.pf; MORE = 60; draw(); return; }
     var kfb = e.target.closest('button[data-kf]'); if (kfb) { KF = kfb.dataset.kf; MORE = 60; draw(); return; }
