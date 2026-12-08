@@ -21,7 +21,7 @@ var MOD_SALE = (function () {
   var MARKUP = 1.10, DAYS = 3, FROM = 'jupiterrain@unvault.co';
   var COLS = ['id', 'order', 'added', 'source', 'name', 'metal', 'karat', 'gross', 'net', 'stones', 'itemValue', 'offer', 'price',
               'status', 'title', 'post', 'photos', 'postedAt', 'postedBy', 'emailedAt', 'soldAt', 'soldTo', 'soldPrice', 'note', 'updated',
-              'link', 'path', 'category', 'thumb', 'photo', 'slug'];
+              'link', 'path', 'category', 'thumb', 'photo', 'slug', 'videos'];
   // status: new | pick | live | sold | pass   ("Unsold – decide" = live and past the 3-day mark)
 
   // Own lock (user lock = this API's account), so W&W Sale never waits behind Tasks, Bins, Melt etc.
@@ -88,7 +88,7 @@ var MOD_SALE = (function () {
       title: r.title, post: r.post, photos: String(r.photos || '').split(',').filter(String).length,
       postedAt: fmt_(r.postedAt), postedBy: r.postedBy, emailed: !!r.emailedAt, emailedAt: fmt_(r.emailedAt),
       soldAt: fmt_(r.soldAt, 'MMM d'), soldTo: r.soldTo, soldPrice: num_(r.soldPrice), note: r.note,
-      link: String(r.link || ''), path: String(r.path || ''), category: String(r.category || ''), thumb: String(r.thumb || ''), photo: String(r.photo || ''), slug: String(r.slug || '')
+      link: String(r.link || ''), path: String(r.path || ''), category: String(r.category || ''), thumb: String(r.thumb || ''), photo: String(r.photo || ''), slug: String(r.slug || ''), videos: String(r.videos || '').split(',').filter(String).length
     };
   }
   function boot() {
@@ -235,17 +235,67 @@ var MOD_SALE = (function () {
   }
 
   /* ---- photos (kept private in Drive; used for the email) ---- */
-  function addPhotos(id, list) {
-    list = Array.isArray(list) ? list.slice(0, 6) : [];
+  /** Saves photos to the piece as soon as they are taken. opts.append keeps the earlier ones; opts.thumb = small square for the card. */
+  function addPhotos(id, list, opts) {
+    opts = opts || {};
+    list = Array.isArray(list) ? list.slice(0, 10) : [];
     if (!list.length) throw new Error('Take at least one photo.');
-    var r = find_(id), fol = folder_(), ids = [];
+    var r = find_(id), fol = folder_(), ids = [], stamp = Date.now();
     list.forEach(function (b64, i) {
       b64 = String(b64 || '').replace(/^data:image\/\w+;base64,/, '');
       if (b64.length > 4 * 1024 * 1024) throw new Error('A photo is too large.');
-      var blob = Utilities.newBlob(Utilities.base64Decode(b64), 'image/jpeg', r.id + '-' + (i + 1) + '.jpg');
+      var blob = Utilities.newBlob(Utilities.base64Decode(b64), 'image/jpeg', (r.slug || r.id) + '-' + stamp + '-' + (i + 1) + '.jpg');
       ids.push(fol.createFile(blob).getId());
     });
-    return lock_(function () { var x = find_(id); x.photos = ids.join(','); write_(x); return pub_(x); });
+    return lock_(function () {
+      var x = find_(id), old = opts.append ? String(x.photos || '').split(',').filter(String) : [];
+      x.photos = old.concat(ids).slice(-10).join(',');
+      if (opts.thumb && /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(opts.thumb) && (!x.thumb || !opts.append)) x.thumb = String(opts.thumb).slice(0, 45000);
+      write_(x); return pub_(x);
+    });
+  }
+  function clearPhotos(id) {
+    return lock_(function () { var x = find_(id); x.photos = ''; x.thumb = ''; write_(x); return pub_(x); });
+  }
+
+  /* ---- videos: sent from the phone in 4 MB pieces straight into Drive (resumable upload), so long clips don't fail ---- */
+  var CHUNK = 4 * 1024 * 1024;
+  function startVideo(id, size, mime) {
+    var r = find_(id); size = Number(size) || 0; mime = /^video\/[\w.+-]+$/.test(String(mime)) ? String(mime) : 'video/mp4';
+    if (size <= 0) throw new Error('Empty video.');
+    if (size > 300 * 1024 * 1024) throw new Error('Video is over 300 MB. Record a shorter clip.');
+    var ext = (mime.split('/')[1] || 'mp4').replace('quicktime', 'mov');
+    var res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id', {
+      method: 'post', contentType: 'application/json; charset=UTF-8', muteHttpExceptions: true,
+      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(size) },
+      payload: JSON.stringify({ name: (r.slug || r.id) + '-' + Date.now() + '.' + ext, parents: [folder_().getId()] }) });
+    var url = (res.getHeaders() || {}).Location || (res.getHeaders() || {}).location;
+    if (res.getResponseCode() !== 200 || !url) throw new Error('Could not start the video upload (' + res.getResponseCode() + ').');
+    var up = Utilities.getUuid();
+    CacheService.getScriptCache().put('salevid_' + up, JSON.stringify({ url: url, id: String(r.id), size: size, mime: mime }), 21600);
+    return { upload: up, chunk: CHUNK };
+  }
+  function videoChunk(up, b64, start) {
+    var c = JSON.parse(CacheService.getScriptCache().get('salevid_' + String(up)) || 'null');
+    if (!c) throw new Error('Video upload expired. Pick the video again.');
+    var bytes = Utilities.base64Decode(String(b64 || '')); start = Number(start) || 0;
+    if (!bytes.length || bytes.length > CHUNK) throw new Error('Bad video piece.');
+    var end = start + bytes.length - 1;
+    var res = UrlFetchApp.fetch(c.url, { method: 'put', muteHttpExceptions: true, contentType: c.mime,
+      headers: { 'Content-Range': 'bytes ' + start + '-' + end + '/' + c.size }, payload: bytes });
+    var code = res.getResponseCode();
+    if (code === 308) return { next: end + 1 };
+    if (code !== 200 && code !== 201) throw new Error('Video upload failed (' + code + '). Try again.');
+    var fid = JSON.parse(res.getContentText()).id;
+    CacheService.getScriptCache().remove('salevid_' + String(up));
+    return lock_(function () { var x = find_(c.id); x.videos = String(x.videos || '').split(',').filter(String).concat([fid]).slice(-3).join(','); write_(x); var o = pub_(x); o.done = true; return o; });
+  }
+  /** Latest saved video, for sharing from a phone that did not record it (up to 40 MB). */
+  function video(id) {
+    var ids = String(find_(id).videos || '').split(',').filter(String); if (!ids.length) throw new Error('No video saved.');
+    var f = DriveApp.getFileById(ids[ids.length - 1]);
+    if (f.getSize() > 40 * 1024 * 1024) throw new Error('The saved video is too big to send back to the phone. Share it from the phone that recorded it.');
+    return { b64: Utilities.base64Encode(f.getBlob().getBytes()), mime: f.getMimeType(), name: f.getName() };
   }
 
   /* ---- the post text (Claude from the test results; plain template without a key) ---- */
@@ -345,6 +395,7 @@ var MOD_SALE = (function () {
   function emailHtml_(list, inline) {
     var cards = list.map(function (r, i) {
       var ids = String(r.photos || '').split(',').filter(String), img = '';
+      if (!ids[0] && /^https:\/\//.test(String(r.photo || ''))) img = '<img src="' + esc_(r.photo) + '" width="280" style="width:280px;max-width:100%;border-radius:8px;display:block;margin-bottom:8px" alt="">';
       if (ids[0]) { try { inline['p' + i] = DriveApp.getFileById(ids[0]).getBlob().setName('p' + i + '.jpg'); img = '<img src="cid:p' + i + '" width="280" style="width:280px;max-width:100%;border-radius:8px;display:block;margin-bottom:8px" alt="">'; } catch (e) {} }
       return '<td style="vertical-align:top;padding:10px;width:50%">' + img +
         '<div style="font:600 16px Georgia,serif;color:#1C2420">' + esc_(r.title || r.name) + '</div>' +
@@ -391,13 +442,13 @@ var MOD_SALE = (function () {
   }
 
   return { boot: boot, importGmail: importGmail, importCsv: importCsv, pick: pick, pickMany: pickMany, save: save, addPhotos: addPhotos, describe: describe,
-           post: post, sold: sold, undo: undo, decide: decide, photo: photo, setDealers: setDealers, sendEmail: sendEmail, testEmail: testEmail,
+           post: post, sold: sold, undo: undo, decide: decide, photo: photo, clearPhotos: clearPhotos, startVideo: startVideo, videoChunk: videoChunk, video: video, setDealers: setDealers, sendEmail: sendEmail, testEmail: testEmail,
            _auto: function () { JR__name = 'Karan'; return sendEmail(true); }, _ss: ss_ };
 })();
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_SALE_MOD_ = { who: ['Karan', 'Leo'],
-  pub: ['boot', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'setDealers', 'sendEmail', 'testEmail'] };
+  pub: ['boot', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'clearPhotos', 'startVideo', 'videoChunk', 'video', 'setDealers', 'sendEmail', 'testEmail'] };
 JR_MODS.sale = JR_SALE_MOD_;
 var JR_route_before_sale_ = JR_route_;
 JR_route_ = function (q) {

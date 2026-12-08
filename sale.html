@@ -108,6 +108,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     </div>
     <div class="shots" id="shots"></div>
     <div class="m" id="vidInfo" style="font-size:13px;color:var(--muted)"></div>
+    <div class="acts" style="margin-top:4px"><button class="btn ghost sm" id="bClr" type="button">Remove saved photos</button></div>
     <div id="dmsg"></div>
     <label for="pr">Trade price (USD)</label><input id="pr" inputmode="decimal">
     <label for="po">Post text (Claude writes it from the test results; edit if needed)</label><textarea id="po"></textarea>
@@ -116,7 +117,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
       <button class="btn ghost sm" id="bRe" type="button">Rewrite text</button>
       <button class="btn ghost sm" id="bCopy" type="button">Copy text</button>
     </div>
-    <p class="m" style="font-size:12px;color:var(--muted);margin-top:10px">“Post to WhatsApp” opens the share menu with the photos and text: choose WhatsApp, then the <b>Worth and Weight</b> channel. The piece is also added to today's 5 PM email.</p>
+    <p class="m" style="font-size:12px;color:var(--muted);margin-top:10px">Photos and videos are saved to this piece as soon as you take them (private Drive folder), so they are ready for WhatsApp and the email. “Post to WhatsApp” opens the share menu with the photos and text: choose WhatsApp, then the <b>Worth and Weight</b> channel. The piece is also added to today's 5 PM email.</p>
   </div>
 </dialog>
 
@@ -236,11 +237,13 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     $('dsub').innerHTML = '<b>1</b> Take 2–3 photos · <b>2</b> Check price &amp; text · <b>3</b> Post' + (it.link ? ' · <a class="ph" href="' + esc(it.link) + '" target="_blank" rel="noopener">Unvault photos ↗</a>' : '');
     $('pr').value = it.price; $('po').value = it.post || '';
     $('dlg').showModal();
-    if (it.photos && it.status === 'live') loadSaved(it);
+    if (it.photos) loadSaved(it);
+    if (it.videos) $('vidInfo').textContent = 'Video saved (' + it.videos + '). It is added to the WhatsApp share.';
+    $('bClr').classList.toggle('hide', !it.photos);
     if (!it.post) write();
   }
   function loadSaved(it) {
-    for (var n = 0; n < Math.min(it.photos, 3); n++) (function (n) {
+    for (var n = 0; n < Math.min(it.photos, 6); n++) (function (n) {
       run('photo', [it.id, n]).then(function (r) { addShot('data:image/jpeg;base64,' + r.b64, true); });
     })(n);
   }
@@ -264,12 +267,43 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
       img.onerror = function () { no(new Error('Could not read that photo.')); }; img.src = u;
     });
   }
+  /* Every photo is saved to the piece (private Drive folder) the moment it is taken. */
   $('fPh').onchange = function () {
-    var fs = [].slice.call(this.files || []); this.value = '';
-    if (shots.some(function (s) { return s.saved; })) { shots = []; $('shots').innerHTML = ''; }
-    Promise.all(fs.slice(0, 6 - shots.length).map(shrink)).then(function (urls) { urls.forEach(function (u) { addShot(u); }); }, function (e) { dmsg(e.message, 'bad'); });
+    var fs = [].slice.call(this.files || []); this.value = ''; if (!fs.length) return;
+    var room = Math.max(0, 10 - shots.length); if (!room) { dmsg('10 photos is the most per piece.', 'bad'); return; }
+    var first = !shots.length, it = cur;
+    dmsg('Saving photo' + (fs.length > 1 ? 's' : '') + '…', 'info');
+    Promise.all(fs.slice(0, room).map(shrink)).then(function (urls) {
+      urls.forEach(function (u) { addShot(u); });
+      return (first ? thumb(urls[0]) : Promise.resolve('')).then(function (t) { return run('addPhotos', [it.id, urls, { append: !first || !!it.photos, thumb: t }]); });
+    }).then(function (r) {
+      shots.forEach(function (s) { s.saved = true; }); if (cur && cur.id === r.id) cur = r; upd(r);
+      $('bClr').classList.remove('hide'); dmsg('Saved to this piece (' + r.photos + ' photo' + (r.photos === 1 ? '' : 's') + ').');
+    }, function (e) { dmsg('Photo not saved: ' + e.message, 'bad'); });
   };
-  $('fVid').onchange = function () { video = (this.files || [])[0] || null; $('vidInfo').textContent = video ? 'Video ready: ' + Math.round(video.size / 1048576) + ' MB (shared to WhatsApp only)' : ''; };
+  $('bClr').onclick = function () {
+    var b = this; busy(b, true, 'Removing…');
+    run('clearPhotos', [cur.id]).then(function (r) { busy(b, false); cur = r; upd(r); shots = []; $('shots').innerHTML = ''; b.classList.add('hide'); dmsg('Saved photos removed. Take new ones.'); }, function (e) { busy(b, false); dmsg(e.message, 'bad'); });
+  };
+  /* Video is saved too: sent in 4 MB pieces into the same private Drive folder. */
+  function b64of(blob) { return new Promise(function (ok, no) { var fr = new FileReader(); fr.onload = function () { ok(String(fr.result).split(',')[1] || ''); }; fr.onerror = no; fr.readAsDataURL(blob); }); }
+  $('fVid').onchange = function () {
+    var f = (this.files || [])[0]; this.value = ''; if (!f) return; video = f;
+    var it = cur, info = $('vidInfo'), mb = Math.max(1, Math.round(f.size / 1048576));
+    info.textContent = 'Saving video (' + mb + ' MB)… 0%';
+    run('startVideo', [it.id, f.size, f.type || 'video/mp4']).then(function (st) {
+      function send(start) {
+        var piece = f.slice(start, Math.min(f.size, start + st.chunk));
+        return b64of(piece).then(function (b) { return run('videoChunk', [st.upload, b, start]); }).then(function (r) {
+          if (r.done) return r;
+          info.textContent = 'Saving video (' + mb + ' MB)… ' + Math.round(r.next / f.size * 100) + '%';
+          return send(r.next);
+        });
+      }
+      return send(0);
+    }).then(function (r) { if (cur && cur.id === r.id) cur = r; upd(r); info.textContent = 'Video saved (' + mb + ' MB). It is added to the WhatsApp share.'; },
+            function (e) { info.textContent = 'Video not saved: ' + e.message + ' It can still be shared from this phone.'; });
+  };
   $('bRe').onclick = write;
   $('bCopy').onclick = function () { navigator.clipboard.writeText(text()).then(function () { dmsg('Text copied.'); }); };
   $('bClose').onclick = function () { $('dlg').close(); };
@@ -288,13 +322,16 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     if (!shots.length) { dmsg('Take at least one photo first.', 'bad'); return; }
     if (!text()) { dmsg('The post text is empty.', 'bad'); return; }
     var files = shots.map(function (s, i) { return toFile(s.url, i + 1); }); if (video) files.push(video);
+    if (!video && cur.videos && !cur._vidAsked) { cur._vidAsked = 1; dmsg('Getting the saved video for the share… tap Post to WhatsApp again in a moment.', 'info');
+      run('video', [cur.id]).then(function (v) { var bin = atob(v.b64), a = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); video = new File([a], v.name, { type: v.mime }); dmsg('Video ready. Tap Post to WhatsApp.'); }, function (e) { dmsg(e.message + ' Sharing photos only.', 'info'); });
+      return; }
     var share = { files: files, text: text() };
     var canShare = navigator.canShare && navigator.canShare(share);
     // Share first (must follow the tap directly on iPhone), save in the background.
     var shared = canShare ? navigator.share(share).then(function () { return true; }, function (e) { return e && e.name === 'AbortError' ? false : true; }) : Promise.resolve(null);
     busy(b, true, 'Saving…');
     var fresh = shots.filter(function (s) { return !s.saved; }).map(function (s) { return s.url; });
-    var save = (fresh.length ? run('addPhotos', [cur.id, fresh]) : Promise.resolve(cur)).then(function () { return thumb(shots[0].url); })
+    var save = (fresh.length ? run('addPhotos', [cur.id, fresh, { append: true }]) : Promise.resolve(cur)).then(function () { return thumb(shots[0].url); })
       .then(function (t) { return run('post', [cur.id, { price: $('pr').value, post: text(), thumb: t }]); });
     Promise.all([shared, save]).then(function (r) {
       busy(b, false); upd(r[1]); cur = r[1]; shots.forEach(function (s) { s.saved = true; });
