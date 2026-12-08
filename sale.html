@@ -188,11 +188,12 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     if (!list.length) { $('list').innerHTML = '<div class="empty">The master list is empty. Tap “Upload master” and choose Unvault\'s CSV.</div>'; return; }
     var paths = list.map(function (i) { return i.path || ''; }).filter(function (p, k, a) { return p && a.indexOf(p) === k; }).sort();
     if (PF && paths.indexOf(PF) < 0) PF = '';
-    var cats = list.map(function (i) { return i.category || 'Other'; }).filter(function (c, k, a) { return a.indexOf(c) === k; }).sort();
+    var catOf = function (i) { var c = String(i.category || 'Other').trim(); return c.charAt(0).toUpperCase() + c.slice(1).toLowerCase(); };
+    var cats = list.map(catOf).filter(function (c, k, a) { return a.indexOf(c) === k; }).sort();
     if (CF && cats.indexOf(CF) < 0) CF = '';
     var VR = { u250: [0.01, 250], u500: [250, 500], u1k: [500, 1000], u2500: [1000, 2500], o2500: [2500, 1e12], none: [0, 0] };
     var inV = function (p) { if (!VF) return true; var r = VR[VF]; return VF === 'none' ? !p : p >= r[0] && p < r[1]; };
-    var q = Q.toLowerCase(), shown = list.filter(function (i) { return (!PF || i.path === PF) && (!CF || (i.category || 'Other') === CF) && inV(Number(i.price) || 0) && (!q || [i.name, i.id, i.slug, i.karat, i.metal, i.stones, i.category].join(' ').toLowerCase().indexOf(q) >= 0); });
+    var q = Q.toLowerCase(), shown = list.filter(function (i) { return (!PF || i.path === PF) && (!CF || catOf(i) === CF) && inV(Number(i.price) || 0) && (!q || [i.name, i.id, i.slug, i.karat, i.metal, i.stones, i.category].join(' ').toLowerCase().indexOf(q) >= 0); });
     if (SORT === 'hi') shown.sort(function (a, b) { return (b.price || 0) - (a.price || 0); });
     else if (SORT === 'lo') shown.sort(function (a, b) { return (a.price || 1e12) - (b.price || 1e12); });
     var chip = function (attr, val, cur, label) { return '<button type="button" data-' + attr + '="' + esc(val) + '" aria-pressed="' + (cur === val) + '">' + label + '</button>'; };
@@ -205,7 +206,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
       '<p class="m" style="font-size:12px;color:var(--muted);margin:0 0 6px">' + shown.length + ' piece' + (shown.length === 1 ? '' : 's') + (shown.length > MORE ? ', showing ' + MORE : '') + '</p>' +
       '<div class="grid">' + shown.slice(0, MORE).map(function (i) {
         return '<div class="cell"><button type="button" class="mini" data-id="' + esc(i.id) + '" aria-pressed="' + (!!SEL[i.id]) + '"><span class="ck" aria-hidden="true"></span>' +
-          img(i) + '<span class="tg">' + esc([i.path, i.category].filter(String).join(' · ')) + '</span><span class="sku">SKU ' + esc(i.slug || i.id) + '</span><span class="n">' + esc(i.name) + '</span><span class="s">' + esc([String(i.karat || '').toUpperCase() + (i.metal && i.metal !== 'gold' ? ' ' + i.metal : ''), i.gross ? i.gross + ' g' : ''].filter(function (x) { return String(x).trim(); }).join(' · ')) + '</span>' +
+          img(i) + '<span class="tg">' + esc([i.path, i.category ? String(i.category).charAt(0).toUpperCase() + String(i.category).slice(1).toLowerCase() : ''].filter(String).join(' · ')) + '</span><span class="sku">SKU ' + esc(i.slug || i.id) + '</span><span class="n">' + esc(i.name) + '</span><span class="s">' + esc([String(i.karat || '').toUpperCase() + (i.metal && i.metal !== 'gold' ? ' ' + i.metal : ''), i.gross ? i.gross + ' g' : ''].filter(function (x) { return String(x).trim(); }).join(' · ')) + '</span>' +
           (i.stones ? '<span class="s">' + esc(i.stones) + '</span>' : '') + '<span class="p">' + (i.price ? money(i.price) : 'No value') + '</span></button>' +
           '<button type="button" class="cam" data-cam="' + esc(i.id) + '" aria-label="Photos and video for ' + esc(i.name) + '">📷' + (i.photos ? '<b>' + i.photos + '</b>' : '') + '</button></div>';
       }).join('') + '</div>' + (shown.length ? '' : '<div class="empty">No match.</div>') +
