@@ -79,6 +79,9 @@ dialog::backdrop{background:rgba(20,32,27,.55)}
 .fine{font-size:12px;color:var(--muted)}
 footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;line-height:1.7}
 .hide{display:none!important}
+.rates{background:#1F2D27;color:#E8DFC8;font-size:13px;text-align:center;padding:8px 14px;display:flex;justify-content:center;flex-wrap:wrap;gap:6px 18px;font-variant-numeric:tabular-nums}
+.rates b{color:#fff;font-weight:600}.rates .src{color:#9AA59F;font-size:12px}
+.pr .gx{display:block;font:600 11.5px "Public Sans",system-ui,sans-serif;color:var(--gold);letter-spacing:.02em;margin-top:1px}
 .lay{display:grid;grid-template-columns:250px minmax(0,1fr);gap:22px;align-items:start;margin-top:14px}
 .side{position:sticky;top:14px;max-height:calc(100vh - 28px);overflow:auto;background:#fff;border:1px solid var(--line);border-radius:12px;padding:6px 10px 14px}
 .side .sh{display:flex;align-items:center;justify-content:space-between;padding:8px 4px 2px}
@@ -114,6 +117,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   <div class="by">by Jupiter Rain · New York</div>
   <div class="tr">Estate gold &amp; jewelry · Trade only · Updated daily</div>
 </header>
+<div class="rates hide" id="rates" aria-live="polite"></div>
 <div class="wrap">
   <form class="gate hide" id="gate" autocomplete="off">
     <h2>Trade access</h2>
@@ -207,6 +211,26 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     ['Onyx', /onyx/i], ['Jade', /jade/i], ['Coral', /coral/i], ['Lapis', /lapis/i], ['Moissanite', /moissanite/i], ['Cubic zirconia', /cubic zirconia|\bcz\b/i], ['Cameo', /cameo/i]];
   function stonesOf(i) { var t = (i.st || '') + ' ' + i.n, out = []; STONES.forEach(function (s) { if (s[1].test(t)) out.push(s[0]); }); return out; }
   function originOf(i) { var t = i.st || ''; if (!t) return ''; var lab = /lab|synthetic|created|grown/i.test(t), nat = /natural/i.test(t); return lab && nat ? 'Natural & lab-created' : lab ? 'Lab-created' : nat ? 'Natural' : ''; }
+  var RATES = {}, OZ = 31.1034768;
+  /* Metal value from the live Kitco bid: weight (net when known, else gross) × purity × price per gram. */
+  function metalVal(i) {
+    var w = Number(i.w) || parseFloat(i.g) || 0; if (!w) return 0;
+    var k = ktOf(i);
+    if (k === 'Platinum') return RATES.pt ? w * 0.95 * RATES.pt / OZ : 0;
+    if (k === 'Silver') return RATES.ag ? w * 0.925 * RATES.ag / OZ : 0;
+    if (k === 'Other' || !RATES.au) return 0;
+    var n = (String(i.k).match(/(\d{1,2})\s*k/i) || String(i.n).match(/\b(\d{1,2})\s*k/i) || [])[1];
+    var pur = n ? Math.min(Number(n), 24) / 24 : { '10K': 10 / 24, '14K': 14 / 24, '18K': 18 / 24, '22K+': 22 / 24 }[k];
+    return w * pur * RATES.au / OZ;
+  }
+  function ratio(i) { var v = metalVal(i); return v && i.p ? i.p / v : 0; }
+  function ratesBar() {
+    var R = RATES; if (!R.au) { $('rates').classList.add('hide'); return; }
+    var t = new Date(R.at), hh = t.getHours() % 12 || 12, mm = ('0' + t.getMinutes()).slice(-2);
+    $('rates').innerHTML = '<span>Gold <b>' + money(R.au) + '</b>/oz</span>' + (R.ag ? '<span>Silver <b>$' + R.ag.toFixed(2) + '</b></span>' : '') + (R.pt ? '<span>Platinum <b>' + money(R.pt) + '</b></span>' : '') +
+      '<span class="src">Kitco bid · ' + (R.stale ? 'last known' : hh + ':' + mm + (t.getHours() < 12 ? ' AM' : ' PM')) + '</span>';
+    $('rates').classList.remove('hide');
+  }
   var PRICE_BANDS = [['Under $250', 0, 250], ['$250 – $500', 250, 500], ['$500 – $1,000', 500, 1000], ['$1,000 – $2,500', 1000, 2500], ['$2,500 +', 2500, 1e12]];
   function metalLine(i) { var k = ktOf(i); return k === 'Other' ? (i.m ? String(i.m) : '') : (/K/.test(k) ? String(i.k || k).toUpperCase() + ' ' + (i.m && !/gold/i.test(k) ? i.m : 'gold').replace(/^gold$/i, 'gold') : k); }
   var NEWOK = true;   // the first big import is all "this week": no New badges until the list has older pieces
@@ -224,7 +248,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     var ty = count(typeOf), kt = count(ktOf), br = count(brandOf), og = count(originOf), sc = {}, none = 0;
     ALL.forEach(function (i) { var l = stonesOf(i); if (!l.length) none++; l.forEach(function (x) { sc[x] = (sc[x] || 0) + 1; }); });
     var pb = {}; if (PRICES) ALL.forEach(function (i) { for (var n = 0; n < PRICE_BANDS.length; n++) if (i.p >= PRICE_BANDS[n][1] && i.p < PRICE_BANDS[n][2]) { pb[n] = (pb[n] || 0) + 1; break; } });
-    var sorts = [['new', 'Newest first']].concat(PRICES ? [['lo', 'Price: low to high'], ['hi', 'Price: high to low']] : []).concat([['wt', 'Weight: heaviest first']]);
+    var sorts = [['new', 'Newest first']].concat(PRICES ? [['lo', 'Price: low to high'], ['hi', 'Price: high to low']] : []).concat(PRICES && RATES.au ? [['gold', 'Closest to gold value']] : []).concat([['wt', 'Weight: heaviest first']]);
     var active = F.type || F.kt || F.price !== '' || F.brand || F.fresh || F.stone || F.origin;
     $('side').innerHTML = '<div class="sh"><b>Filters</b><span>' + (active ? '<button type="button" class="clrall" data-clear="1">Clear all</button>' : '') + '<button type="button" class="clrall x" data-close="1" aria-label="Close filters">Done</button></span></div>' +
       (NEWOK ? group('Arrivals', 'fresh', [[true, 'New this week', ALL.filter(isNew).length]]) : '') +
@@ -266,6 +290,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     });
     if (F.sort === 'lo') out.sort(function (a, b) { return (a.p || 1e12) - (b.p || 1e12); });
     else if (F.sort === 'hi') out.sort(function (a, b) { return (b.p || 0) - (a.p || 0); });
+    else if (F.sort === 'gold') out.sort(function (a, b) { return (ratio(a) || 1e9) - (ratio(b) || 1e9); });
     else if (F.sort === 'wt') out.sort(function (a, b) { return (parseFloat(b.g) || 0) - (parseFloat(a.g) || 0); });
     else out.sort(function (a, b) { return (a.o ? 0 : 1) - (b.o ? 0 : 1) || String(b.a).localeCompare(String(a.a)); });   // studio-photographed pieces first, then newest
     return out;
@@ -283,7 +308,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
       '<button type="button" class="add" data-add="' + esc(i.i) + '" aria-pressed="' + !!REQ[i.i] + '" aria-label="Add SKU ' + esc(i.s) + ' to request list">' + (REQ[i.i] ? '✓' : '+') + '</button></div>' +
       '<div class="bd"><span class="sku">SKU ' + esc(i.s) + '</span><span class="nm">' + esc(i.n) + '</span>' + (sub ? '<span class="dt">' + esc(sub) + '</span>' : '') +
       (i.st ? '<span class="dt">' + esc(i.st) + '</span>' : '') +
-      '<span class="pr">' + (PRICES && i.p ? money(i.p) : '<small>Price on request</small>') + '</span></div></article>';
+      '<span class="pr">' + (PRICES && i.p ? money(i.p) + (ratio(i) ? '<span class="gx">' + ratio(i).toFixed(1) + '× gold value</span>' : '') : '<small>Price on request</small>') + '</span></div></article>';
   }
   function draw() {
     var list = filtered(), part = list.slice(0, SHOW);
@@ -329,7 +354,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     CUR = i;
     $('dsku').textContent = 'SKU ' + i.s; $('dn').textContent = i.n;
     $('dpr').innerHTML = PRICES && i.p ? money(i.p) : '<small>Price on request</small>';
-    var rows = [['Type', typeOf(i)], ['Metal', metalLine(i)], ['Weight', i.g ? i.g + ' g' : ''], ['Stones', i.st || ''], ['Designer', brandOf(i)], ['Listed', i.a ? new Date(i.a + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '']];
+    var rows = [['Type', typeOf(i)], ['Metal', metalLine(i)], ['Weight', i.g ? i.g + ' g' : ''], ['Stones', i.st || ''], ['Designer', brandOf(i)], ['Price vs gold', PRICES && ratio(i) ? ratio(i).toFixed(1) + '× gold value' : ''], ['Listed', i.a ? new Date(i.a + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '']];
     $('dspec').innerHTML = rows.filter(function (r) { return String(r[1]).trim(); }).map(function (r) { return '<div><span>' + esc(r[0]) + '</span><span>' + esc(r[1]) + '</span></div>'; }).join('');
     $('dwa').href = waLink("Hi Jupiter Rain, I'm interested in SKU " + i.s + ' – ' + i.n);
     $('dth').innerHTML = '';
@@ -370,7 +395,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     $('msg').classList.remove('hide'); $('msg').innerHTML = '<span class="spin" aria-hidden="true"></span>Loading the collection…';
     rpc('catalog', [KEY, PASS]).then(function (r) {
       try { localStorage.setItem('ww_pass_' + KEY, PASS); } catch (e) {}
-      ALL = r.items || []; PRICES = !!r.prices; WA = r.wa || WA; TODAY = r.today || '';
+      ALL = r.items || []; PRICES = !!r.prices; RATES = r.rates || {}; ratesBar(); WA = r.wa || WA; TODAY = r.today || '';
       NEWOK = true; var fresh = ALL.filter(isNew).length; NEWOK = fresh > 0 && fresh < ALL.length * 0.5;
       $('gate').classList.add('hide'); $('app').classList.remove('hide');
       drawFilters(); draw(); drawTray();

@@ -505,10 +505,12 @@ var MOD_SALE = (function () {
       if (r.stones) o.st = txt_(r.stones, 160);
       if (prices && num_(r.price)) o.p = Math.round(num_(r.price));
       if (r.photo) o.h = 1;
+      if (num_(r.net)) o.w = num_(r.net);
       var own = String(r.photos || '').split(',').filter(String).length; if (own) { o.o = own; if (r.thumb) o.t = String(r.thumb); }
       return o;
     }).reverse();
-    return { items: items, prices: prices, today: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), wa: '12127544966' };
+    var R = {}; try { R = rates_(); } catch (e) {}
+    return { items: items, prices: prices, rates: R, today: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), wa: '12127544966' };
   }
   function catPhotos(key, pass, ids) {
     catCheck_(key, pass);
