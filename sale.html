@@ -123,6 +123,13 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     <div class="acts"><button class="btn" id="bSaveDl" type="button">Save list</button>
       <button class="btn ghost" id="bTest" type="button">Send test to me</button>
       <button class="btn gold" id="bSend" type="button">Send today's email now</button></div>
+    <h2 style="margin:22px 0 4px;font:600 20px 'Cormorant Garamond',Georgia,serif">Client catalog</h2>
+    <div class="m" style="font-size:13px;color:var(--muted)">A private page clients open to search every piece for sale (Master, Selected and Live). They see SKU, description, photos and the trade price, never the Unvault value, markup or gold value. Send the link only to trade clients.</div>
+    <input id="catUrl" readonly style="margin-top:8px;font-size:13px" aria-label="Client catalog link">
+    <div class="acts"><button class="btn" id="bCatCopy" type="button">Copy link</button>
+      <a class="btn ghost" id="bCatOpen" target="_blank" rel="noopener" style="text-decoration:none">Open as a client</a>
+      <button class="btn ghost sm" id="bCatPr" type="button"></button>
+      <button class="btn ghost sm" id="bCatNew" type="button">Change link</button></div>
   </section>
 </main>
 
@@ -189,7 +196,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     });
     $('settings').classList.toggle('hide', TAB !== 'set');
     $('list').classList.toggle('hide', TAB === 'set');
-    if (TAB === 'set') { $('dl').value = D.dealerList || ''; $('emInfo').textContent = (D.dealers || 0) + ' dealer emails saved · ' + (D.emailWaiting || 0) + ' piece(s) waiting for today\'s email (goes out by itself at 5 PM)' + (D.quota != null ? ' · email quota left today: ' + D.quota : ''); return; }
+    if (TAB === 'set') { $('dl').value = D.dealerList || ''; $('emInfo').textContent = (D.dealers || 0) + ' dealer emails saved · ' + (D.emailWaiting || 0) + ' piece(s) waiting for today\'s email (goes out by itself at 5 PM)' + (D.quota != null ? ' · email quota left today: ' + D.quota : ''); catLoad(); return; }
     var f = (TABS.filter(function (t) { return t[0] === TAB; })[0] || TABS[0])[2], list = D.items.filter(f);
     var hint = { pick: 'Open each piece, take 2–3 photos and post it.', live: 'Posted. 3 days to sell each piece.', decide: 'Still unsold after 3 days: repost for 3 more days, or leave it with Unvault. Nothing goes to any melt list from here.' }[TAB];
     var h = hint ? '<p class="m" style="font-size:13px;color:var(--muted);margin:0 0 8px">' + esc(hint) + '</p>' : '';
@@ -549,6 +556,12 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     note('Reading ' + f.name + '…', 'info');
     f.text().then(function (t) { return run('importCsv', [compact(t), f.name]); }).then(function (r) { TAB = 'new'; load(r); }, function (e) { note(e.message, 'bad'); });
   };
+  /* Client catalog link (Karan) */
+  function catShow(r) { var u = location.origin + '/catalog.html?k=' + r.key; $('catUrl').value = u; $('bCatOpen').href = u; $('bCatPr').textContent = r.prices ? 'Prices shown · hide' : 'Prices hidden · show'; $('bCatPr').dataset.on = r.prices ? '1' : ''; }
+  function catLoad() { if (!D.karan || $('catUrl').value) return; run('catalogInfo').then(catShow, function (e) { $('catUrl').value = e.message; }); }
+  $('bCatCopy').onclick = function () { navigator.clipboard.writeText($('catUrl').value).then(function () { note('Client catalog link copied.'); }); };
+  $('bCatPr').onclick = function () { var b = this; busy(b, true); run('catalogSet', [{ prices: !b.dataset.on }]).then(function (r) { busy(b, false); catShow(r); }, function (e) { busy(b, false); note(e.message, 'bad'); }); };
+  $('bCatNew').onclick = function () { if (!window.confirm('Make a new link? The old link stops working for everyone who has it.')) return; var b = this; busy(b, true); run('catalogSet', [{ newLink: true }]).then(function (r) { busy(b, false); catShow(r); note('New link made. Send it to the clients who should keep access.'); }, function (e) { busy(b, false); note(e.message, 'bad'); }); };
   $('bSaveDl').onclick = function () { var b = this; busy(b, true); run('setDealers', [$('dl').value]).then(function (r) { busy(b, false); load(r); note('Dealer list saved: ' + r.dealers + ' emails.'); }, function (e) { busy(b, false); note(e.message, 'bad'); }); };
   $('bTest').onclick = function () { var b = this; busy(b, true); run('testEmail').then(function (r) { busy(b, false); note(r.msg); }, function (e) { busy(b, false); note(e.message, 'bad'); }); };
   $('bSend').onclick = function () { var b = this; busy(b, true, 'Sending…'); run('sendEmail').then(function (r) { busy(b, false); load(r); }, function (e) { busy(b, false); note(e.message, 'bad'); }); };
