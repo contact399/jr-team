@@ -22,7 +22,7 @@ var MOD_SALE = (function () {
  FROM = 'jupiterrain@unvault.co';
   var COLS = ['id', 'order', 'added', 'source', 'name', 'metal', 'karat', 'gross', 'net', 'stones', 'itemValue', 'offer', 'price',
               'status', 'title', 'post', 'photos', 'postedAt', 'postedBy', 'emailedAt', 'soldAt', 'soldTo', 'soldPrice', 'note', 'updated',
-              'link', 'path', 'category', 'thumb', 'photo', 'slug', 'videos'];
+              'link', 'path', 'category', 'thumb', 'photo', 'slug', 'videos', 'desc', 'gallery'];
   // status: new | pick | live | sold | pass   ("Unsold – decide" = live and past the 3-day mark)
 
   // Own lock (user lock = this API's account), so W&W Sale never waits behind Tasks, Bins, Melt etc.
@@ -66,9 +66,14 @@ var MOD_SALE = (function () {
     var sh = items_(), last = sh.getLastRow();
     if (last < 2) return [];
     return sh.getRange(2, 1, last - 1, COLS.length).getValues().map(function (r, i) {
-      var o = { _row: i + 2 }; COLS.forEach(function (c, j) { o[c] = r[j]; }); return o;
+      var o = { _row: i + 2 }; COLS.forEach(function (c, j) { o[c] = r[j]; });
+      o.name = labFix_(o.name); o.title = labFix_(o.title); o.stones = labFix_(o.stones); return o;
     });
   }
+  /* Karan's rule: Unvault marks many coloured stones "Lab-Created" by mistake; only diamonds keep a lab-created/lab-grown label. */
+  function labFix_(v) { return typeof v === 'string' && /lab/i.test(v) ? v.replace(/\blab[- ]?(?:created|grown)\s+(?!diamond)/gi, '').replace(/^\s+/, '') : v; }
+  /** Small version of an Uploadify photo for list cards. */
+  function icon_(u) { u = String(u || ''); return /uploadify-media\.s3\.amazonaws\.com/.test(u) && !/_icon\./.test(u) ? u.replace(/(\.[a-z]+)$/i, '_icon$1') : u; }
   function find_(id) { var r = rows_().filter(function (x) { return String(x.id) === String(id); })[0]; if (!r) throw new Error('That piece was not found. Refresh and try again.'); return r; }
   function write_(r) { r.updated = now_(); items_().getRange(r._row, 1, 1, COLS.length).setValues([COLS.map(function (c) { return r[c] == null ? '' : r[c]; })]); }
   function setting_(k, v) {
@@ -94,12 +99,13 @@ var MOD_SALE = (function () {
       title: r.title, post: r.post, photos: String(r.photos || '').split(',').filter(String).length,
       postedAt: lite ? '' : fmt_(r.postedAt), postedBy: r.postedBy, emailed: !!r.emailedAt, emailedAt: lite ? '' : fmt_(r.emailedAt),
       soldAt: fmt_(r.soldAt, 'MMM d'), soldTo: r.soldTo, soldPrice: num_(r.soldPrice), note: r.note,
-      link: String(r.link || ''), path: String(r.path || ''), category: String(r.category || ''), thumb: String(r.thumb || ''), photo: String(r.photo || ''), slug: String(r.slug || ''), videos: String(r.videos || '').split(',').filter(String).length
+      link: String(r.link || ''), path: String(r.path || ''), category: String(r.category || ''), thumb: String(r.thumb || ''), photo: String(r.photo || ''), slug: String(r.slug || ''), videos: String(r.videos || '').split(',').filter(String).length,
+      desc: String(r.desc || ''), gallery: String(r.gallery || '').split(' ').filter(String)
     };
   }
   /** Small version of a piece for the list (keeps the page fast with thousands of pieces). */
   function lite_(r) {
-    var o = pub_(r, true); o.hasPhoto = !!o.photo; delete o.photo; delete o.post; delete o.postedAt; delete o.emailedAt; delete o.order; if (!o.net) delete o.net;
+    var o = pub_(r, true); o.hasPhoto = !!o.photo; delete o.photo; delete o.post; delete o.desc; delete o.gallery; delete o.postedAt; delete o.emailedAt; delete o.order; if (!o.net) delete o.net;
     if (!o.thumb) delete o.thumb; if (!o.link) delete o.link; if (!o.note) delete o.note; if (!o.stones) delete o.stones;
     return o;
   }
@@ -125,7 +131,7 @@ var MOD_SALE = (function () {
   /** Photo links for the cards on screen. */
   function photoUrls(ids) {
     var want = {}; (Array.isArray(ids) ? ids : []).slice(0, 200).forEach(function (i) { want[String(i)] = 1; });
-    var out = {}; rows_().forEach(function (r) { if (want[String(r.id)] && r.photo) out[String(r.id)] = String(r.photo); });
+    var out = {}; rows_().forEach(function (r) { if (want[String(r.id)] && r.photo) out[String(r.id)] = icon_(r.photo); });
     return out;
   }
   /** When the markup changes, re-price every piece whose price still follows the old rule (hand-typed prices are kept). */
@@ -184,13 +190,27 @@ var MOD_SALE = (function () {
     var H = t[0].map(function (h) { return String(h).trim().toLowerCase(); });
     function col(r, name) { var i = H.indexOf(name.toLowerCase()); return i < 0 ? '' : String(r[i] || '').trim(); }
     var sortFile = H.indexOf('auth value (usd)') >= 0 && H.indexOf('photos (app link)') >= 0;   // "Orders Sort In Progress – All Items" export
-    if (!sortFile && (H.indexOf('slug') < 0 || H.indexOf('item value') < 0)) throw new Error('That file is not an Unvault item list (needs Slug + Item Value, or Auth Value + Photos link).');
+    var uplFile = H.indexOf('uploadify sku') >= 0;                                               // P4 pieces taken from Uploadify (Jupiter Rain stock)
+    if (!sortFile && !uplFile && (H.indexOf('slug') < 0 || H.indexOf('item value') < 0)) throw new Error('That file is not an Unvault item list (needs Slug + Item Value, or Auth Value + Photos link).');
     var existing = rows_(), have = {}; existing.forEach(function (r) { have[String(r.id)] = 1; });
     var distFile = H.indexOf('distribution stage') >= 0;   // big "distribution in progress" export: only adds photos/refs to pieces already listed
     var byKey = {}; existing.forEach(function (r) { var k = String(r.order).toUpperCase() + '|' + String(r.name).trim().toLowerCase(); (byKey[k] = byKey[k] || []).push(r); });
     var enriched = 0, slugHave = {}; existing.forEach(function (r) { if (r.slug) slugHave[String(r.slug)] = 1; });
     var add = [];
+    var bySlug = {}; existing.forEach(function (r) { if (r.slug) bySlug[String(r.slug)] = r; bySlug[String(r.id)] = bySlug[String(r.id)] || r; });
     t.slice(1).forEach(function (r) {
+      if (uplFile) {
+        var sku = col(r, 'Uploadify SKU'); if (!sku) return;
+        var f = { name: col(r, 'Title'), title: col(r, 'Title'), metal: col(r, 'Metal'), karat: col(r, 'Karat'), gross: num_(col(r, 'Gross Weight')) || '', stones: col(r, 'Stones'),
+                  itemValue: num_(col(r, 'Item Value')), price: Math.round(num_(col(r, 'Price'))), category: col(r, 'Category'), path: col(r, 'Path') || 'P4',
+                  photo: col(r, 'Photo').slice(0, 1500), gallery: col(r, 'Gallery').slice(0, 45000), desc: col(r, 'Description').slice(0, 5000) };
+        var old = bySlug[sku];
+        if (old) { Object.keys(f).forEach(function (k) { if (f[k] !== '' && f[k] != null) old[k] = f[k]; }); old._dirty = 1; enriched++; return; }
+        if (have[sku]) return; have[sku] = 1;
+        f.id = sku; f.slug = sku; f.order = ''; f.added = now_(); f.source = source; f.status = 'new'; f.updated = now_(); f.offer = '';
+        add.push(COLS.map(function (c) { return f[c] == null ? '' : f[c]; }));
+        return;
+      }
       if (sortFile) {
         var link = col(r, 'Photos (app link)'), u = (link.match(/jewelry\/([0-9a-f]{4,})/i) || [])[1] || '';
         var sid = (col(r, 'Order') + '-' + u.slice(0, 4)).toUpperCase(); if (!u || have[sid]) return; have[sid] = 1;
@@ -505,6 +525,8 @@ var MOD_SALE = (function () {
       if (r.stones) o.st = txt_(r.stones, 160);
       if (prices && num_(r.price)) o.p = Math.round(num_(r.price));
       if (r.photo) o.h = 1;
+      if (r.desc) o.d = txt_(r.desc, 1200);
+      if (r.gallery) o.gl = String(r.gallery).split(' ').filter(String).slice(0, 12);
       if (num_(r.net)) o.w = num_(r.net);
       var own = String(r.photos || '').split(',').filter(String).length; if (own) { o.o = own; if (r.thumb) o.t = String(r.thumb); }
       return o;
@@ -515,7 +537,7 @@ var MOD_SALE = (function () {
   function catPhotos(key, pass, ids) {
     catCheck_(key, pass);
     var want = {}; (Array.isArray(ids) ? ids : []).slice(0, 120).forEach(function (i) { want[String(i)] = 1; });
-    var out = {}; rows_().forEach(function (r) { if (want[String(r.id)] && r.photo && catOpen_(r)) out[String(r.id)] = String(r.photo); });
+    var out = {}; rows_().forEach(function (r) { if (want[String(r.id)] && r.photo && catOpen_(r)) out[String(r.id)] = icon_(r.photo); });
     return out;
   }
   function catShot(key, pass, id, n) { catCheck_(key, pass); var r = find_(id); if (!catOpen_(r)) throw new Error('This piece is no longer available.'); return photo(id, n); }
