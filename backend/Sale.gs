@@ -74,7 +74,21 @@ var MOD_SALE = (function () {
   function labFix_(v) { return typeof v === 'string' && /lab/i.test(v) ? v.replace(/\blab[- ]?(?:created|grown)\s+(?!diamond)/gi, '').replace(/^\s+/, '') : v; }
   /** Small version of an Uploadify photo for list cards. */
   function icon_(u) { u = String(u || ''); return /uploadify-media\.s3\.amazonaws\.com/.test(u) && !/_icon\./.test(u) ? u.replace(/(\.[a-z]+)$/i, '_icon$1') : u; }
-  function find_(id) { var r = rows_().filter(function (x) { return String(x.id) === String(id); })[0]; if (!r) throw new Error('That piece was not found. Refresh and try again.'); return r; }
+  function find_(id) {
+    try {
+      var sh = items_(), last = sh.getLastRow();
+      if (last >= 2) {
+        var hit = sh.getRange(2, 1, last - 1, 1).createTextFinder(String(id)).matchEntireCell(true).findNext();
+        if (hit) {
+          var v = sh.getRange(hit.getRow(), 1, 1, COLS.length).getValues()[0], o = { _row: hit.getRow() };
+          COLS.forEach(function (c, j) { o[c] = v[j]; });
+          if (String(o.id) === String(id)) { o.name = labFix_(o.name); o.title = labFix_(o.title); o.stones = labFix_(o.stones); return o; }
+        }
+      }
+    } catch (e) { /* fall back to the full read */ }
+    return findSlow_(id);
+  }
+  function findSlow_(id) { var r = rows_().filter(function (x) { return String(x.id) === String(id); })[0]; if (!r) throw new Error('That piece was not found. Refresh and try again.'); return r; }
   function write_(r) { r.updated = now_(); items_().getRange(r._row, 1, 1, COLS.length).setValues([COLS.map(function (c) { return r[c] == null ? '' : r[c]; })]); }
   function setting_(k, v) {
     var sh = ss_().getSheetByName('Settings'), vals = sh.getRange(1, 1, sh.getLastRow(), 2).getValues();
@@ -496,10 +510,25 @@ var MOD_SALE = (function () {
       write_(r); return pub_(r);
     });
   }
-  function photo(id, n) {
+  function photo(id, n, small) {
     var r = find_(id), ids = String(r.photos || '').split(',').filter(String), fid = ids[Number(n) || 0];
     if (!fid) throw new Error('No photo.');
-    return { b64: Utilities.base64Encode(DriveApp.getFileById(fid).getBlob().getBytes()) };
+    var f = DriveApp.getFileById(fid);
+    if (small) { try { var t = f.getThumbnail(); if (t) return { b64: Utilities.base64Encode(t.getBytes()), mime: t.getContentType() || 'image/png', small: true }; } catch (e) {} }
+    return { b64: Utilities.base64Encode(f.getBlob().getBytes()), mime: 'image/jpeg' };
+  }
+  /** Removes one saved photo (the Drive file goes to Drive's trash, recoverable for 30 days). */
+  function removePhoto(id, n, thumb) {
+    return lock_(function () {
+      var x = find_(id), ids = String(x.photos || '').split(',').filter(String), k = Number(n);
+      if (!(k >= 0 && k < ids.length)) throw new Error('That photo is already gone. Close and reopen the piece.');
+      var gone = ids.splice(k, 1)[0];
+      try { DriveApp.getFileById(gone).setTrashed(true); } catch (e) {}
+      x.photos = ids.join(',');
+      if (!ids.length) x.thumb = '';
+      else if (k === 0) x.thumb = thumb && /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(thumb) ? String(thumb).slice(0, 45000) : '';
+      write_(x); return pub_(x);
+    });
   }
 
   /* ---- Client catalog: a private link clients open to search every piece for sale (no sign-in) ----
@@ -607,14 +636,14 @@ var MOD_SALE = (function () {
   }
 
   return { boot: boot, rates: rates, item: item, photoUrls: photoUrls, importGmail: importGmail, importCsv: importCsv, pick: pick, pickMany: pickMany, save: save, addPhotos: addPhotos, describe: describe,
-           post: post, sold: sold, undo: undo, decide: decide, photo: photo, clearPhotos: clearPhotos, startVideo: startVideo, videoChunk: videoChunk, video: video, setDealers: setDealers, sendEmail: sendEmail, testEmail: testEmail,
+           post: post, sold: sold, undo: undo, decide: decide, photo: photo, removePhoto: removePhoto, clearPhotos: clearPhotos, startVideo: startVideo, videoChunk: videoChunk, video: video, setDealers: setDealers, sendEmail: sendEmail, testEmail: testEmail,
            catalog: catalog, catPhotos: catPhotos, catShot: catShot, catalogInfo: catalogInfo, catalogSet: catalogSet,
            _auto: function () { JR__name = 'Karan'; return sendEmail(true); }, _ss: ss_ };
 })();
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_SALE_MOD_ = { who: ['Karan', 'Leo'],
-  pub: ['boot', 'rates', 'item', 'photoUrls', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'clearPhotos', 'startVideo', 'videoChunk', 'video', 'setDealers', 'sendEmail', 'testEmail', 'catalogInfo', 'catalogSet'],
+  pub: ['boot', 'rates', 'item', 'photoUrls', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'removePhoto', 'clearPhotos', 'startVideo', 'videoChunk', 'video', 'setDealers', 'sendEmail', 'testEmail', 'catalogInfo', 'catalogSet'],
   open: ['catalog', 'catPhotos', 'catShot'] };   // client catalog: no sign-in, checked against the private link key instead
 JR_MODS.sale = JR_SALE_MOD_;
 var JR_route_before_sale_ = JR_route_;
