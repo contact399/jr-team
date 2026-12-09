@@ -85,6 +85,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .mini .cost{font-size:11px;color:var(--muted);font-weight:600}
 .mini .gv{font-size:11px;color:var(--warn);font-weight:600}
 .rate{font-size:12px;color:var(--muted);display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 6px}.rate b{color:var(--ink)}
+.fastbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#fff8e6;border:1px solid #f0d9a0;border-radius:10px;padding:8px 10px;margin:0 0 8px}
+.fastbar #fastSku{font-size:20px;font-weight:800;letter-spacing:.03em}.fastbar #fastPos{font-size:12px;color:var(--muted);flex:1}
 .mini .sku{font-size:12px;font-weight:700;color:var(--ink);letter-spacing:.02em}
 .mini .tg{font-size:11px;font-weight:700;color:var(--warn)}
 a.ph{font-size:13px;color:var(--acc);font-weight:600}
@@ -128,6 +130,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
   <div class="dh"><h2 id="dt">Photos &amp; Post</h2><button class="btn ghost sm" id="bClose" type="button" aria-label="Close">✕</button></div>
   <div class="db">
     <div class="steps" id="dsub"></div>
+    <div class="fastbar hide" id="fastbar"><span id="fastSku"></span><span id="fastPos"></span><button class="btn sm" id="bNext" type="button">Next piece ▶</button></div>
     <div class="bar">
       <label class="btn gold" style="margin:0;color:#fff;font-size:15px">📷 Take photos<input type="file" id="fPh" accept="image/*" capture="environment" multiple class="hide"></label>
       <label class="btn ghost" style="margin:0;color:var(--acc);font-size:15px">🎥 Video (optional)<input type="file" id="fVid" accept="video/*" capture="environment" class="hide"></label>
@@ -191,6 +194,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     var hint = { pick: 'Open each piece, take 2–3 photos and post it.', live: 'Posted. 3 days to sell each piece.', decide: 'Still unsold after 3 days: repost for 3 more days, or leave it with Unvault. Nothing goes to any melt list from here.' }[TAB];
     var h = hint ? '<p class="m" style="font-size:13px;color:var(--muted);margin:0 0 8px">' + esc(hint) + '</p>' : '';
     if (TAB === 'new') { master(list); return; }
+    if (TAB === 'pick' && list.length) h = '<div class="acts" style="margin:0 0 10px"><button class="btn gold full" type="button" data-fast="1">⚡ Fast shoot — ' + list.length + ' piece' + (list.length === 1 ? '' : 's') + '</button></div>' + h;
     if (!list.length) { $('list').innerHTML = h + '<div class="empty">Nothing here.</div>'; return; }
     $('list').innerHTML = h + list.slice(0, 200).map(card).join('') + (list.length > 200 ? '<div class="empty">Showing 200 of ' + list.length + '.</div>' : '');
     setTimeout(fillPhotos, 0);
@@ -322,6 +326,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
   function btn(act, label, cls) { return '<button type="button" class="' + cls + '" data-a="' + act + '">' + label + '</button>'; }
 
   $('list').addEventListener('click', function (e) {
+    if (e.target.closest('button[data-fast]')) { FAST = true; FASTDONE = {}; cur = null; nextFast(); return; }
     var cm = e.target.closest('button[data-cam]');
     if (cm) { var ci = D.items.filter(function (x) { return x.id === cm.dataset.cam; })[0]; if (ci) open(ci); return; }
     if (e.target.closest('button[data-more]')) { MORE += 120; draw(); return; }
@@ -363,6 +368,17 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
   });
   function prompt_(q, d) { return window.prompt(q, d || ''); }
 
+  /* ---------- Fast shoot: Selected pieces one after another (shoot → post → next) ---------- */
+  var FAST = false, FASTDONE = {};
+  function fastQueue() { return D.items.filter(function (i) { return i.status === 'pick' && !FASTDONE[i.id]; }); }
+  function nextFast() {
+    if (cur) FASTDONE[cur.id] = 1;
+    var q = fastQueue();
+    if (!q.length) { FAST = false; FASTDONE = {}; if ($('dlg').open) $('dlg').close(); TAB = 'live'; sessionStorage.setItem('sale_tab', TAB); draw(); note('Fast shoot done — every Selected piece has been through.'); return; }
+    cur = null; open(q[0]);
+  }
+  $('bNext').onclick = nextFast;
+  $('dlg').addEventListener('close', function () { FAST = false; FASTDONE = {}; $('fastbar').classList.add('hide'); });
   /* ---------- Shoot & Post ---------- */
   function open(lite) {
     $('dmsg').innerHTML = ''; $('dt').textContent = lite.title || lite.name; $('po').value = ''; $('shots').innerHTML = ''; $('dlg').showModal();
@@ -375,6 +391,8 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     $('dsub').innerHTML = '<b>1</b> Take 2–3 photos · <b>2</b> Check price &amp; text · <b>3</b> Post' + (it.link ? ' · <a class="ph" href="' + esc(it.link) + '" target="_blank" rel="noopener">Unvault photos ↗</a>' : '');
     $('pr').value = it.price; $('po').value = it.post || '';
     if (!$('dlg').open) $('dlg').showModal();
+    $('fastbar').classList.toggle('hide', !FAST);
+    if (FAST) { var left = fastQueue().length; $('fastSku').textContent = 'SKU ' + (it.slug || it.id); $('fastPos').textContent = left + ' left in Selected'; }
     if (it.photos) loadSaved(it);
     if (it.videos) $('vidInfo').textContent = 'Video saved (' + it.videos + '). It is added to the WhatsApp share.';
     $('bClr').classList.toggle('hide', !it.photos);
@@ -394,13 +412,30 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     shots.push({ url: url, saved: !!saved });
     var im = document.createElement('img'); im.src = url; im.alt = 'Photo ' + shots.length; $('shots').appendChild(im);
   }
+  /* Light-box clean-up: the background is the brightest big area of the photo. Its colour is measured and every pixel
+     is scaled so that background lands on pure white (also removes the grey/blue cast). Dark-background photos are left alone. */
+  function whiten(g, w, h) {
+    try {
+      var d = g.getImageData(0, 0, w, h), p = d.data, n = p.length / 4, step = Math.max(1, Math.floor(n / 40000)), L = [];
+      for (var i = 0; i < n; i += step) { var k = i * 4; L.push(p[k] * .299 + p[k + 1] * .587 + p[k + 2] * .114); }
+      L.sort(function (a, b) { return a - b; });
+      var cut = L[Math.floor(L.length * .6)]; if (cut < 120) return;          // not a light background
+      var sr = 0, sg = 0, sb = 0, m = 0;
+      for (i = 0; i < n; i += step) { k = i * 4; var l = p[k] * .299 + p[k + 1] * .587 + p[k + 2] * .114; if (l >= cut) { sr += p[k]; sg += p[k + 1]; sb += p[k + 2]; m++; } }
+      if (!m) return;
+      var T = 252, gr = Math.min(1.8, T / (sr / m)), gg = Math.min(1.8, T / (sg / m)), gb = Math.min(1.8, T / (sb / m));
+      if (gr < 1.01 && gg < 1.01 && gb < 1.01) return;
+      for (k = 0; k < p.length; k += 4) { p[k] = Math.min(255, p[k] * gr * 1.03); p[k + 1] = Math.min(255, p[k + 1] * gg * 1.03); p[k + 2] = Math.min(255, p[k + 2] * gb * 1.03); }
+      g.putImageData(d, 0, 0);
+    } catch (e) { /* leave the photo as it is */ }
+  }
   function shrink(file) {
     return new Promise(function (ok, no) {
       var img = new Image(), u = URL.createObjectURL(file);
       img.onload = function () {
         var s = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas');
         c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
-        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u); ok(c.toDataURL('image/jpeg', 0.85));
+        var g = c.getContext('2d'); g.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u); whiten(g, c.width, c.height); ok(c.toDataURL('image/jpeg', 0.85));
       };
       img.onerror = function () { no(new Error('Could not read that photo.')); }; img.src = u;
     });
@@ -485,6 +520,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
       busy(b, false); upd(r[1]); cur = r[1]; shots.forEach(function (s) { s.saved = true; });
       if (r[0] === false) { dmsg('Saved and live (in today\'s email). The WhatsApp share was cancelled: tap Post to WhatsApp again to share.', 'info'); return; }
       if (r[0] === null) { navigator.clipboard && navigator.clipboard.writeText(text()); dmsg('Saved and live. This browser can\'t share photos: the text is copied. Post the photos to the Worth and Weight channel from your phone.', 'info'); return; }
+      if (FAST) { note('Posted: ' + (r[1].title || r[1].name) + '.'); nextFast(); return; }
       $('dlg').close(); TAB = 'live'; sessionStorage.setItem('sale_tab', TAB); draw(); note('Posted: ' + (r[1].title || r[1].name) + '. It goes in today\'s 5 PM email.');
     }, function (e) { busy(b, false); dmsg(e.message, 'bad'); });
   };
