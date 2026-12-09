@@ -482,6 +482,43 @@ var MOD_SALE = (function () {
     return { b64: Utilities.base64Encode(DriveApp.getFileById(fid).getBlob().getBytes()) };
   }
 
+  /* ---- Client catalog: a private link clients open to search every piece for sale (no sign-in) ----
+     Shows only what a client should see: SKU, description, karat, weight, stones, photo and (if switched on) the trade price.
+     Never: Unvault value, markup, metal value, Unvault links, notes or seller details. */
+  function catKey_() { var k = P.getProperty('sale.CATALOG_KEY'); if (!k) { k = Utilities.getUuid().replace(/-/g, '').slice(0, 16); P.setProperty('sale.CATALOG_KEY', k); } return k; }
+  function catCheck_(key) { if (!key || String(key) !== catKey_()) throw new Error('This catalog link is not valid any more. Ask Jupiter Rain for the new link.'); }
+  function catPrices_() { return setting_('catalogPrices') !== '0'; }
+  function catOpen_(r) { var st = String(r.status || 'new'); return st === 'new' || st === 'pick' || st === 'live'; }
+  function catalog(key) {
+    catCheck_(key);
+    var prices = catPrices_(), items = rows_().filter(catOpen_).map(function (r) {
+      var o = { i: String(r.id), s: String(r.slug || r.id), n: txt_(r.title || r.name, 140), k: String(r.karat || ''), m: String(r.metal || ''), g: r.gross || '',
+                c: String(r.category || ''), a: r.added instanceof Date ? Utilities.formatDate(r.added, TZ, 'yyyy-MM-dd') : '' };
+      if (r.stones) o.st = txt_(r.stones, 160);
+      if (prices && num_(r.price)) o.p = Math.round(num_(r.price));
+      if (r.photo) o.h = 1;
+      var own = String(r.photos || '').split(',').filter(String).length; if (own) { o.o = own; if (r.thumb) o.t = String(r.thumb); }
+      return o;
+    }).reverse();
+    return { items: items, prices: prices, today: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), wa: '12127544966' };
+  }
+  function catPhotos(key, ids) {
+    catCheck_(key);
+    var want = {}; (Array.isArray(ids) ? ids : []).slice(0, 120).forEach(function (i) { want[String(i)] = 1; });
+    var out = {}; rows_().forEach(function (r) { if (want[String(r.id)] && r.photo && catOpen_(r)) out[String(r.id)] = String(r.photo); });
+    return out;
+  }
+  function catShot(key, id, n) { catCheck_(key); var r = find_(id); if (!catOpen_(r)) throw new Error('This piece is no longer available.'); return photo(id, n); }
+  /** Karan: the catalog link and price switch (Email tab). */
+  function catalogInfo() { if (!karan_()) throw new Error('Only Karan can see the client link.'); return { key: catKey_(), prices: catPrices_() }; }
+  function catalogSet(o) {
+    if (!karan_()) throw new Error('Only Karan can change the client catalog.');
+    o = o || {};
+    if (o.prices != null) setting_('catalogPrices', o.prices ? '1' : '0');
+    if (o.newLink) P.setProperty('sale.CATALOG_KEY', Utilities.getUuid().replace(/-/g, '').slice(0, 16));
+    return catalogInfo();
+  }
+
   /* ---- dealer list + the daily email ---- */
   function setDealers(text) {
     if (!karan_()) throw new Error('Only Karan can change the dealer list.');
@@ -538,18 +575,21 @@ var MOD_SALE = (function () {
 
   return { boot: boot, rates: rates, item: item, photoUrls: photoUrls, importGmail: importGmail, importCsv: importCsv, pick: pick, pickMany: pickMany, save: save, addPhotos: addPhotos, describe: describe,
            post: post, sold: sold, undo: undo, decide: decide, photo: photo, clearPhotos: clearPhotos, startVideo: startVideo, videoChunk: videoChunk, video: video, setDealers: setDealers, sendEmail: sendEmail, testEmail: testEmail,
+           catalog: catalog, catPhotos: catPhotos, catShot: catShot, catalogInfo: catalogInfo, catalogSet: catalogSet,
            _auto: function () { JR__name = 'Karan'; return sendEmail(true); }, _ss: ss_ };
 })();
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_SALE_MOD_ = { who: ['Karan', 'Leo'],
-  pub: ['boot', 'rates', 'item', 'photoUrls', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'clearPhotos', 'startVideo', 'videoChunk', 'video', 'setDealers', 'sendEmail', 'testEmail'] };
+  pub: ['boot', 'rates', 'item', 'photoUrls', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'clearPhotos', 'startVideo', 'videoChunk', 'video', 'setDealers', 'sendEmail', 'testEmail', 'catalogInfo', 'catalogSet'],
+  open: ['catalog', 'catPhotos', 'catShot'] };   // client catalog: no sign-in, checked against the private link key instead
 JR_MODS.sale = JR_SALE_MOD_;
 var JR_route_before_sale_ = JR_route_;
 JR_route_ = function (q) {
   JR_MODS.sale = JR_SALE_MOD_;
   if (q && String(q.m || '') === 'sale') {
     var f = String(q.f || ''), a = Array.isArray(q.a) ? q.a : [];
+    if (JR_SALE_MOD_.open.indexOf(f) >= 0) { JR__name = ''; return MOD_SALE[f].apply(null, a); }
     if (JR_SALE_MOD_.pub.indexOf(f) < 0) throw new Error('Unknown action.');
     var name = q.t ? MOD_TASKS._who(String(q.t)) : null;
     if (!name) return { __auth: true };
