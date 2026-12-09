@@ -132,6 +132,10 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
       <label class="btn gold" style="margin:0;color:#fff;font-size:15px">📷 Take photos<input type="file" id="fPh" accept="image/*" capture="environment" multiple class="hide"></label>
       <label class="btn ghost" style="margin:0;color:var(--acc);font-size:15px">🎥 Video (optional)<input type="file" id="fVid" accept="video/*" capture="environment" class="hide"></label>
     </div>
+    <div class="bar">
+      <label class="btn ghost" style="margin:0;color:var(--acc);font-size:15px">💎 From GemLightbox / gallery<input type="file" id="fGal" accept="image/*,video/*" multiple class="hide"></label>
+    </div>
+    <div class="m" style="font-size:12px;color:var(--muted)">GemLightbox: shoot in the GemLightbox app, Select → Save to Photos, then tap 💎 and pick the shots (photos and the 360 video together).</div>
     <div class="shots" id="shots"></div>
     <div class="m" id="vidInfo" style="font-size:13px;color:var(--muted)"></div>
     <div class="acts" style="margin-top:4px"><button class="btn ghost sm" id="bClr" type="button">Remove saved photos</button></div>
@@ -402,8 +406,17 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     });
   }
   /* Every photo is saved to the piece (private Drive folder) the moment it is taken. */
-  $('fPh').onchange = function () {
+  $('fPh').onchange = function () { var fs = [].slice.call(this.files || []); this.value = ''; addPics(fs); };
+  /* GemLightbox / gallery: photos go to the piece like camera shots; the first video goes up as the piece's video. */
+  $('fGal').onchange = function () {
     var fs = [].slice.call(this.files || []); this.value = ''; if (!fs.length) return;
+    var vids = fs.filter(function (f) { return /^video\//.test(f.type) || /\.(mov|mp4|m4v)$/i.test(f.name); });
+    var pics = fs.filter(function (f) { return vids.indexOf(f) < 0; });
+    if (pics.length) addPics(pics);
+    if (vids.length) { addVid(vids[0]); if (vids.length > 1) $('vidInfo').textContent = 'Only one video per piece — using the first one.'; }
+  };
+  function addPics(fs) {
+    if (!fs.length) return;
     var room = Math.max(0, 10 - shots.length); if (!room) { dmsg('10 photos is the most per piece.', 'bad'); return; }
     var first = !shots.length, it = cur;
     dmsg('Saving photo' + (fs.length > 1 ? 's' : '') + '…', 'info');
@@ -414,15 +427,16 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
       shots.forEach(function (s) { s.saved = true; }); if (cur && cur.id === r.id) cur = r; upd(r);
       $('bClr').classList.remove('hide'); dmsg('Saved to this piece (' + r.photos + ' photo' + (r.photos === 1 ? '' : 's') + ').');
     }, function (e) { dmsg('Photo not saved: ' + e.message, 'bad'); });
-  };
+  }
   $('bClr').onclick = function () {
     var b = this; busy(b, true, 'Removing…');
     run('clearPhotos', [cur.id]).then(function (r) { busy(b, false); cur = r; upd(r); shots = []; $('shots').innerHTML = ''; b.classList.add('hide'); dmsg('Saved photos removed. Take new ones.'); }, function (e) { busy(b, false); dmsg(e.message, 'bad'); });
   };
   /* Video is saved too: sent in 4 MB pieces into the same private Drive folder. */
   function b64of(blob) { return new Promise(function (ok, no) { var fr = new FileReader(); fr.onload = function () { ok(String(fr.result).split(',')[1] || ''); }; fr.onerror = no; fr.readAsDataURL(blob); }); }
-  $('fVid').onchange = function () {
-    var f = (this.files || [])[0]; this.value = ''; if (!f) return; video = f;
+  $('fVid').onchange = function () { var f = (this.files || [])[0]; this.value = ''; if (f) addVid(f); };
+  function addVid(f) {
+    video = f;
     var it = cur, info = $('vidInfo'), mb = Math.max(1, Math.round(f.size / 1048576));
     info.textContent = 'Saving video (' + mb + ' MB)… 0%';
     run('startVideo', [it.id, f.size, f.type || 'video/mp4']).then(function (st) {
@@ -437,7 +451,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
       return send(0);
     }).then(function (r) { if (cur && cur.id === r.id) cur = r; upd(r); info.textContent = 'Video saved (' + mb + ' MB). It is added to the WhatsApp share.'; },
             function (e) { info.textContent = 'Video not saved: ' + e.message + ' It can still be shared from this phone.'; });
-  };
+  }
   $('bRe').onclick = write;
   $('bCopy').onclick = function () { navigator.clipboard.writeText(text()).then(function () { dmsg('Text copied.'); }); };
   $('bClose').onclick = function () { $('dlg').close(); };
