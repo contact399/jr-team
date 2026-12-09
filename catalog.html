@@ -172,7 +172,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   var PASS = ''; try { PASS = localStorage.getItem('ww_pass_' + KEY) || ''; } catch (e) {}
   var $ = function (id) { return document.getElementById(id); };
   var ALL = [], PRICES = true, WA = '12127544966', TODAY = '', SHOW = 48, PH = {}, ASKED = {}, CUR = null;
-  var F = { q: '', type: '', kt: '', price: '', brand: '', sort: 'new', fresh: false };
+  var F = { q: '', type: '', kt: '', price: '', brand: '', stone: '', origin: '', sort: 'new', fresh: false };
   var REQ = {}; try { REQ = JSON.parse(localStorage.getItem('ww_req') || '{}') || {}; } catch (e) { REQ = {}; }
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -201,6 +201,12 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     ['Hearts on Fire', /hearts on fire/i], ['Pandora', /pandora/i], ['James Avery', /james avery/i], ['Longines', /longines/i], ['Baume & Mercier', /baume/i],
     ['Hamilton', /hamilton/i], ['Bulova', /bulova/i], ['Elgin', /\belgin\b/i], ['Waltham', /waltham/i], ['Gruen', /gruen/i]];
   function brandOf(i) { for (var b = 0; b < BRANDS.length; b++) if (BRANDS[b][1].test(i.n)) return BRANDS[b][0]; return ''; }
+  var STONES = [['Diamond', /diamond/i], ['Ruby', /ruby|rubies/i], ['Sapphire', /sapphire/i], ['Emerald', /emerald/i], ['Pearl', /pearl/i], ['Opal', /opal/i],
+    ['Amethyst', /amethyst/i], ['Topaz', /topaz/i], ['Garnet', /garnet/i], ['Aquamarine', /aquamarine/i], ['Tanzanite', /tanzanite/i], ['Peridot', /peridot/i],
+    ['Citrine', /citrine/i], ['Tourmaline', /tourmaline/i], ['Morganite', /morganite/i], ['Spinel', /spinel/i], ['Alexandrite', /alexandrite/i], ['Turquoise', /turquoise/i],
+    ['Onyx', /onyx/i], ['Jade', /jade/i], ['Coral', /coral/i], ['Lapis', /lapis/i], ['Moissanite', /moissanite/i], ['Cubic zirconia', /cubic zirconia|\bcz\b/i], ['Cameo', /cameo/i]];
+  function stonesOf(i) { var t = (i.st || '') + ' ' + i.n, out = []; STONES.forEach(function (s) { if (s[1].test(t)) out.push(s[0]); }); return out; }
+  function originOf(i) { var t = i.st || ''; if (!t) return ''; var lab = /lab|synthetic|created|grown/i.test(t), nat = /natural/i.test(t); return lab && nat ? 'Natural & lab-created' : lab ? 'Lab-created' : nat ? 'Natural' : ''; }
   var PRICE_BANDS = [['Under $250', 0, 250], ['$250 – $500', 250, 500], ['$500 – $1,000', 500, 1000], ['$1,000 – $2,500', 1000, 2500], ['$2,500 +', 2500, 1e12]];
   function metalLine(i) { var k = ktOf(i); return k === 'Other' ? (i.m ? String(i.m) : '') : (/K/.test(k) ? String(i.k || k).toUpperCase() + ' ' + (i.m && !/gold/i.test(k) ? i.m : 'gold').replace(/^gold$/i, 'gold') : k); }
   var NEWOK = true;   // the first big import is all "this week": no New badges until the list has older pieces
@@ -215,15 +221,18 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     }).join('') + '</div>';
   }
   function drawFilters() {
-    var ty = count(typeOf), kt = count(ktOf), br = count(brandOf);
+    var ty = count(typeOf), kt = count(ktOf), br = count(brandOf), og = count(originOf), sc = {}, none = 0;
+    ALL.forEach(function (i) { var l = stonesOf(i); if (!l.length) none++; l.forEach(function (x) { sc[x] = (sc[x] || 0) + 1; }); });
     var pb = {}; if (PRICES) ALL.forEach(function (i) { for (var n = 0; n < PRICE_BANDS.length; n++) if (i.p >= PRICE_BANDS[n][1] && i.p < PRICE_BANDS[n][2]) { pb[n] = (pb[n] || 0) + 1; break; } });
     var sorts = [['new', 'Newest first']].concat(PRICES ? [['lo', 'Price: low to high'], ['hi', 'Price: high to low']] : []).concat([['wt', 'Weight: heaviest first']]);
-    var active = F.type || F.kt || F.price !== '' || F.brand || F.fresh;
+    var active = F.type || F.kt || F.price !== '' || F.brand || F.fresh || F.stone || F.origin;
     $('side').innerHTML = '<div class="sh"><b>Filters</b><span>' + (active ? '<button type="button" class="clrall" data-clear="1">Clear all</button>' : '') + '<button type="button" class="clrall x" data-close="1" aria-label="Close filters">Done</button></span></div>' +
       (NEWOK ? group('Arrivals', 'fresh', [[true, 'New this week', ALL.filter(isNew).length]]) : '') +
       group('Sort by', 'sort', sorts.map(function (s) { return [s[0], s[1]]; })) +
       group('Type', 'type', Object.keys(ty).sort(function (a, b) { return ty[b] - ty[a]; }).map(function (k) { return [k, k, ty[k]]; }), true) +
       group('Karat', 'kt', ['10K', '14K', '18K', '22K+', 'Platinum', 'Silver', 'Other'].filter(function (k) { return kt[k]; }).map(function (k) { return [k, k, kt[k]]; })) +
+      group('Gemstone', 'stone', STONES.map(function (s) { return [s[0], s[0], sc[s[0]] || 0]; }).filter(function (r) { return r[2]; }).concat(none ? [['none', 'No stones (metal only)', none]] : []), true) +
+      group('Stone origin', 'origin', ['Natural', 'Lab-created', 'Natural & lab-created'].filter(function (k) { return og[k]; }).map(function (k) { return [k, k, og[k]]; })) +
       (PRICES ? group('Price', 'price', PRICE_BANDS.map(function (b, n) { return [String(n), b[0], pb[n] || 0]; }).filter(function (r) { return r[2]; })) : '') +
       (Object.keys(br).length ? group('Designer', 'brand', Object.keys(br).sort().map(function (k) { return [k, k, br[k]]; }), true) : '');
     $('fbtn').textContent = '☰ Filters' + (active ? ' •' : '');
@@ -233,7 +242,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   $('scrim').onclick = function () { sideOpen(false); };
   $('side').addEventListener('click', function (e) {
     if (e.target.closest('[data-close]')) { sideOpen(false); return; }
-    if (e.target.closest('[data-clear]')) { F = { q: F.q, type: '', kt: '', price: '', brand: '', sort: F.sort, fresh: false }; SHOW = 48; drawFilters(); draw(); return; }
+    if (e.target.closest('[data-clear]')) { F = { q: F.q, type: '', kt: '', price: '', brand: '', stone: '', origin: '', sort: F.sort, fresh: false }; SHOW = 48; drawFilters(); draw(); return; }
     var b = e.target.closest('.opt'); if (!b) return;
     var k = b.dataset.k, v = b.dataset.v;
     if (k === 'fresh') F.fresh = !F.fresh;
@@ -249,6 +258,8 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
       if (F.type && typeOf(i) !== F.type) return false;
       if (F.kt && ktOf(i) !== F.kt) return false;
       if (F.brand && brandOf(i) !== F.brand) return false;
+      if (F.stone) { var sl = stonesOf(i); if (F.stone === 'none' ? sl.length : sl.indexOf(F.stone) < 0) return false; }
+      if (F.origin && originOf(i) !== F.origin) return false;
       if (band && !(i.p >= band[1] && i.p < band[2])) return false;
       if (words.length) { var hay = (i.s + ' ' + i.n + ' ' + i.k + ' ' + i.m + ' ' + (i.st || '') + ' ' + i.c + ' ' + brandOf(i)).toLowerCase(); for (var w = 0; w < words.length; w++) if (hay.indexOf(words[w]) < 0) return false; }
       return true;
@@ -281,7 +292,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     $('grid').innerHTML = part.map(cardHtml).join('');
     $('cnt').textContent = list.length.toLocaleString('en-US') + ' piece' + (list.length === 1 ? '' : 's') + (list.length > part.length ? ' · showing ' + part.length : '');
     $('more').classList.toggle('hide', list.length <= SHOW);
-    $('reset').classList.toggle('hide', !(F.q || F.type || F.kt || F.price || F.brand || F.fresh));
+    $('reset').classList.toggle('hide', !(F.q || F.type || F.kt || F.price || F.brand || F.fresh || F.stone || F.origin));
     fillPhotos();
   }
   function fillPhotos() {
@@ -349,7 +360,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   });
   var qt; $('q').addEventListener('input', function () { clearTimeout(qt); var v = this.value; qt = setTimeout(function () { F.q = v; SHOW = 48; draw(); }, 180); });
   $('more').onclick = function () { SHOW += 48; draw(); };
-  $('reset').onclick = function () { F = { q: '', type: '', kt: '', price: '', brand: '', sort: F.sort, fresh: false }; $('q').value = ''; SHOW = 48; drawFilters(); draw(); };
+  $('reset').onclick = function () { F = { q: '', type: '', kt: '', price: '', brand: '', stone: '', origin: '', sort: F.sort, fresh: false }; $('q').value = ''; SHOW = 48; drawFilters(); draw(); };
 
   if (!KEY) { $('msg').textContent = 'This catalog needs the private link from Jupiter Rain. Please call or WhatsApp 212-754-4966.'; return; }
   function gate(err) {
