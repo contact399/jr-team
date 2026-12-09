@@ -326,7 +326,7 @@ var MOD_SALE = (function () {
     var r = find_(id), fol = folder_(), ids = [], stamp = Date.now();
     list.forEach(function (b64, i) {
       b64 = String(b64 || '').replace(/^data:image\/\w+;base64,/, '');
-      if (b64.length > 4 * 1024 * 1024) throw new Error('A photo is too large.');
+      if (b64.length > 20 * 1024 * 1024) throw new Error('A photo is too large.');
       var blob = Utilities.newBlob(Utilities.base64Decode(b64), 'image/jpeg', (r.slug || r.id) + '-' + stamp + '-' + (i + 1) + '.jpg');
       ids.push(fol.createFile(blob).getId());
     });
