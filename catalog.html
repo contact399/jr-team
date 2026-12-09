@@ -33,7 +33,7 @@ select.on{border-color:var(--acc);background-color:var(--acc);color:#fff}
 .chip[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:#fff}
 .count{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--muted);margin:12px 0 10px}
 .count button{border:0;background:none;color:var(--acc);font:600 13px inherit;font-family:inherit;cursor:pointer;text-decoration:underline}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px}
 @media (max-width:560px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.wrap{padding:0 10px calc(110px + env(safe-area-inset-bottom,0px))}}
 .pc{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;cursor:pointer;transition:box-shadow .15s}
 .pc:hover{box-shadow:0 6px 24px rgba(20,32,27,.08)}
@@ -79,6 +79,33 @@ dialog::backdrop{background:rgba(20,32,27,.55)}
 .fine{font-size:12px;color:var(--muted)}
 footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;line-height:1.7}
 .hide{display:none!important}
+.lay{display:grid;grid-template-columns:250px minmax(0,1fr);gap:22px;align-items:start;margin-top:14px}
+.side{position:sticky;top:14px;max-height:calc(100vh - 28px);overflow:auto;background:#fff;border:1px solid var(--line);border-radius:12px;padding:6px 10px 14px}
+.side .sh{display:flex;align-items:center;justify-content:space-between;padding:8px 4px 2px}
+.side .sh b{font:600 20px "Cormorant Garamond",Georgia,serif}
+.side h3{font:700 11px/1.2 "Public Sans",system-ui,sans-serif;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin:16px 6px 6px}
+.opt{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;text-align:left;border:0;background:none;padding:8px 8px;border-radius:8px;font:inherit;font-size:14px;color:var(--ink);cursor:pointer;min-height:36px}
+.opt:hover{background:var(--gold-soft)}
+.opt[aria-pressed=true]{background:var(--acc);color:#fff}
+.opt .ct{opacity:.65;font-size:12px;font-variant-numeric:tabular-nums}
+.long{max-height:280px;overflow:auto}
+.side .x,.fbtn{display:none}
+.clrall{border:0;background:none;color:var(--acc);font:600 13px inherit;font-family:inherit;cursor:pointer;text-decoration:underline;padding:4px}
+.scrim{display:none}
+@media (max-width:820px){
+  .lay{grid-template-columns:1fr;margin-top:0}
+  .side{position:fixed;left:0;top:0;bottom:0;width:min(320px,86vw);max-height:none;border-radius:0 14px 14px 0;z-index:60;transform:translateX(-105%);transition:transform .2s;padding-top:calc(8px + env(safe-area-inset-top,0px))}
+  .side.open{transform:none;box-shadow:0 0 40px rgba(0,0,0,.25)}
+  .scrim.open{display:block;position:fixed;inset:0;background:rgba(20,32,27,.4);z-index:55}
+  .side .x,.fbtn{display:inline-flex}
+}
+.fbtn{align-items:center;gap:6px;font:600 14px inherit;font-family:inherit;padding:0 16px;border:1px solid var(--acc);border-radius:10px;background:var(--acc);color:#fff;cursor:pointer;min-height:46px}
+.gate{max-width:380px;margin:60px auto;text-align:center;background:#fff;border:1px solid var(--line);border-radius:14px;padding:28px 22px}
+.gate h2{margin:0 0 6px;font:500 26px "Cormorant Garamond",Georgia,serif}
+.gate p{color:var(--muted);font-size:14px;margin:0 0 16px}
+.gate input{width:100%;font:600 24px inherit;font-family:inherit;letter-spacing:.3em;text-align:center;padding:12px;border:1px solid var(--line);border-radius:10px}
+.gate button{margin-top:12px;width:100%;font:600 15px inherit;font-family:inherit;padding:13px;border:0;border-radius:999px;background:var(--acc);color:#fff;cursor:pointer}
+.gate .err{color:#b3261e;font-size:13px;min-height:18px;margin-top:8px}
 </style>
 </head>
 <body>
@@ -88,14 +115,28 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   <div class="tr">Estate gold &amp; jewelry · Trade only · Updated daily</div>
 </header>
 <div class="wrap">
-  <div class="tools">
-    <div class="srch"><label for="q" class="hide">Search</label><input id="q" type="search" placeholder="Search SKU, ring, 14K, diamond, Tiffany…" autocomplete="off"></div>
-    <div class="fl" id="fl"></div>
+  <form class="gate hide" id="gate" autocomplete="off">
+    <h2>Trade access</h2>
+    <p>Enter the passcode Jupiter Rain gave you.</p>
+    <label for="pc" class="hide">Passcode</label><input id="pc" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="one-time-code">
+    <button type="submit">View the collection</button>
+    <div class="err" id="perr" role="alert"></div>
+  </form>
+  <div id="app" class="hide">
+  <div class="lay">
+    <aside class="side" id="side" aria-label="Filters"></aside>
+    <div>
+      <div class="tools">
+        <div class="srch"><button type="button" class="fbtn" id="fbtn">☰ Filters</button><label for="q" class="hide">Search</label><input id="q" type="search" placeholder="Search SKU, ring, 14K, diamond, Tiffany…" autocomplete="off"></div>
+      </div>
+      <div class="count"><span id="cnt"></span><button type="button" id="reset" class="hide">Clear filters</button></div>
+      <div id="grid" class="grid"></div>
+      <button type="button" class="more hide" id="more">Show more</button>
+    </div>
   </div>
-  <div class="count"><span id="cnt"></span><button type="button" id="reset" class="hide">Clear filters</button></div>
-  <div id="grid" class="grid"></div>
+  </div>
   <div id="msg" class="msg"><span class="spin" aria-hidden="true"></span>Loading the collection…</div>
-  <button type="button" class="more hide" id="more">Show more</button>
+  <div class="scrim" id="scrim"></div>
   <footer>Jupiter Rain, Inc. · 580 Fifth Avenue, Floor 21, New York, NY 10036 · 212-754-4966<br>Wholesale to the trade. All pieces subject to prior sale. Prices in USD.</footer>
 </div>
 
@@ -128,6 +169,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   'use strict';
   var API = 'https://script.google.com/macros/s/AKfycbxOzbHurdAYRDZyKhhbwucdx2fFdLX2hLass8LcaIbxJeYs9rIwNgJMqJIfPhRh2y8C/exec';
   var KEY = new URLSearchParams(location.search).get('k') || '';
+  var PASS = ''; try { PASS = localStorage.getItem('ww_pass_' + KEY) || ''; } catch (e) {}
   var $ = function (id) { return document.getElementById(id); };
   var ALL = [], PRICES = true, WA = '12127544966', TODAY = '', SHOW = 48, PH = {}, ASKED = {}, CUR = null;
   var F = { q: '', type: '', kt: '', price: '', brand: '', sort: 'new', fresh: false };
@@ -166,26 +208,40 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   function waLink(text) { return 'https://wa.me/' + WA + '?text=' + encodeURIComponent(text); }
 
   /* ---------- filters ---------- */
-  function opts(label, key, values) {
-    return '<label class="hide" for="f_' + key + '">' + label + '</label><select id="f_' + key + '" data-k="' + key + '"' + (F[key] ? ' class="on"' : '') + '>' +
-      '<option value="">' + label + '</option>' + values.map(function (v) { var val = Array.isArray(v) ? v[0] : v, txt = Array.isArray(v) ? v[1] : v; return '<option value="' + esc(val) + '"' + (F[key] === val ? ' selected' : '') + '>' + esc(txt) + '</option>'; }).join('') + '</select>';
-  }
   function count(fn) { var o = {}; ALL.forEach(function (i) { var v = fn(i); if (v) o[v] = (o[v] || 0) + 1; }); return o; }
+  function group(title, key, rows, long) {
+    return '<h3>' + esc(title) + '</h3><div class="' + (long ? 'long' : '') + '">' + rows.map(function (r) {
+      return '<button type="button" class="opt" data-k="' + key + '" data-v="' + esc(r[0]) + '" aria-pressed="' + (String(F[key]) === String(r[0])) + '"><span>' + esc(r[1]) + '</span>' + (r[2] != null ? '<span class="ct">' + r[2].toLocaleString('en-US') + '</span>' : '') + '</button>';
+    }).join('') + '</div>';
+  }
   function drawFilters() {
     var ty = count(typeOf), kt = count(ktOf), br = count(brandOf);
-    var types = Object.keys(ty).sort(function (a, b) { return ty[b] - ty[a]; }).map(function (k) { return [k, k + ' (' + ty[k] + ')']; });
-    var kts = ['10K', '14K', '18K', '22K+', 'Platinum', 'Silver'].filter(function (k) { return kt[k]; }).map(function (k) { return [k, k + ' (' + kt[k] + ')']; });
-    var brs = Object.keys(br).sort().map(function (k) { return [k, k + ' (' + br[k] + ')']; });
-    var h = (NEWOK ? '<button type="button" class="chip" id="fresh" aria-pressed="' + F.fresh + '">New this week</button>' : '') +
-      opts('Type', 'type', types) + opts('Karat', 'kt', kts) +
-      (PRICES ? opts('Price', 'price', PRICE_BANDS.map(function (b, n) { return [String(n), b[0]]; })) : '') +
-      (brs.length ? opts('Designer', 'brand', brs) : '') +
-      '<label class="hide" for="f_sort">Sort</label><select id="f_sort" data-k="sort">' +
-      [['new', 'Newest first']].concat(PRICES ? [['lo', 'Price: low to high'], ['hi', 'Price: high to low']] : []).concat([['wt', 'Weight: heaviest']]).map(function (s) { return '<option value="' + s[0] + '"' + (F.sort === s[0] ? ' selected' : '') + '>' + s[1] + '</option>'; }).join('') + '</select>';
-    $('fl').innerHTML = h;
-    if ($('fresh')) $('fresh').onclick = function () { F.fresh = !F.fresh; SHOW = 48; drawFilters(); draw(); };
-    [].forEach.call($('fl').querySelectorAll('select'), function (s) { s.onchange = function () { F[s.dataset.k] = s.value; if (s.dataset.k !== 'sort') SHOW = 48; drawFilters(); draw(); }; });
+    var pb = {}; if (PRICES) ALL.forEach(function (i) { for (var n = 0; n < PRICE_BANDS.length; n++) if (i.p >= PRICE_BANDS[n][1] && i.p < PRICE_BANDS[n][2]) { pb[n] = (pb[n] || 0) + 1; break; } });
+    var sorts = [['new', 'Newest first']].concat(PRICES ? [['lo', 'Price: low to high'], ['hi', 'Price: high to low']] : []).concat([['wt', 'Weight: heaviest first']]);
+    var active = F.type || F.kt || F.price !== '' || F.brand || F.fresh;
+    $('side').innerHTML = '<div class="sh"><b>Filters</b><span>' + (active ? '<button type="button" class="clrall" data-clear="1">Clear all</button>' : '') + '<button type="button" class="clrall x" data-close="1" aria-label="Close filters">Done</button></span></div>' +
+      (NEWOK ? group('Arrivals', 'fresh', [[true, 'New this week', ALL.filter(isNew).length]]) : '') +
+      group('Sort by', 'sort', sorts.map(function (s) { return [s[0], s[1]]; })) +
+      group('Type', 'type', Object.keys(ty).sort(function (a, b) { return ty[b] - ty[a]; }).map(function (k) { return [k, k, ty[k]]; }), true) +
+      group('Karat', 'kt', ['10K', '14K', '18K', '22K+', 'Platinum', 'Silver', 'Other'].filter(function (k) { return kt[k]; }).map(function (k) { return [k, k, kt[k]]; })) +
+      (PRICES ? group('Price', 'price', PRICE_BANDS.map(function (b, n) { return [String(n), b[0], pb[n] || 0]; }).filter(function (r) { return r[2]; })) : '') +
+      (Object.keys(br).length ? group('Designer', 'brand', Object.keys(br).sort().map(function (k) { return [k, k, br[k]]; }), true) : '');
+    $('fbtn').textContent = '☰ Filters' + (active ? ' •' : '');
   }
+  function sideOpen(on) { $('side').classList.toggle('open', on); $('scrim').classList.toggle('open', on); }
+  $('fbtn').onclick = function () { sideOpen(true); };
+  $('scrim').onclick = function () { sideOpen(false); };
+  $('side').addEventListener('click', function (e) {
+    if (e.target.closest('[data-close]')) { sideOpen(false); return; }
+    if (e.target.closest('[data-clear]')) { F = { q: F.q, type: '', kt: '', price: '', brand: '', sort: F.sort, fresh: false }; SHOW = 48; drawFilters(); draw(); return; }
+    var b = e.target.closest('.opt'); if (!b) return;
+    var k = b.dataset.k, v = b.dataset.v;
+    if (k === 'fresh') F.fresh = !F.fresh;
+    else if (k === 'sort') F.sort = v;
+    else F[k] = String(F[k]) === v ? '' : v;
+    if (k !== 'sort') SHOW = 48;
+    drawFilters(); draw();
+  });
   function filtered() {
     var q = F.q.toLowerCase().trim(), words = q ? q.split(/\s+/) : [], band = F.price !== '' ? PRICE_BANDS[Number(F.price)] : null;
     var out = ALL.filter(function (i) {
@@ -232,7 +288,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     var need = [].map.call(document.querySelectorAll('[data-ph]'), function (e) { return e.dataset.ph; }).filter(function (id) { return !ASKED[id]; });
     if (!need.length) return;
     need.forEach(function (id) { ASKED[id] = 1; });
-    rpc('catPhotos', [KEY, need]).then(function (urls) {
+    rpc('catPhotos', [KEY, PASS, need]).then(function (urls) {
       Object.keys(urls).forEach(function (id) { PH[id] = urls[id]; });
       need.forEach(function (id) {
         var el = document.querySelector('[data-ph="' + CSS.escape(id) + '"]'); if (!el) return;
@@ -268,11 +324,11 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     $('dth').innerHTML = '';
     var first = i.t || PH[i.i] || '';
     $('dmain').innerHTML = first ? '<img src="' + esc(first) + '" alt="' + esc(i.n) + '" referrerpolicy="no-referrer">' : '<span class="none" style="font:500 16px Cormorant Garamond,Georgia,serif;color:#B8B2A6;text-transform:uppercase;letter-spacing:.08em">' + (i.h ? 'Loading photo…' : 'Photo on request') + '</span>';
-    if (!first && i.h) rpc('catPhotos', [KEY, [i.i]]).then(function (u) { if (u[i.i] && CUR === i) { PH[i.i] = u[i.i]; $('dmain').innerHTML = '<img src="' + esc(u[i.i]) + '" alt="' + esc(i.n) + '" referrerpolicy="no-referrer">'; } });
+    if (!first && i.h) rpc('catPhotos', [KEY, PASS, [i.i]]).then(function (u) { if (u[i.i] && CUR === i) { PH[i.i] = u[i.i]; $('dmain').innerHTML = '<img src="' + esc(u[i.i]) + '" alt="' + esc(i.n) + '" referrerpolicy="no-referrer">'; } });
     if (i.o) {   // studio photos taken by Jupiter Rain
       var shots = [];
       for (var n = 0; n < Math.min(i.o, 6); n++) (function (n) {
-        rpc('catShot', [KEY, i.i, n]).then(function (r) {
+        rpc('catShot', [KEY, PASS, i.i, n]).then(function (r) {
           if (CUR !== i) return; var src = 'data:image/jpeg;base64,' + r.b64; shots[n] = src;
           if (n === 0) $('dmain').innerHTML = '<img src="' + src + '" alt="' + esc(i.n) + '">';
           var t = document.createElement('img'); t.src = src; t.alt = 'Photo ' + (n + 1); t.onclick = function () { $('dmain').innerHTML = '<img src="' + src + '" alt="' + esc(i.n) + '">'; }; $('dth').appendChild(t);
@@ -296,11 +352,25 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   $('reset').onclick = function () { F = { q: '', type: '', kt: '', price: '', brand: '', sort: F.sort, fresh: false }; $('q').value = ''; SHOW = 48; drawFilters(); draw(); };
 
   if (!KEY) { $('msg').textContent = 'This catalog needs the private link from Jupiter Rain. Please call or WhatsApp 212-754-4966.'; return; }
-  rpc('catalog', [KEY]).then(function (r) {
-    ALL = r.items || []; PRICES = !!r.prices; WA = r.wa || WA; TODAY = r.today || '';
-    NEWOK = true; var fresh = ALL.filter(isNew).length; NEWOK = fresh > 0 && fresh < ALL.length * 0.5;
-    drawFilters(); draw(); drawTray();
-  }, function (e) { $('msg').textContent = e.message; });
+  function gate(err) {
+    $('msg').classList.add('hide'); $('app').classList.add('hide'); $('gate').classList.remove('hide'); $('perr').textContent = err || ''; $('pc').value = ''; $('pc').focus();
+  }
+  function load() {
+    $('msg').classList.remove('hide'); $('msg').innerHTML = '<span class="spin" aria-hidden="true"></span>Loading the collection…';
+    rpc('catalog', [KEY, PASS]).then(function (r) {
+      try { localStorage.setItem('ww_pass_' + KEY, PASS); } catch (e) {}
+      ALL = r.items || []; PRICES = !!r.prices; WA = r.wa || WA; TODAY = r.today || '';
+      NEWOK = true; var fresh = ALL.filter(isNew).length; NEWOK = fresh > 0 && fresh < ALL.length * 0.5;
+      $('gate').classList.add('hide'); $('app').classList.remove('hide');
+      drawFilters(); draw(); drawTray();
+    }, function (e) {
+      var m = String(e.message || '');
+      if (/^PASSCODE:/.test(m)) { try { localStorage.removeItem('ww_pass_' + KEY); } catch (x) {} gate(PASS ? m.replace(/^PASSCODE:\s*/, '') : ''); return; }
+      $('msg').textContent = m;
+    });
+  }
+  $('gate').addEventListener('submit', function (e) { e.preventDefault(); PASS = $('pc').value.replace(/\D/g, ''); if (!PASS) { $('perr').textContent = 'Enter the passcode.'; return; } $('gate').classList.add('hide'); load(); });
+  if (PASS) load(); else gate('');
 })();
 </script>
 </body>

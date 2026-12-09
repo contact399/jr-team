@@ -486,11 +486,19 @@ var MOD_SALE = (function () {
      Shows only what a client should see: SKU, description, karat, weight, stones, photo and (if switched on) the trade price.
      Never: Unvault value, markup, metal value, Unvault links, notes or seller details. */
   function catKey_() { var k = P.getProperty('sale.CATALOG_KEY'); if (!k) { k = Utilities.getUuid().replace(/-/g, '').slice(0, 16); P.setProperty('sale.CATALOG_KEY', k); } return k; }
-  function catCheck_(key) { if (!key || String(key) !== catKey_()) throw new Error('This catalog link is not valid any more. Ask Jupiter Rain for the new link.'); }
+  function catPass_() { var c = P.getProperty('sale.CATALOG_PASS'); if (!c) { c = String(100000 + Math.floor(Math.random() * 900000)); P.setProperty('sale.CATALOG_PASS', c); } return c; }
+  function catCheck_(key, pass) {
+    if (!key || String(key) !== catKey_()) throw new Error('This catalog link is not valid any more. Ask Jupiter Rain for the new link.');
+    if (String(pass || '').trim() !== catPass_()) {
+      var c = CacheService.getScriptCache(), n = Number(c.get('sale_cat_bad') || 0) + 1; c.put('sale_cat_bad', String(n), 600);
+      if (n > 30) Utilities.sleep(3000);   // slow down guessing
+      throw new Error('PASSCODE: ' + (pass ? 'That passcode is not right.' : 'Enter the passcode from Jupiter Rain.'));
+    }
+  }
   function catPrices_() { return setting_('catalogPrices') !== '0'; }
   function catOpen_(r) { var st = String(r.status || 'new'); return st === 'new' || st === 'pick' || st === 'live'; }
-  function catalog(key) {
-    catCheck_(key);
+  function catalog(key, pass) {
+    catCheck_(key, pass);
     var prices = catPrices_(), items = rows_().filter(catOpen_).map(function (r) {
       var o = { i: String(r.id), s: String(r.slug || r.id), n: txt_(r.title || r.name, 140), k: String(r.karat || ''), m: String(r.metal || ''), g: r.gross || '',
                 c: String(r.category || ''), a: r.added instanceof Date ? Utilities.formatDate(r.added, TZ, 'yyyy-MM-dd') : '' };
@@ -502,20 +510,21 @@ var MOD_SALE = (function () {
     }).reverse();
     return { items: items, prices: prices, today: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), wa: '12127544966' };
   }
-  function catPhotos(key, ids) {
-    catCheck_(key);
+  function catPhotos(key, pass, ids) {
+    catCheck_(key, pass);
     var want = {}; (Array.isArray(ids) ? ids : []).slice(0, 120).forEach(function (i) { want[String(i)] = 1; });
     var out = {}; rows_().forEach(function (r) { if (want[String(r.id)] && r.photo && catOpen_(r)) out[String(r.id)] = String(r.photo); });
     return out;
   }
-  function catShot(key, id, n) { catCheck_(key); var r = find_(id); if (!catOpen_(r)) throw new Error('This piece is no longer available.'); return photo(id, n); }
+  function catShot(key, pass, id, n) { catCheck_(key, pass); var r = find_(id); if (!catOpen_(r)) throw new Error('This piece is no longer available.'); return photo(id, n); }
   /** Karan: the catalog link and price switch (Email tab). */
-  function catalogInfo() { if (!karan_()) throw new Error('Only Karan can see the client link.'); return { key: catKey_(), prices: catPrices_() }; }
+  function catalogInfo() { if (!karan_()) throw new Error('Only Karan can see the client link.'); return { key: catKey_(), prices: catPrices_(), pass: catPass_() }; }
   function catalogSet(o) {
     if (!karan_()) throw new Error('Only Karan can change the client catalog.');
     o = o || {};
     if (o.prices != null) setting_('catalogPrices', o.prices ? '1' : '0');
     if (o.newLink) P.setProperty('sale.CATALOG_KEY', Utilities.getUuid().replace(/-/g, '').slice(0, 16));
+    if (o.pass != null) { var pc = String(o.pass).replace(/\D/g, ''); if (pc.length < 4 || pc.length > 8) throw new Error('Use a passcode of 4 to 8 digits.'); P.setProperty('sale.CATALOG_PASS', pc); }
     return catalogInfo();
   }
 
