@@ -1,10 +1,10 @@
-/* ======================= MOD_SALE — Worth and Weight Sale (Unvault pieces, sold at Item Value + 10%) =======================
+/* ======================= MOD_SALE — Worth and Weight Sale (Unvault pieces, sold at Item Value + 25%) =======================
  * Add as a NEW FILE named "zzSale" in the "JR Team App - API" project, at the BOTTOM (below Push, Ship).
  * Nothing in Code.gs changes: this file plugs itself into the router as module "sale".
  *
  * Flow:  Unvault emails its sorted-items CSV (from jupiterrain@unvault.co)  ->  "Get Unvault list" imports it
  *        ->  Leo ticks the pieces worth selling  ->  Shoot & Post: 2-3 photos, Claude writes the post from the
- *        test results, price = Item Value x 1.10  ->  Leo shares to the Worth and Weight channel (one tap)
+ *        test results, price = Item Value x 1.25  ->  Leo shares to the Worth and Weight channel (one tap)
  *        ->  every piece posted today goes out in one "Worth and Weight – Today's Sale" email (5 PM, or "Send now").
  *        A piece still unsold 3 days after posting shows "Unsold – decide". Nothing here touches melt lists,
  *        the melt tracker, Uploadify or Zoho.
@@ -18,7 +18,8 @@
  */
 var MOD_SALE = (function () {
   var TZ = 'America/New_York', P = PropertiesService.getScriptProperties();
-  var MARKUP = 1.10, DAYS = 3, FROM = 'jupiterrain@unvault.co';
+  var MARKUP = 1.25, DAYS = 3,   // Dec 8 2026: Karan raised the markup from 10% to 25%
+ FROM = 'jupiterrain@unvault.co';
   var COLS = ['id', 'order', 'added', 'source', 'name', 'metal', 'karat', 'gross', 'net', 'stones', 'itemValue', 'offer', 'price',
               'status', 'title', 'post', 'photos', 'postedAt', 'postedBy', 'emailedAt', 'soldAt', 'soldTo', 'soldPrice', 'note', 'updated',
               'link', 'path', 'category', 'thumb', 'photo', 'slug', 'videos'];
@@ -127,7 +128,22 @@ var MOD_SALE = (function () {
     var out = {}; rows_().forEach(function (r) { if (want[String(r.id)] && r.photo) out[String(r.id)] = String(r.photo); });
     return out;
   }
+  /** When the markup changes, re-price every piece whose price still follows the old rule (hand-typed prices are kept). */
+  function reprice_() {
+    var done = Number(P.getProperty('sale.MARKUP_APPLIED') || 1.10);
+    if (done === MARKUP) return;
+    lock_(function () {
+      var rows = rows_(), n = 0;
+      rows.forEach(function (r) {
+        var iv = num_(r.itemValue);
+        if (r.status !== 'sold' && iv > 0 && Math.round(iv * done) === Math.round(num_(r.price))) { r.price = Math.round(iv * MARKUP); n++; }
+      });
+      if (n) items_().getRange(2, 1, rows.length, COLS.length).setValues(rows.map(function (r) { return COLS.map(function (c) { return r[c] == null ? '' : r[c]; }); }));
+      P.setProperty('sale.MARKUP_APPLIED', String(MARKUP));
+    });
+  }
   function boot() {
+    reprice_();
     var rows = rows_(), all = rows.map(lite_), today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
     var waiting = rows.filter(function (r) { return r.status === 'live' && !r.emailedAt; }).length;
     return { me: JR__name, rates: rates_(), items: all.reverse(), karan: karan_(), dealers: karan_() ? dealers_().length : null,
