@@ -161,7 +161,8 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   function brandOf(i) { for (var b = 0; b < BRANDS.length; b++) if (BRANDS[b][1].test(i.n)) return BRANDS[b][0]; return ''; }
   var PRICE_BANDS = [['Under $250', 0, 250], ['$250 – $500', 250, 500], ['$500 – $1,000', 500, 1000], ['$1,000 – $2,500', 1000, 2500], ['$2,500 +', 2500, 1e12]];
   function metalLine(i) { var k = ktOf(i); return k === 'Other' ? (i.m ? String(i.m) : '') : (/K/.test(k) ? String(i.k || k).toUpperCase() + ' ' + (i.m && !/gold/i.test(k) ? i.m : 'gold').replace(/^gold$/i, 'gold') : k); }
-  function isNew(i) { if (!i.a || !TODAY) return false; return (new Date(TODAY) - new Date(i.a)) / 864e5 <= 7; }
+  var NEWOK = true;   // the first big import is all "this week": no New badges until the list has older pieces
+  function isNew(i) { if (!NEWOK || !i.a || !TODAY) return false; return (new Date(TODAY) - new Date(i.a)) / 864e5 <= 7; }
   function waLink(text) { return 'https://wa.me/' + WA + '?text=' + encodeURIComponent(text); }
 
   /* ---------- filters ---------- */
@@ -175,14 +176,14 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     var types = Object.keys(ty).sort(function (a, b) { return ty[b] - ty[a]; }).map(function (k) { return [k, k + ' (' + ty[k] + ')']; });
     var kts = ['10K', '14K', '18K', '22K+', 'Platinum', 'Silver'].filter(function (k) { return kt[k]; }).map(function (k) { return [k, k + ' (' + kt[k] + ')']; });
     var brs = Object.keys(br).sort().map(function (k) { return [k, k + ' (' + br[k] + ')']; });
-    var h = '<button type="button" class="chip" id="fresh" aria-pressed="' + F.fresh + '">New this week</button>' +
+    var h = (NEWOK ? '<button type="button" class="chip" id="fresh" aria-pressed="' + F.fresh + '">New this week</button>' : '') +
       opts('Type', 'type', types) + opts('Karat', 'kt', kts) +
       (PRICES ? opts('Price', 'price', PRICE_BANDS.map(function (b, n) { return [String(n), b[0]]; })) : '') +
       (brs.length ? opts('Designer', 'brand', brs) : '') +
       '<label class="hide" for="f_sort">Sort</label><select id="f_sort" data-k="sort">' +
       [['new', 'Newest first']].concat(PRICES ? [['lo', 'Price: low to high'], ['hi', 'Price: high to low']] : []).concat([['wt', 'Weight: heaviest']]).map(function (s) { return '<option value="' + s[0] + '"' + (F.sort === s[0] ? ' selected' : '') + '>' + s[1] + '</option>'; }).join('') + '</select>';
     $('fl').innerHTML = h;
-    $('fresh').onclick = function () { F.fresh = !F.fresh; SHOW = 48; drawFilters(); draw(); };
+    if ($('fresh')) $('fresh').onclick = function () { F.fresh = !F.fresh; SHOW = 48; drawFilters(); draw(); };
     [].forEach.call($('fl').querySelectorAll('select'), function (s) { s.onchange = function () { F[s.dataset.k] = s.value; if (s.dataset.k !== 'sort') SHOW = 48; drawFilters(); draw(); }; });
   }
   function filtered() {
@@ -297,6 +298,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   if (!KEY) { $('msg').textContent = 'This catalog needs the private link from Jupiter Rain. Please call or WhatsApp 212-754-4966.'; return; }
   rpc('catalog', [KEY]).then(function (r) {
     ALL = r.items || []; PRICES = !!r.prices; WA = r.wa || WA; TODAY = r.today || '';
+    NEWOK = true; var fresh = ALL.filter(isNew).length; NEWOK = fresh > 0 && fresh < ALL.length * 0.5;
     drawFilters(); draw(); drawTray();
   }, function (e) { $('msg').textContent = e.message; });
 })();
