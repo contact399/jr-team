@@ -48,7 +48,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .dh h2{margin:0;font:600 21px "Cormorant Garamond",Georgia,serif;flex:1}
 .db{padding:0 14px 16px;overflow:auto;max-height:calc(92vh - 60px)}
 .shots{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0}
-.shots img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+.shots .sh{position:relative}
+.shots img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:block;background:var(--gold-soft)}
+.shots .x{position:absolute;top:4px;right:4px;width:30px;height:30px;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:16px;line-height:30px;padding:0;cursor:pointer}
+.shots .wait{position:absolute;left:6px;bottom:6px;font-size:10px;background:rgba(255,255,255,.85);border-radius:6px;padding:1px 5px;color:var(--muted)}
 .steps{font-size:13px;color:var(--muted);margin:2px 0 8px}
 .steps b{color:var(--ink)}
 .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
@@ -406,10 +409,19 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     $('bClr').classList.toggle('hide', !it.photos);
     if (!it.post) write();
   }
+  /* Saved photos: small previews first (fast), then the full-quality files load quietly in the background for the WhatsApp share. */
   function loadSaved(it) {
-    for (var n = 0; n < Math.min(it.photos, 6); n++) (function (n) {
-      run('photo', [it.id, n]).then(function (r) { addShot('data:image/jpeg;base64,' + r.b64, true); });
-    })(n);
+    var n0 = Math.min(it.photos, 10), list = [];
+    for (var n = 0; n < n0; n++) list.push(addShot('', true));
+    list.forEach(function (sh, n) {
+      run('photo', [it.id, n, true]).then(function (r) { if (cur !== it) return; sh.img.src = 'data:' + (r.mime || 'image/png') + ';base64,' + r.b64; if (!r.small) sh.full = sh.img.src; }, function () {});
+    });
+    var k = 0;
+    (function nextFull() {
+      if (k >= list.length || cur !== it) return; var n = k++, sh = list[n];
+      if (sh.full) return nextFull();
+      run('photo', [it.id, n]).then(function (r) { if (cur !== it) return; sh.full = 'data:image/jpeg;base64,' + r.b64; if (sh.wait) sh.wait.remove(); nextFull(); }, function () { nextFull(); });
+    })();
   }
   function write() {
     var b = $('bRe'); busy(b, true, 'Writing…'); $('po').placeholder = 'Claude is writing the post…';
@@ -417,8 +429,26 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
   }
   function dmsg(t, k) { $('dmsg').innerHTML = t ? '<div class="msg ' + (k || 'ok') + '">' + esc(t) + '</div>' : ''; }
   function addShot(url, saved) {
-    shots.push({ url: url, saved: !!saved });
-    var im = document.createElement('img'); im.src = url; im.alt = 'Photo ' + shots.length; $('shots').appendChild(im);
+    var sh = { url: url, full: saved ? '' : url, saved: !!saved };
+    var box = document.createElement('div'); box.className = 'sh';
+    var im = document.createElement('img'); if (url) im.src = url; im.alt = 'Photo ' + (shots.length + 1);
+    var x = document.createElement('button'); x.type = 'button'; x.className = 'x'; x.textContent = '×'; x.setAttribute('aria-label', 'Remove this photo');
+    box.appendChild(im); box.appendChild(x);
+    if (saved) { var w = document.createElement('span'); w.className = 'wait'; w.textContent = 'loading full size'; box.appendChild(w); sh.wait = w; }
+    sh.img = im; sh.box = box; shots.push(sh); $('shots').appendChild(box);
+    x.onclick = function () { delShot(sh); };
+    return sh;
+  }
+  function delShot(sh) {
+    var i = shots.indexOf(sh); if (i < 0) return;
+    if (!sh.saved) { shots.splice(i, 1); sh.box.remove(); return; }
+    var savedIdx = shots.slice(0, i).filter(function (s) { return s.saved; }).length, it = cur;
+    sh.box.style.opacity = '.4'; dmsg('Removing photo…', 'info');
+    var nextImg = i === 0 && shots[1] ? (shots[1].full || shots[1].img.src) : '';
+    (nextImg ? thumb(nextImg) : Promise.resolve('')).then(function (t) { return run('removePhoto', [it.id, savedIdx, t]); }).then(function (r) {
+      shots.splice(shots.indexOf(sh), 1); sh.box.remove(); if (cur && cur.id === r.id) cur = r; upd(r);
+      $('bClr').classList.toggle('hide', !r.photos); dmsg('Photo removed (' + r.photos + ' left).');
+    }, function (e) { sh.box.style.opacity = ''; dmsg(e.message, 'bad'); });
   }
   /* Light-box clean-up: the background is the brightest big area of the photo. Its colour is measured and every pixel
      is scaled so that background lands on pure white (also removes the grey/blue cast). Dark-background photos are left alone. */
@@ -521,7 +551,8 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     var b = this;
     if (!shots.length) { dmsg('Take at least one photo first.', 'bad'); return; }
     if (!text()) { dmsg('The post text is empty.', 'bad'); return; }
-    var files = shots.map(function (s, i) { return toFile(s.url, i + 1); }); if (video) files.push(video);
+    if (shots.some(function (s) { return !s.full; })) { dmsg('The full-size photos are still loading. Tap Post to WhatsApp again in a moment.', 'info'); return; }
+    var files = shots.map(function (s, i) { return toFile(s.full, i + 1); }); if (video) files.push(video);
     if (!video && cur.videos && !cur._vidAsked) { cur._vidAsked = 1; dmsg('Getting the saved video for the share… tap Post to WhatsApp again in a moment.', 'info');
       run('video', [cur.id]).then(function (v) { var bin = atob(v.b64), a = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); video = new File([a], v.name, { type: v.mime }); dmsg('Video ready. Tap Post to WhatsApp.'); }, function (e) { dmsg(e.message + ' Sharing photos only.', 'info'); });
       return; }
@@ -530,8 +561,8 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     // Share first (must follow the tap directly on iPhone), save in the background.
     var shared = canShare ? navigator.share(share).then(function () { return true; }, function (e) { return e && e.name === 'AbortError' ? false : true; }) : Promise.resolve(null);
     busy(b, true, 'Saving…');
-    var fresh = shots.filter(function (s) { return !s.saved; }).map(function (s) { return s.url; });
-    var save = (fresh.length ? run('addPhotos', [cur.id, fresh, { append: true }]) : Promise.resolve(cur)).then(function () { return thumb(shots[0].url); })
+    var fresh = shots.filter(function (s) { return !s.saved; }).map(function (s) { return s.full; });
+    var save = (fresh.length ? run('addPhotos', [cur.id, fresh, { append: true }]) : Promise.resolve(cur)).then(function () { return thumb(shots[0].full); })
       .then(function (t) { return run('post', [cur.id, { price: $('pr').value, post: text(), thumb: t }]); });
     Promise.all([shared, save]).then(function (r) {
       busy(b, false); upd(r[1]); cur = r[1]; shots.forEach(function (s) { s.saved = true; });
