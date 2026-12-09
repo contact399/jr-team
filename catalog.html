@@ -74,6 +74,7 @@ dialog::backdrop{background:rgba(20,32,27,.55)}
 .spec div{display:flex;justify-content:space-between;gap:14px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
 .spec span:first-child{color:var(--muted)}.spec span:last-child{text-align:right;font-weight:500}
 .info .pr{font-size:30px;padding:0}
+.info .desc{margin:0;font-size:14.5px;line-height:1.6;color:#33403A}
 .info .btns{display:flex;flex-direction:column;gap:8px;margin-top:6px}
 .ghost{background:#fff;color:var(--acc);border:1px solid var(--acc);border-radius:999px;font:600 15px inherit;font-family:inherit;padding:12px 20px;cursor:pointer}
 .fine{font-size:12px;color:var(--muted)}
@@ -158,6 +159,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
       <div class="sku" id="dsku"></div>
       <h2 id="dn"></h2>
       <div class="pr" id="dpr"></div>
+      <p class="desc hide" id="ddesc"></p>
       <div class="spec" id="dspec"></div>
       <div class="btns">
         <a class="wa" id="dwa" target="_blank" rel="noopener">Ask about this piece on WhatsApp</a>
@@ -292,7 +294,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     else if (F.sort === 'hi') out.sort(function (a, b) { return (b.p || 0) - (a.p || 0); });
     else if (F.sort === 'gold') out.sort(function (a, b) { return (ratio(a) || 1e9) - (ratio(b) || 1e9); });
     else if (F.sort === 'wt') out.sort(function (a, b) { return (parseFloat(b.g) || 0) - (parseFloat(a.g) || 0); });
-    else out.sort(function (a, b) { return (a.o ? 0 : 1) - (b.o ? 0 : 1) || String(b.a).localeCompare(String(a.a)); });   // studio-photographed pieces first, then newest
+    else out.sort(function (a, b) { return ((a.o || a.gl) ? 0 : 1) - ((b.o || b.gl) ? 0 : 1) || String(b.a).localeCompare(String(a.a)); });   // studio-photographed pieces first, then newest
     return out;
   }
 
@@ -358,6 +360,13 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     $('dspec').innerHTML = rows.filter(function (r) { return String(r[1]).trim(); }).map(function (r) { return '<div><span>' + esc(r[0]) + '</span><span>' + esc(r[1]) + '</span></div>'; }).join('');
     $('dwa').href = waLink("Hi Jupiter Rain, I'm interested in SKU " + i.s + ' – ' + i.n);
     $('dth').innerHTML = '';
+    $('ddesc').textContent = i.d || ''; $('ddesc').classList.toggle('hide', !i.d);
+    if (i.gl && i.gl.length) {   // studio photos from Jupiter Rain's own listing
+      var show = function (u) { $('dmain').innerHTML = '<img src="' + esc(u) + '" alt="' + esc(i.n) + '" referrerpolicy="no-referrer">'; };
+      show(i.gl[0]);
+      if (i.gl.length > 1) i.gl.forEach(function (u, n) { var t = document.createElement('img'); t.src = u.replace(/(\.[a-z]+)$/i, '_icon$1'); t.alt = 'Photo ' + (n + 1); t.referrerPolicy = 'no-referrer'; t.onerror = function () { t.src = u; t.onerror = null; }; t.onclick = function () { show(u); }; $('dth').appendChild(t); });
+      drawTray(); $('dlg').showModal(); return;
+    }
     var first = i.t || PH[i.i] || '';
     $('dmain').innerHTML = first ? '<img src="' + esc(first) + '" alt="' + esc(i.n) + '" referrerpolicy="no-referrer">' : '<span class="none" style="font:500 16px Cormorant Garamond,Georgia,serif;color:#B8B2A6;text-transform:uppercase;letter-spacing:.08em">' + (i.h ? 'Loading photo…' : 'Photo on request') + '</span>';
     if (!first && i.h) rpc('catPhotos', [KEY, PASS, [i.i]]).then(function (u) { if (u[i.i] && CUR === i) { PH[i.i] = u[i.i]; $('dmain').innerHTML = '<img src="' + esc(u[i.i]) + '" alt="' + esc(i.n) + '" referrerpolicy="no-referrer">'; } });
