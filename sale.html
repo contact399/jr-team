@@ -441,9 +441,9 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     return new Promise(function (ok, no) {
       var img = new Image(), u = URL.createObjectURL(file);
       img.onload = function () {
-        var s = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+        var s = Math.min(1, 3000 / Math.max(img.width, img.height)), c = document.createElement('canvas');
         c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
-        var g = c.getContext('2d'); g.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u); whiten(g, c.width, c.height); ok(c.toDataURL('image/jpeg', 0.85));
+        var g = c.getContext('2d'); g.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u); whiten(g, c.width, c.height); ok(c.toDataURL('image/jpeg', 0.92));
       };
       img.onerror = function () { no(new Error('Could not read that photo.')); }; img.src = u;
     });
@@ -465,7 +465,16 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     dmsg('Saving photo' + (fs.length > 1 ? 's' : '') + '…', 'info');
     Promise.all(fs.slice(0, room).map(shrink)).then(function (urls) {
       urls.forEach(function (u) { addShot(u); });
-      return (first ? thumb(urls[0]) : Promise.resolve('')).then(function (t) { return run('addPhotos', [it.id, urls, { append: !first || !!it.photos, thumb: t }]); });
+      // high quality: one photo per request so large files go through reliably
+      return (first ? thumb(urls[0]) : Promise.resolve('')).then(function (t) {
+        var k = 0, last = null;
+        function next() {
+          if (k >= urls.length) return last;
+          var n = k++; dmsg('Saving photo ' + (n + 1) + ' of ' + urls.length + '…', 'info');
+          return run('addPhotos', [it.id, [urls[n]], { append: n > 0 || !first || !!it.photos, thumb: n === 0 ? t : '' }]).then(function (r) { last = r; return next(); });
+        }
+        return next();
+      });
     }).then(function (r) {
       shots.forEach(function (s) { s.saved = true; }); if (cur && cur.id === r.id) cur = r; upd(r);
       $('bClr').classList.remove('hide'); dmsg('Saved to this piece (' + r.photos + ' photo' + (r.photos === 1 ? '' : 's') + ').');
