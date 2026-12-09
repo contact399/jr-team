@@ -203,7 +203,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     else if (i.status === 'pass') a = btn('unpick', 'Move back', 'btn ghost sm');
     return '<div class="card"><div class="it">' + img(i) + '<div class="t"><div class="nm">' + esc(i.title || i.name) + '</div>' +
       '<div class="m">' + esc(meta) + '</div>' + (i.link ? '<div><a class="ph" href="' + esc(i.link) + '" target="_blank" rel="noopener">View Unvault photos ↗</a></div>' : '') + '<div class="m"><b>SKU ' + esc(i.slug || i.id) + '</b> · added ' + esc(i.added) + (i.note ? ' · ' + esc(i.note) : '') + '</div>' + (tag ? '<div style="margin-top:4px">' + tag + '</div>' : '') + '</div>' +
-      '<div class="price">' + money(i.status === 'sold' ? i.soldPrice : i.price) + '<small>Item Value ' + money(i.itemValue) + ' + 10%</small></div></div>' +
+      '<div class="price">' + money(i.status === 'sold' ? i.soldPrice : i.price) + '<small>Unvault ' + money(i.itemValue) + ' + ' + Math.round(((D.markup || 1.25) - 1) * 100) + '%</small></div></div>' +
       '<div class="acts" data-id="' + esc(i.id) + '">' + a + '</div></div>';
   }
   /* ---------- Master: small cards, tap to tick, move ticked to Selected ---------- */
