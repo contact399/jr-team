@@ -90,6 +90,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .rate{font-size:12px;color:var(--muted);display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 6px}.rate b{color:var(--ink)}
 .fastbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#fff8e6;border:1px solid #f0d9a0;border-radius:10px;padding:8px 10px;margin:0 0 8px}
 .fastbar #fastSku{font-size:20px;font-weight:800;letter-spacing:.03em}.fastbar #fastPos{font-size:12px;color:var(--muted);flex:1}
+.mini .ord{display:block;font-size:10.5px;color:var(--muted);line-height:1.3}
 .mini .sku{font-size:12px;font-weight:700;color:var(--ink);letter-spacing:.02em}
 .mini .tg{font-size:11px;font-weight:700;color:var(--warn)}
 a.ph{font-size:13px;color:var(--acc);font-weight:600}
@@ -222,8 +223,8 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     else if (i.status === 'sold') a = btn('undo', 'Undo', 'btn ghost sm');
     else if (i.status === 'pass') a = btn('unpick', 'Move back', 'btn ghost sm');
     return '<div class="card"><div class="it">' + img(i) + '<div class="t"><div class="nm">' + esc(i.title || i.name) + '</div>' +
-      '<div class="m">' + esc(meta) + '</div>' + (i.link ? '<div><a class="ph" href="' + esc(i.link) + '" target="_blank" rel="noopener">View Unvault photos ↗</a></div>' : '') + '<div class="m"><b>SKU ' + esc(i.slug || i.id) + '</b>' + (i.path ? ' · <b>' + esc(i.path) + '</b>' : '') + ' · added ' + esc(i.added) + (i.note ? ' · ' + esc(i.note) : '') + '</div>' + (tag ? '<div style="margin-top:4px">' + tag + '</div>' : '') + '</div>' +
-      '<div class="price">' + money(i.status === 'sold' ? i.soldPrice : i.price) + '<small>Actual ' + money(i.itemValue) + ' + ' + (i.itemValue ? Math.round(((i.status === 'sold' ? i.soldPrice : i.price) / i.itemValue - 1) * 100) : 0) + '%</small></div></div>' +
+      '<div class="m">' + esc(meta) + '</div>' + (i.link ? '<div><a class="ph" href="' + esc(i.link) + '" target="_blank" rel="noopener">View Unvault photos ↗</a></div>' : '') + '<div class="m"><b>SKU ' + esc(i.slug || i.id) + '</b>' + (i.path ? ' · <b>' + esc(i.path) + '</b>' : '') + (i.order ? ' · Order <b>' + esc(i.order) + '</b>' : '') + (i.sortAt ? ' · Sort in progress ' + esc(i.sortAt) : '') + (i.po ? ' · PO ' + esc(i.po) : '') + ' · added ' + esc(i.added) + (i.note ? ' · ' + esc(i.note) : '') + '</div>' + (tag ? '<div style="margin-top:4px">' + tag + '</div>' : '') + '</div>' +
+      '<div class="price">' + money(i.status === 'sold' ? i.soldPrice : i.price) + '<small>' + (i.offer ? 'Offer ' + money(i.offer) : 'Value ' + money(i.itemValue)) + ' + ' + ((i.offer || i.itemValue) ? Math.round(((i.status === 'sold' ? i.soldPrice : i.price) / (i.offer || i.itemValue) - 1) * 100) : 0) + '%</small></div></div>' +
       '<div class="acts" data-id="' + esc(i.id) + '">' + a + '</div></div>';
   }
   /* ---------- Master: small cards, tap to tick, move ticked to Selected ---------- */
@@ -275,7 +276,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     var bc = {}; list.forEach(function (i) { var b = brandOf(i); if (b) bc[b] = (bc[b] || 0) + 1; });
     var brands = Object.keys(bc).sort(function (a, b) { return bc[b] - bc[a] || a.localeCompare(b); });
     var inB = function (i) { if (!BF) return true; var b = brandOf(i); return BF === '*' ? !!b : b === BF; };
-    var q = Q.toLowerCase(), shown = list.filter(function (i) { return (!PF || i.path === PF) && (!CF || catOf(i) === CF) && (!KF || ktOf(i) === KF) && inB(i) && inV(Number(i.price) || 0) && (!q || [i.name, i.id, i.slug, i.karat, i.metal, i.stones, i.category].join(' ').toLowerCase().indexOf(q) >= 0); });
+    var q = Q.toLowerCase(), shown = list.filter(function (i) { return (!PF || i.path === PF) && (!CF || catOf(i) === CF) && (!KF || ktOf(i) === KF) && inB(i) && inV(Number(i.price) || 0) && (!q || [i.name, i.id, i.slug, i.order, i.po, i.karat, i.metal, i.stones, i.category].join(' ').toLowerCase().indexOf(q) >= 0); });
     var mv = function (i) { var x = metalVal(i); return x ? x.v : 0; };
     if (SORT === 'gv') shown.sort(function (a, b) { return mv(b) - mv(a); });
     else if (SORT === 'ratio') shown.sort(function (a, b) { var ra = mv(a) && a.price ? a.price / mv(a) : 1e9, rb = mv(b) && b.price ? b.price / mv(b) : 1e9; return ra - rb; });
@@ -305,8 +306,8 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
       '<p class="m" style="font-size:12px;color:var(--muted);margin:0 0 6px">' + shown.length + ' piece' + (shown.length === 1 ? '' : 's') + (shown.length > MORE ? ', showing ' + MORE : '') + '</p>' +
       '<div class="grid">' + shown.slice(0, MORE).map(function (i) {
         return '<div class="cell"><button type="button" class="mini" data-id="' + esc(i.id) + '" aria-pressed="' + (!!SEL[i.id]) + '"><span class="ck" aria-hidden="true"></span>' +
-          img(i) + '<span class="tg">' + esc([i.path, i.category ? String(i.category).charAt(0).toUpperCase() + String(i.category).slice(1).toLowerCase() : ''].filter(String).join(' · ')) + '</span><span class="sku">SKU ' + esc(i.slug || i.id) + '</span><span class="n">' + esc(i.name) + '</span><span class="s">' + esc([String(i.karat || '').toUpperCase() + (i.metal && i.metal !== 'gold' ? ' ' + i.metal : ''), i.gross ? i.gross + ' g' : ''].filter(function (x) { return String(x).trim(); }).join(' · ')) + '</span>' +
-          (i.stones ? '<span class="s">' + esc(i.stones) + '</span>' : '') + '<span class="p">' + (i.price ? money(i.price) : 'No value') + '</span>' + (i.itemValue ? '<span class="cost">Actual ' + money(i.itemValue) + ' + ' + (i.price && i.itemValue ? Math.round((i.price / i.itemValue - 1) * 100) : 0) + '%</span>' : '') + (function () { var x = metalVal(i); return x ? '<span class="gv">' + x.m + ' ' + money(x.v) + (i.price ? ' · ' + (i.price / x.v).toFixed(1) + '×' : '') + '</span>' : ''; })() + '</button>' +
+          img(i) + '<span class="tg">' + esc([i.path, i.category ? String(i.category).charAt(0).toUpperCase() + String(i.category).slice(1).toLowerCase() : ''].filter(String).join(' · ')) + '</span><span class="sku">SKU ' + esc(i.slug || i.id) + '</span>' + ((i.order || i.sortAt) ? '<span class="ord">' + esc([i.order ? 'Order ' + i.order : '', i.sortAt ? 'Sort ' + i.sortAt : '', i.po ? i.po : ''].filter(String).join(' · ')) + '</span>' : '') + '<span class="n">' + esc(i.name) + '</span><span class="s">' + esc([String(i.karat || '').toUpperCase() + (i.metal && i.metal !== 'gold' ? ' ' + i.metal : ''), i.gross ? i.gross + ' g' : ''].filter(function (x) { return String(x).trim(); }).join(' · ')) + '</span>' +
+          (i.stones ? '<span class="s">' + esc(i.stones) + '</span>' : '') + '<span class="p">' + (i.price ? money(i.price) : 'No value') + '</span>' + ((i.offer || i.itemValue) ? '<span class="cost">' + (i.offer ? 'Offer ' + money(i.offer) : 'Value ' + money(i.itemValue)) + ' + ' + (i.price ? Math.round((i.price / (i.offer || i.itemValue) - 1) * 100) : 0) + '%</span>' : '') + (function () { var x = metalVal(i); return x ? '<span class="gv">' + x.m + ' ' + money(x.v) + (i.price ? ' · ' + (i.price / x.v).toFixed(1) + '×' : '') + '</span>' : ''; })() + '</button>' +
           '<button type="button" class="cam" data-cam="' + esc(i.id) + '" aria-label="Photos and video for ' + esc(i.name) + '">📷' + (i.photos ? '<b>' + i.photos + '</b>' : '') + '</button></div>';
       }).join('') + '</div>' + (shown.length ? '' : '<div class="empty">No match.</div>') +
       (shown.length > MORE ? '<div class="acts" style="justify-content:center"><button type="button" class="btn ghost" data-more="1">Show more (' + (shown.length - MORE) + ' left)</button></div>' : '') + '</div></div>' +
@@ -595,7 +596,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
   function csvCell(v) { v = String(v == null ? '' : v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
   function compact(t) {
     if (t.slice(0, 3000).indexOf('Distribution Stage') < 0) return t;
-    var rows = parseCsv(t), h = rows[0], keep = h.map(function (c, i) { return /^(Slug|Order Short ID|Item Name|Item Photo|Item Value|Metal Type|Purity\/Karat|Gross Weight|Net Weight|Distribution Stage)$|^Stone \d (Type|Origin|Total Carat)$/.test(c) ? i : -1; }).filter(function (i) { return i >= 0; });
+    var rows = parseCsv(t), h = rows[0], keep = h.map(function (c, i) { return /^(Slug|Order Short ID|Item Name|Item Photo|Item Value|Actual Unvault Offer|Sort In Progress At|Metal Type|Purity\/Karat|Gross Weight|Net Weight|Distribution Stage)$|^Stone \d (Type|Origin|Total Carat)$/.test(c) ? i : -1; }).filter(function (i) { return i >= 0; });
     var body = rows.slice(1).filter(function (r) { return r.length > 3; });   // all pieces; seller name/email columns are dropped here
     return [keep.map(function (i) { return h[i]; })].concat(body.map(function (r) { return keep.map(function (i) { return r[i]; }); })).map(function (r) { return r.map(csvCell).join(','); }).join('\n');
   }
