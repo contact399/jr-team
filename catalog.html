@@ -214,11 +214,16 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     if (/silver/.test(mt)) return (i._kt = 'Silver');
     return (i._kt = ktGuess(i));
   }
+  /* Tested karat from the listing first, then the karat stamped in the title (decimals like 13.54K allowed). */
+  function karatNum(i) {
+    var m = String(i.k).match(/(\d{1,2}(?:\.\d+)?)\s*k/i) || String(i.n).match(/(?:^|[^\d.])(\d{1,2}(?:\.\d+)?)\s*k(?:t|arat)?\b/i);
+    var k = m ? Number(m[1]) : 0; return k > 0 && k <= 24 ? Math.round(k * 100) / 100 : 0;
+  }
   function ktGuess(i) {
     var t = (i.k + ' ' + i.m + ' ' + i.n).toLowerCase();
     if (/platinum|\bplat\b|pt ?950|pt ?900/.test(t)) return 'Platinum';
-    var m = String(i.k).match(/(\d{1,2})\s*k/i) || String(i.n).match(/\b(\d{1,2})\s*k(?:t|arat)?\b/i);
-    if (m) { var k = Number(m[1]); return k <= 10 ? '10K' : k <= 14 ? '14K' : k <= 19 ? '18K' : '22K+'; }
+    var k = karatNum(i);
+    if (k) return k < 8 ? 'Under 10K' : k <= 10 ? '10K' : k <= 12 ? '12K' : k <= 14 ? '14K' : k <= 18 ? '18K' : '20K+';
     if (/silver|sterling|\b925\b/.test(t)) return 'Silver';
     return 'Other';
   }
@@ -234,7 +239,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     ['Onyx', /onyx/i], ['Jade', /jade/i], ['Coral', /coral/i], ['Lapis', /lapis/i], ['Moissanite', /moissanite/i], ['Cubic zirconia', /cubic zirconia|\bcz\b/i], ['Cameo', /cameo/i]];
   function stonesOf(i) { if (i._s) return i._s; var t = (i.st || '') + ' ' + i.n, out = []; STONES.forEach(function (s) { if (s[1].test(t)) out.push(s[0]); }); return out; }
   function originOf(i) { if (i._o != null) return i._o; var t = i.st || ''; if (!t) return ''; var lab = /lab|synthetic|created|grown/i.test(t), nat = /natural/i.test(t); return lab && nat ? 'Natural & lab-created' : lab ? 'Lab-created' : nat ? 'Natural' : ''; }
-  var KGOLD = /\b\d{1,2}\s*k(?:t|arat)?(?:\s+(?:white|yellow|rose|two[- ]tone|tri[- ]colou?r)?\s*gold(?:[- ]filled|[- ]plated)?)?\b/ig;
+  var KGOLD = /\b\d{1,2}(?:\.\d+)?\s*k(?:t|arat)?(?:\s+(?:white|yellow|rose|two[- ]tone|tri[- ]colou?r)?\s*gold(?:[- ]filled|[- ]plated)?)?\b/ig;
   function prep(i) {
     i.n = String(i.n || ''); i.k = i.k == null ? '' : i.k; i.m = i.m || ''; i.c = i.c || '';
     var mt = ktOf(i);
@@ -252,8 +257,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     if (k === 'Platinum') return RATES.pt ? w * 0.95 * RATES.pt / OZ : 0;
     if (k === 'Silver') return RATES.ag ? w * 0.925 * RATES.ag / OZ : 0;
     if (k === 'Other' || !RATES.au) return 0;
-    var n = (String(i.k).match(/(\d{1,2})\s*k/i) || String(i.n).match(/\b(\d{1,2})\s*k/i) || [])[1];
-    var dk = parseFloat(i.k), pur = dk > 0.3 && dk < 1 ? dk : n ? Math.min(Number(n), 24) / 24 : { '10K': 10 / 24, '14K': 14 / 24, '18K': 18 / 24, '22K+': 22 / 24 }[k];
+    var n = karatNum(i), dk = parseFloat(i.k), pur = dk > 0.3 && dk < 1 ? dk : n ? n / 24 : 0; if (!pur) return 0;
     return w * pur * RATES.au / OZ;
   }
   /* Only when the weight is mostly metal (net weight known, or no pearls/carved or bulky stones adding to it), and the figure makes sense. */
@@ -268,7 +272,10 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     $('rates').classList.remove('hide');
   }
   var PRICE_BANDS = [['Under $250', 0, 250], ['$250 – $500', 250, 500], ['$500 – $1,000', 500, 1000], ['$1,000 – $2,500', 1000, 2500], ['$2,500 +', 2500, 1e12]];
-  function metalLine(i) { var k = ktOf(i); return k === 'Other' ? (i.m ? String(i.m) : '') : (/K/.test(k) ? String(i.k || k).toUpperCase() + ' ' + (i.m && !/gold/i.test(k) ? i.m : 'gold').replace(/^gold$/i, 'gold') : k); }
+  function metalLine(i) {
+    var k = ktOf(i); if (k === 'Other') return i.m ? String(i.m) : ''; if (!/K/.test(k)) return k;
+    var n = karatNum(i); return (n ? n + 'K' : k) + ' ' + (/gold/i.test(i.m) ? String(i.m).toLowerCase() : 'gold');
+  }
   var NEWOK = true;   // the first big import is all "this week": no New badges until the list has older pieces
   function isNew(i) { if (!NEWOK || !i.a || !TODAY) return false; return (new Date(TODAY) - new Date(i.a)) / 864e5 <= 7; }
   function waLink(text) { return 'https://wa.me/' + WA + '?text=' + encodeURIComponent(text); }
@@ -290,7 +297,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
       (NEWOK ? group('Arrivals', 'fresh', [[true, 'New this week', ALL.filter(isNew).length]]) : '') +
       group('Sort by', 'sort', sorts.map(function (s) { return [s[0], s[1]]; })) +
       group('Type', 'type', Object.keys(ty).sort(function (a, b) { return ty[b] - ty[a]; }).map(function (k) { return [k, k, ty[k]]; }), true) +
-      group('Karat', 'kt', ['10K', '14K', '18K', '22K+', 'Platinum', 'Silver', 'Other'].filter(function (k) { return kt[k]; }).map(function (k) { return [k, k, kt[k]]; })) +
+      group('Karat', 'kt', ['Under 10K', '10K', '12K', '14K', '18K', '20K+', 'Platinum', 'Silver', 'Other'].filter(function (k) { return kt[k]; }).map(function (k) { return [k, k, kt[k]]; })) +
       group('Gemstone', 'stone', STONES.map(function (s) { return [s[0], s[0], sc[s[0]] || 0]; }).filter(function (r) { return r[2]; }).concat(none ? [['none', 'No stones (metal only)', none]] : []), true) +
       group('Stone origin', 'origin', ['Natural', 'Lab-created', 'Natural & lab-created'].filter(function (k) { return og[k]; }).map(function (k) { return [k, k, og[k]]; })) +
       (PRICES ? group('Price', 'price', PRICE_BANDS.map(function (b, n) { return [String(n), b[0], pb[n] || 0]; }).filter(function (r) { return r[2]; })) : '') +
@@ -411,7 +418,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     CUR = i;
     $('dsku').textContent = 'SKU ' + i.s; $('dn').textContent = i.n;
     $('dpr').innerHTML = PRICES && i.p ? money(i.p) : '<small>Price on request</small>';
-    var rows = [['Type', typeOf(i)], ['Metal', metalLine(i)], ['Weight', i.g ? i.g + ' g' : ''], ['Stones', i.st || ''], ['Designer', brandOf(i)], ['Price vs metal', PRICES ? rLabel(i) : ''], ['Listed', i.a ? new Date(i.a + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '']];
+    var rows = [['Type', typeOf(i)], ['Metal', metalLine(i) + (/k/i.test(String(i.k)) ? ' (tested)' : '')], ['Weight', i.g ? i.g + ' g' : ''], ['Stones', i.st || ''], ['Designer', brandOf(i)], ['Price vs metal', PRICES ? rLabel(i) : ''], ['Listed', i.a ? new Date(i.a + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '']];
     $('dspec').innerHTML = rows.filter(function (r) { return String(r[1]).trim(); }).map(function (r) { return '<div><span>' + esc(r[0]) + '</span><span>' + esc(r[1]) + '</span></div>'; }).join('');
     $('dwa').href = waLink("Hi Jupiter Rain, I'm interested in SKU " + i.s + ' – ' + i.n);
     $('dth').innerHTML = '';
