@@ -22,7 +22,7 @@ var MOD_SALE = (function () {
  FROM = 'jupiterrain@unvault.co';
   var COLS = ['id', 'order', 'added', 'source', 'name', 'metal', 'karat', 'gross', 'net', 'stones', 'itemValue', 'offer', 'price',
               'status', 'title', 'post', 'photos', 'postedAt', 'postedBy', 'emailedAt', 'soldAt', 'soldTo', 'soldPrice', 'note', 'updated',
-              'link', 'path', 'category', 'thumb', 'photo', 'slug', 'videos', 'desc', 'gallery', 'sortAt', 'po', 'dealer', 'photoReq', 'photoReqAt'];
+              'link', 'path', 'category', 'thumb', 'photo', 'slug', 'videos', 'desc', 'gallery', 'sortAt', 'po', 'dealer', 'photoReq', 'photoReqAt', 'selPath'];
   // status: new | pick | live | sold | pass   ("Unsold – decide" = live and past the 3-day mark)
 
   // Own lock (user lock = this API's account), so W&W Sale never waits behind Tasks, Bins, Melt etc.
@@ -116,12 +116,12 @@ var MOD_SALE = (function () {
       link: String(r.link || ''), path: String(r.path || ''), category: String(r.category || ''), thumb: String(r.thumb || ''), photo: String(r.photo || ''), slug: String(r.slug || ''), videos: String(r.videos || '').split(',').filter(String).length,
       desc: String(r.desc || ''), gallery: String(r.gallery || '').split(' ').filter(String),
       sortAt: fmt_(r.sortAt, 'MMM d, yyyy') || String(r.sortAt || ''), po: String(r.po || ''), dealer: num_(r.dealer),
-      photoReq: String(r.photoReq || ''), photoReqAt: fmt_(r.photoReqAt, 'MMM d, h:mm a')
+      selPath: String(r.selPath || ''), photoReq: String(r.photoReq || ''), photoReqAt: fmt_(r.photoReqAt, 'MMM d, h:mm a')
     };
   }
   /** Small version of a piece for the list (keeps the page fast with thousands of pieces). */
   function lite_(r) {
-    var o = pub_(r, true); o.hasPhoto = !!o.photo; delete o.photo; delete o.post; delete o.desc; delete o.gallery; delete o.postedAt; delete o.emailedAt; if (!o.order) delete o.order; if (!o.sortAt) delete o.sortAt; if (!o.photoReq) { delete o.photoReq; delete o.photoReqAt; } if (!o.po) delete o.po; if (!o.net) delete o.net;
+    var o = pub_(r, true); o.hasPhoto = !!o.photo; delete o.photo; delete o.post; delete o.desc; delete o.gallery; delete o.postedAt; delete o.emailedAt; if (!o.order) delete o.order; if (!o.sortAt) delete o.sortAt; if (!o.photoReq) { delete o.photoReq; delete o.photoReqAt; } if (!o.selPath) delete o.selPath; if (!o.po) delete o.po; if (!o.net) delete o.net;
     if (!o.thumb) delete o.thumb; if (!o.link) delete o.link; if (!o.note) delete o.note; if (!o.stones) delete o.stones;
     return o;
   }
@@ -614,6 +614,18 @@ var MOD_SALE = (function () {
       return { n: n };
     });
   }
+  /** Team: the sort path chosen for a piece (P1–P4), one or many at once. */
+  var PATHS = ['P1', 'P2', 'P3', 'P4', ''];
+  function setPath(id, p) { p = String(p || ''); if (PATHS.indexOf(p) < 0) throw new Error('Choose P1, P2, P3 or P4.'); return lock_(function () { var x = find_(id); x.selPath = p; write_(x); return pub_(x); }); }
+  function setPathMany(ids, p) {
+    p = String(p || ''); if (PATHS.indexOf(p) < 0) throw new Error('Choose P1, P2, P3 or P4.');
+    ids = (Array.isArray(ids) ? ids : []).map(String); if (!ids.length) throw new Error('Tick at least one piece.');
+    return lock_(function () {
+      var want = {}, n = 0; ids.forEach(function (i) { want[i] = 1; });
+      rows_().forEach(function (r) { if (want[String(r.id)]) { r.selPath = p; write_(r); n++; } });
+      var b = boot(); b.msg = n + ' piece' + (n === 1 ? '' : 's') + (p ? ' set to ' + p + '.' : ': path cleared.'); return b;
+    });
+  }
   /** Team: clear a photo request without taking photos (e.g. client no longer needs it). */
   function photoDone(id) { return lock_(function () { var x = find_(id); x.photoReq = ''; x.photoReqAt = ''; write_(x); return pub_(x); }); }
   /** Karan: the catalog link and price switch (Email tab). */
@@ -683,13 +695,13 @@ var MOD_SALE = (function () {
 
   return { boot: boot, rates: rates, item: item, photoUrls: photoUrls, importGmail: importGmail, importCsv: importCsv, pick: pick, pickMany: pickMany, save: save, addPhotos: addPhotos, describe: describe,
            post: post, sold: sold, undo: undo, decide: decide, photo: photo, removePhoto: removePhoto, clearPhotos: clearPhotos, startVideo: startVideo, videoChunk: videoChunk, video: video, setDealers: setDealers, sendEmail: sendEmail, testEmail: testEmail,
-           catalog: catalog, catPhotos: catPhotos, catShot: catShot, catRequestPhotos: catRequestPhotos, photoDone: photoDone, catalogInfo: catalogInfo, catalogSet: catalogSet,
+           catalog: catalog, catPhotos: catPhotos, catShot: catShot, catRequestPhotos: catRequestPhotos, photoDone: photoDone, setPath: setPath, setPathMany: setPathMany, catalogInfo: catalogInfo, catalogSet: catalogSet,
            _auto: function () { JR__name = 'Karan'; return sendEmail(true); }, _ss: ss_ };
 })();
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_SALE_MOD_ = { who: ['Karan', 'Leo'],
-  pub: ['boot', 'rates', 'item', 'photoUrls', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'removePhoto', 'clearPhotos', 'photoDone', 'startVideo', 'videoChunk', 'video', 'setDealers', 'sendEmail', 'testEmail', 'catalogInfo', 'catalogSet'],
+  pub: ['boot', 'rates', 'item', 'photoUrls', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'removePhoto', 'clearPhotos', 'photoDone', 'setPath', 'setPathMany', 'startVideo', 'videoChunk', 'video', 'setDealers', 'sendEmail', 'testEmail', 'catalogInfo', 'catalogSet'],
   open: ['catalog', 'catPhotos', 'catShot', 'catRequestPhotos'] };   // client catalog: no sign-in, checked against the private link key instead
 JR_MODS.sale = JR_SALE_MOD_;
 var JR_route_before_sale_ = JR_route_;

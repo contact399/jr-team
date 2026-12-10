@@ -90,6 +90,11 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .rate{font-size:12px;color:var(--muted);display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 6px}.rate b{color:var(--ink)}
 .fastbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#fff8e6;border:1px solid #f0d9a0;border-radius:10px;padding:8px 10px;margin:0 0 8px}
 .fastbar #fastSku{font-size:20px;font-weight:800;letter-spacing:.03em}.fastbar #fastPos{font-size:12px;color:var(--muted);flex:1}
+.mini .tg .sp{background:var(--acc,#1f3d33);color:#fff;border-radius:4px;padding:0 4px;font-size:10px}
+.grp-h{grid-column:1/-1;font-weight:700;font-size:13px;margin:14px 0 4px;color:var(--muted)}
+.pathsel{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.pathsel button{min-width:44px}
+.pathsel button[aria-pressed=true]{background:#1f3d33;color:#fff;border-color:#1f3d33}
 .mini .ord{display:block;font-size:10.5px;color:var(--muted);line-height:1.3}
 .mini .sku{font-size:12px;font-weight:700;color:var(--ink);letter-spacing:.02em}
 .mini .tg{font-size:11px;font-weight:700;color:var(--warn)}
@@ -142,6 +147,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
   <div class="dh"><h2 id="dt">Photos &amp; Post</h2><button class="btn ghost sm" id="bClose" type="button" aria-label="Close">✕</button></div>
   <div class="db">
     <div class="steps" id="dsub"></div>
+    <div class="pathsel" id="pathSel"><span class="m" style="font-size:13px">Path:</span></div>
     <div class="fastbar hide" id="fastbar"><span id="fastSku"></span><span id="fastPos"></span><button class="btn sm" id="bNext" type="button">Next piece ▶</button></div>
     <div class="bar">
       <label class="btn gold" style="margin:0;color:#fff;font-size:15px">📷 Take photos<input type="file" id="fPh" accept="image/*" capture="environment" multiple class="hide"></label>
@@ -209,6 +215,14 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     if (TAB === 'new') { master(list); return; }
     if (TAB === 'pick' && list.length) h = '<div class="acts" style="margin:0 0 10px"><button class="btn gold full" type="button" data-fast="1">⚡ Fast shoot — ' + list.length + ' piece' + (list.length === 1 ? '' : 's') + '</button></div>' + h;
     if (!list.length) { $('list').innerHTML = h + '<div class="empty">Nothing here.</div>'; return; }
+    if (TAB === 'pick' || TAB === 'photo') {   // grouped by the day the piece went into sort in progress (newest first)
+      var dk = function (i) { var d = i.sortAt ? new Date(i.sortAt) : null; return d && !isNaN(d) ? d.getTime() : 0; };
+      list = list.slice().sort(function (a, b) { return dk(b) - dk(a); });
+      var lastG = null, out = [];
+      list.slice(0, 200).forEach(function (i) { var g = i.sortAt || 'No sort date'; if (g !== lastG) { out.push('<div class="grp-h">Sort in progress · ' + esc(g) + '</div>'); lastG = g; } out.push(card(i)); });
+      $('list').innerHTML = h + out.join('') + (list.length > 200 ? '<div class="empty">Showing 200 of ' + list.length + '.</div>' : '');
+      setTimeout(fillPhotos, 0); return;
+    }
     $('list').innerHTML = h + list.slice(0, 200).map(card).join('') + (list.length > 200 ? '<div class="empty">Showing 200 of ' + list.length + '.</div>' : '');
     setTimeout(fillPhotos, 0);
   }
@@ -226,7 +240,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     if (TAB === 'photo') a = btn('shoot', '📷 Take photos' + (i.photos ? ' (' + i.photos + ')' : ''), 'btn gold') + btn('pdone', 'No photos needed', 'btn ghost sm');
     if (i.photoReq) tag = '<span class="pill bad">📸 Photos asked by ' + esc(i.photoReq) + (i.photoReqAt ? ' · ' + esc(i.photoReqAt) : '') + '</span>' + tag;
     return '<div class="card"><div class="it">' + img(i) + '<div class="t"><div class="nm">' + esc(i.title || i.name) + '</div>' +
-      '<div class="m">' + esc(meta) + '</div>' + (i.link ? '<div><a class="ph" href="' + esc(i.link) + '" target="_blank" rel="noopener">View Unvault photos ↗</a></div>' : '') + '<div class="m"><b>SKU ' + esc(i.slug || i.id) + '</b>' + (i.path ? ' · <b>' + esc(i.path) + '</b>' : '') + (i.order ? ' · Order <b>' + esc(i.order) + '</b>' : '') + (i.sortAt ? ' · Sort in progress ' + esc(i.sortAt) : '') + (i.po ? ' · PO ' + esc(i.po) : '') + ' · added ' + esc(i.added) + (i.note ? ' · ' + esc(i.note) : '') + '</div>' + (tag ? '<div style="margin-top:4px">' + tag + '</div>' : '') + '</div>' +
+      '<div class="m">' + esc(meta) + '</div>' + (i.link ? '<div><a class="ph" href="' + esc(i.link) + '" target="_blank" rel="noopener">View Unvault photos ↗</a></div>' : '') + '<div class="m"><b>SKU ' + esc(i.slug || i.id) + '</b>' + (i.path ? ' · <b>' + esc(i.path) + '</b>' : '') + (i.order ? ' · Order <b>' + esc(i.order) + '</b>' : '') + (i.sortAt ? ' · Sort in progress ' + esc(i.sortAt) : '') + (i.po ? ' · PO ' + esc(i.po) : '') + ' · ' + esc(bagOf(i)) + (i.selPath ? ' · Path <b>' + esc(i.selPath) + '</b>' : '') + (i.note ? ' · ' + esc(i.note) : '') + '</div>' + (tag ? '<div style="margin-top:4px">' + tag + '</div>' : '') + '</div>' +
       '<div class="price">' + money(i.status === 'sold' ? i.soldPrice : i.price) + '<small>' + (i.dealer ? 'Uploadify dealer · ' : '') + (i.offer ? 'Offer ' + money(i.offer) : 'Value ' + money(i.itemValue)) + ' + ' + ((i.offer || i.itemValue) ? Math.round(((i.status === 'sold' ? i.soldPrice : i.price) / (i.offer || i.itemValue) - 1) * 100) : 0) + '%</small></div></div>' +
       '<div class="acts" data-id="' + esc(i.id) + '">' + a + '</div></div>';
   }
@@ -237,6 +251,16 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     if (/platinum|\bplat\b|pt ?950|pt ?900/.test(t)) return 'Platinum';
     var m = String(i.karat || '').match(/(\d{1,2})\s*k/i) || String(i.name || '').match(/\b(\d{1,2})\s*k(?:t|arat)?\b/i);
     if (m) { var k = Number(m[1]); return k <= 10 ? '10K' : k <= 14 ? '14K' : k <= 19 ? '18K' : '22K+'; }
+    if (/silver|sterling|\b925\b/.test(t)) return 'Silver';
+    return 'Other';
+  }
+  /* Karan's melt bags: 8–10K → 10K bag, 11–12K → 12K bag, 13–14K → 14K bag, 15–18K → 18K bag, above 18K → 20K bag. */
+  var BAGS = ['10K bag', '12K bag', '14K bag', '18K bag', '20K bag', 'Under 8K', 'Platinum', 'Silver', 'Other'];
+  function bagOf(i) {
+    var t = (String(i.karat || '') + ' ' + String(i.metal || '') + ' ' + String(i.name || '')).toLowerCase();
+    if (/platinum|\bplat\b|pt ?950|pt ?900/.test(t)) return 'Platinum';
+    var m = String(i.karat || '').match(/(\d{1,2})\s*k/i) || String(i.name || '').match(/\b(\d{1,2})\s*k(?:t|arat)?\b/i);
+    if (m) { var k = Number(m[1]); return k < 8 ? 'Under 8K' : k <= 10 ? '10K bag' : k <= 12 ? '12K bag' : k <= 14 ? '14K bag' : k <= 18 ? '18K bag' : '20K bag'; }
     if (/silver|sterling|\b925\b/.test(t)) return 'Silver';
     return 'Other';
   }
@@ -279,7 +303,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     var bc = {}; list.forEach(function (i) { var b = brandOf(i); if (b) bc[b] = (bc[b] || 0) + 1; });
     var brands = Object.keys(bc).sort(function (a, b) { return bc[b] - bc[a] || a.localeCompare(b); });
     var inB = function (i) { if (!BF) return true; var b = brandOf(i); return BF === '*' ? !!b : b === BF; };
-    var q = Q.toLowerCase(), shown = list.filter(function (i) { return (!PF || i.path === PF) && (!CF || catOf(i) === CF) && (!KF || ktOf(i) === KF) && inB(i) && inV(Number(i.price) || 0) && (!q || [i.name, i.id, i.slug, i.order, i.po, i.karat, i.metal, i.stones, i.category].join(' ').toLowerCase().indexOf(q) >= 0); });
+    var q = Q.toLowerCase(), shown = list.filter(function (i) { return (!PF || i.path === PF) && (!CF || catOf(i) === CF) && (!KF || bagOf(i) === KF) && inB(i) && inV(Number(i.price) || 0) && (!q || [i.name, i.id, i.slug, i.order, i.po, i.karat, i.metal, i.stones, i.category].join(' ').toLowerCase().indexOf(q) >= 0); });
     var mv = function (i) { var x = metalVal(i); return x ? x.v : 0; };
     if (SORT === 'gv') shown.sort(function (a, b) { return mv(b) - mv(a); });
     else if (SORT === 'ratio') shown.sort(function (a, b) { var ra = mv(a) && a.price ? a.price / mv(a) : 1e9, rb = mv(b) && b.price ? b.price / mv(b) : 1e9; return ra - rb; });
@@ -287,7 +311,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     else if (SORT === 'lo') shown.sort(function (a, b) { return (a.price || 1e12) - (b.price || 1e12); });
     var nKt = {}, nCat = {}, nV = { u250: 0, u500: 0, u1k: 0, u2500: 0, o2500: 0, none: 0 }, nP = {};
     list.forEach(function (i) {
-      var k = ktOf(i); nKt[k] = (nKt[k] || 0) + 1; var c = catOf(i); nCat[c] = (nCat[c] || 0) + 1; nP[i.path || ''] = (nP[i.path || ''] || 0) + 1;
+      var k = bagOf(i); nKt[k] = (nKt[k] || 0) + 1; var c = catOf(i); nCat[c] = (nCat[c] || 0) + 1; nP[i.path || ''] = (nP[i.path || ''] || 0) + 1;
       var p = Number(i.price) || 0; Object.keys(VR).forEach(function (v) { var r = VR[v]; if (v === 'none' ? !p : p >= r[0] && p < r[1]) nV[v]++; });
     });
     var opt = function (attr, val, cur, label, count) { return '<button type="button" data-' + attr + '="' + esc(val) + '" aria-pressed="' + (cur === val) + '"><span>' + label + '</span>' + (count != null ? '<span class="ct">' + count + '</span>' : '') + '</button>'; };
@@ -297,7 +321,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
         (active ? '<button type="button" class="btn ghost sm" data-clearf="1">Clear all</button> ' : '') + '<button type="button" class="btn ghost sm x" data-side="close" aria-label="Close filters">✕</button></span></div>' +
       grp('Sort', opt('so', '', SORT, 'Newest') + opt('so', 'hi', SORT, 'Price: high to low') + opt('so', 'lo', SORT, 'Price: low to high') + opt('so', 'gv', SORT, 'Gold value: high to low') + opt('so', 'ratio', SORT, 'Price closest to gold value')) +
       grp('Type', opt('cf', '', CF, 'All types', list.length) + cats.map(function (c) { return opt('cf', c, CF, esc(c), nCat[c]); }).join('')) +
-      grp('Karat', opt('kf', '', KF, 'Any karat') + KTS.filter(function (k) { return nKt[k]; }).map(function (k) { return opt('kf', k, KF, k, nKt[k]); }).join('')) +
+      grp('Bag', opt('kf', '', KF, 'Any bag') + BAGS.filter(function (k) { return nKt[k]; }).map(function (k) { return opt('kf', k, KF, k, nKt[k]); }).join('')) +
       grp('Value', opt('vf', '', VF, 'Any value') + [['u250', 'Under $250'], ['u500', '$250–500'], ['u1k', '$500–1,000'], ['u2500', '$1,000–2,500'], ['o2500', '$2,500+'], ['none', 'No value']].map(function (v) { return opt('vf', v[0], VF, v[1], nV[v[0]]); }).join('')) +
       (brands.length ? grp('Brand', opt('bf', '', BF, 'Any brand') + opt('bf', '*', BF, 'All branded', brands.reduce(function (t, b) { return t + bc[b]; }, 0)) + brands.map(function (b) { return opt('bf', b, BF, esc(b), bc[b]); }).join(''), true) : '') +
       (paths.length > 1 ? grp('List', opt('pf', '', PF, 'All lists') + paths.map(function (p) { return opt('pf', p, PF, esc(p), nP[p]); }).join('')) : '') +
@@ -309,13 +333,14 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
       '<p class="m" style="font-size:12px;color:var(--muted);margin:0 0 6px">' + shown.length + ' piece' + (shown.length === 1 ? '' : 's') + (shown.length > MORE ? ', showing ' + MORE : '') + '</p>' +
       '<div class="grid">' + shown.slice(0, MORE).map(function (i) {
         return '<div class="cell"><button type="button" class="mini" data-id="' + esc(i.id) + '" aria-pressed="' + (!!SEL[i.id]) + '"><span class="ck" aria-hidden="true"></span>' +
-          img(i) + '<span class="tg">' + esc([i.path, i.category ? String(i.category).charAt(0).toUpperCase() + String(i.category).slice(1).toLowerCase() : ''].filter(String).join(' · ')) + '</span><span class="sku">SKU ' + esc(i.slug || i.id) + '</span>' + ((i.order || i.sortAt) ? '<span class="ord">' + esc([i.order ? 'Order ' + i.order : '', i.sortAt ? 'Sort ' + i.sortAt : '', i.po ? i.po : ''].filter(String).join(' · ')) + '</span>' : '') + '<span class="n">' + esc(i.name) + '</span><span class="s">' + esc([String(i.karat || '').toUpperCase() + (i.metal && i.metal !== 'gold' ? ' ' + i.metal : ''), i.gross ? i.gross + ' g' : ''].filter(function (x) { return String(x).trim(); }).join(' · ')) + '</span>' +
+          img(i) + '<span class="tg">' + (i.selPath ? '<b class="sp">' + esc(i.selPath) + '</b> ' : '') + esc([i.path, i.category ? String(i.category).charAt(0).toUpperCase() + String(i.category).slice(1).toLowerCase() : '', bagOf(i)].filter(String).join(' · ')) + '</span><span class="sku">SKU ' + esc(i.slug || i.id) + '</span>' + ((i.order || i.sortAt) ? '<span class="ord">' + esc([i.order ? 'Order ' + i.order : '', i.sortAt ? 'Sort ' + i.sortAt : '', i.po ? i.po : ''].filter(String).join(' · ')) + '</span>' : '') + '<span class="n">' + esc(i.name) + '</span><span class="s">' + esc([String(i.karat || '').toUpperCase() + (i.metal && i.metal !== 'gold' ? ' ' + i.metal : ''), i.gross ? i.gross + ' g' : ''].filter(function (x) { return String(x).trim(); }).join(' · ')) + '</span>' +
           (i.stones ? '<span class="s">' + esc(i.stones) + '</span>' : '') + '<span class="p">' + (i.price ? money(i.price) : 'No value') + '</span>' + ((i.offer || i.itemValue) ? '<span class="cost">' + (i.dealer ? 'Uploadify dealer · ' : '') + (i.offer ? 'Offer ' + money(i.offer) : 'Value ' + money(i.itemValue)) + ' + ' + (i.price ? Math.round((i.price / (i.offer || i.itemValue) - 1) * 100) : 0) + '%</span>' : '') + (function () { var x = metalVal(i); return x ? '<span class="gv">' + x.m + ' ' + money(x.v) + (i.price ? ' · ' + (i.price / x.v).toFixed(1) + '×' : '') + '</span>' : ''; })() + '</button>' +
           '<button type="button" class="cam" data-cam="' + esc(i.id) + '" aria-label="Photos and video for ' + esc(i.name) + '">📷' + (i.photos ? '<b>' + i.photos + '</b>' : '') + '</button></div>';
       }).join('') + '</div>' + (shown.length ? '' : '<div class="empty">No match.</div>') +
       (shown.length > MORE ? '<div class="acts" style="justify-content:center"><button type="button" class="btn ghost" data-more="1">Show more (' + (shown.length - MORE) + ' left)</button></div>' : '') + '</div></div>' +
       (n ? '<div class="sbar" role="region" aria-label="Ticked pieces"><span class="c">' + n + ' ticked</span>' +
         '<button type="button" class="btn ghost sm" data-m="clear">Clear</button><button type="button" class="btn ghost sm" data-m="pass">Not selling</button>' +
+        '<span class="c">Path:</span>' + ['P1', 'P2', 'P3', 'P4'].map(function (p) { return '<button type="button" class="btn ghost sm" data-m="path:' + p + '">' + p + '</button>'; }).join('') +
         '<button type="button" class="btn sm" data-m="pick">Move to Selected</button></div>' : '');
     setTimeout(fillPhotos, 0);
     var qi = $('q'); qi.oninput = function () { Q = qi.value; MORE = 60; var p = qi.selectionStart; draw(); var x = $('q'); x.focus(); try { x.setSelectionRange(p, p); } catch (e) {} };
@@ -361,6 +386,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     if (mb) {
       var m = mb.dataset.m, ids = Object.keys(SEL);
       if (m === 'clear') { SEL = {}; draw(); return; }
+      if (m.indexOf('path:') === 0) { busy(mb, true, 'Saving…'); run('setPathMany', [ids, m.slice(5)]).then(function (r) { SEL = {}; load(r); }, function (er) { busy(mb, false); note(er.message, 'bad'); }); return; }
       busy(mb, true, 'Moving…');
       run('pickMany', [ids, m === 'pick' ? true : 'pass']).then(function (r) { SEL = {}; load(r); }, function (er) { busy(mb, false); note(er.message, 'bad'); });
       return;
@@ -409,12 +435,22 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     if (!$('dlg').open) $('dlg').showModal();
     $('fastbar').classList.toggle('hide', !FAST);
     if (FAST) { var left = fastQueue().length; $('fastSku').textContent = 'SKU ' + (it.slug || it.id); $('fastPos').textContent = left + ' left in Selected'; }
+    drawPathSel(it);
     if (it.photos) loadSaved(it);
     if (it.videos) $('vidInfo').textContent = 'Video saved (' + it.videos + '). It is added to the WhatsApp share.';
     $('bClr').classList.toggle('hide', !it.photos);
     if (!it.post) write();
   }
   /* Saved photos: small previews first (fast), then the full-quality files load quietly in the background for the WhatsApp share. */
+  function drawPathSel(it) {
+    var box = $('pathSel'); box.innerHTML = '<span class="m" style="font-size:13px">Path:</span>';
+    ['P1', 'P2', 'P3', 'P4'].forEach(function (p) {
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'btn ghost sm'; b.textContent = p; b.setAttribute('aria-pressed', it.selPath === p);
+      b.onclick = function () { var v = it.selPath === p ? '' : p; busy(b, true); run('setPath', [it.id, v]).then(function (r) { if (cur && cur.id === r.id) { cur = r; } upd(r); drawPathSel(r); }, function (e) { busy(b, false); dmsg(e.message, 'bad'); }); };
+      box.appendChild(b);
+    });
+    var bg = document.createElement('span'); bg.className = 'm'; bg.style.fontSize = '13px'; bg.textContent = ' · ' + bagOf(it); box.appendChild(bg);
+  }
   function loadSaved(it) {
     var n0 = Math.min(it.photos, 10), list = [];
     for (var n = 0; n < n0; n++) list.push(addShot('', true));
