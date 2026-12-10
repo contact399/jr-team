@@ -22,7 +22,7 @@ var MOD_SALE = (function () {
  FROM = 'jupiterrain@unvault.co';
   var COLS = ['id', 'order', 'added', 'source', 'name', 'metal', 'karat', 'gross', 'net', 'stones', 'itemValue', 'offer', 'price',
               'status', 'title', 'post', 'photos', 'postedAt', 'postedBy', 'emailedAt', 'soldAt', 'soldTo', 'soldPrice', 'note', 'updated',
-              'link', 'path', 'category', 'thumb', 'photo', 'slug', 'videos', 'desc', 'gallery', 'sortAt', 'po'];
+              'link', 'path', 'category', 'thumb', 'photo', 'slug', 'videos', 'desc', 'gallery', 'sortAt', 'po', 'dealer'];
   // status: new | pick | live | sold | pass   ("Unsold – decide" = live and past the 3-day mark)
 
   // Own lock (user lock = this API's account), so W&W Sale never waits behind Tasks, Bins, Melt etc.
@@ -115,7 +115,7 @@ var MOD_SALE = (function () {
       soldAt: fmt_(r.soldAt, 'MMM d'), soldTo: r.soldTo, soldPrice: num_(r.soldPrice), note: r.note,
       link: String(r.link || ''), path: String(r.path || ''), category: String(r.category || ''), thumb: String(r.thumb || ''), photo: String(r.photo || ''), slug: String(r.slug || ''), videos: String(r.videos || '').split(',').filter(String).length,
       desc: String(r.desc || ''), gallery: String(r.gallery || '').split(' ').filter(String),
-      sortAt: fmt_(r.sortAt, 'MMM d, yyyy') || String(r.sortAt || ''), po: String(r.po || '')
+      sortAt: fmt_(r.sortAt, 'MMM d, yyyy') || String(r.sortAt || ''), po: String(r.po || ''), dealer: num_(r.dealer)
     };
   }
   /** Small version of a piece for the list (keeps the page fast with thousands of pieces). */
@@ -153,7 +153,10 @@ var MOD_SALE = (function () {
   /** Unvault timestamps ("2026-11-02T15:50:05+00:00" or "8/14/2026") → a Date (empty if none). */
   function when_(v) { v = String(v || '').trim(); if (!v) return ''; var d = new Date(v.replace(/\.\d+/, '')); return isNaN(d.getTime()) ? v : d; }
   /** Trade price: Actual Unvault Offer + 10%; Item Value + 10% only when Unvault made no offer. */
-  function priceOf_(o) { var b = num_(o.offer) || num_(o.itemValue); return b > 0 ? Math.round(b * MARKUP) : ''; }
+  function priceOf_(o) {
+    if (num_(o.dealer) > 0) return Math.round(num_(o.dealer));          // P4 (Jupiter Rain stock): Uploadify dealer price
+    var b = num_(o.offer) || num_(o.itemValue); return b > 0 ? Math.round(b * MARKUP) : '';
+  }
   var RULE = 'offer+10';
   function reprice_() {
     if (P.getProperty('sale.PRICE_RULE') === RULE) return;
@@ -207,7 +210,7 @@ var MOD_SALE = (function () {
     function col(r, name) { var i = H.indexOf(name.toLowerCase()); return i < 0 ? '' : String(r[i] || '').trim(); }
     var sortFile = H.indexOf('auth value (usd)') >= 0 && H.indexOf('photos (app link)') >= 0;   // "Orders Sort In Progress – All Items" export
     var uplFile = H.indexOf('uploadify sku') >= 0;
-    var offerFile = !uplFile && H.indexOf('slug') >= 0 && H.indexOf('actual unvault offer') >= 0 && H.indexOf('item name') < 0;   // Slug + Actual Unvault Offer only                                               // P4 pieces taken from Uploadify (Jupiter Rain stock)
+    var offerFile = !uplFile && H.indexOf('slug') >= 0 && (H.indexOf('actual unvault offer') >= 0 || H.indexOf('uploadify dealer price') >= 0) && H.indexOf('item name') < 0;   // Slug + offer / order / sort / dealer price                                               // P4 pieces taken from Uploadify (Jupiter Rain stock)
     if (!sortFile && !uplFile && !offerFile && (H.indexOf('slug') < 0 || H.indexOf('item value') < 0)) throw new Error('That file is not an Unvault item list (needs Slug + Item Value, or Auth Value + Photos link).');
     var existing = rows_(), have = {}; existing.forEach(function (r) { have[String(r.id)] = 1; });
     var distFile = H.indexOf('distribution stage') >= 0;   // big "distribution in progress" export: only adds photos/refs to pieces already listed
@@ -223,6 +226,8 @@ var MOD_SALE = (function () {
         if (col(r, 'Order Short ID')) ox.order = col(r, 'Order Short ID');
         if (col(r, 'Sort In Progress At')) ox.sortAt = when_(col(r, 'Sort In Progress At'));
         if (col(r, 'JR PO Number')) ox.po = col(r, 'JR PO Number');
+        var dp = num_(col(r, 'Uploadify Dealer Price')); if (dp > 0) { ox.dealer = dp; if (ox.status !== 'sold' && ox.status !== 'live') ox.price = priceOf_(ox); }
+        if (/^(sold|on memo)$/i.test(col(r, 'Uploadify Status')) && ox.status !== 'sold' && ox.status !== 'live') { ox.status = 'pass'; ox.note = 'Uploadify: ' + col(r, 'Uploadify Status'); }
         ox._dirty = 1; enriched++; return;
       }
       if (uplFile) {
