@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<title>JR Team · Client site</title><script>window.JR_MOD="client";</script><script src="jr.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="icon-192.png">
+<style>
+body{margin:0;font:16px/1.5 system-ui,-apple-system,sans-serif;background:#FBFAF7;color:#14201B}
+main{max-width:520px;margin:40px auto;padding:0 18px;text-align:center}
+h1{font:500 30px Georgia,serif;margin:0 0 8px}
+p{color:#6B746F;margin:6px 0}
+a.go{display:inline-block;margin-top:14px;padding:12px 22px;border-radius:999px;background:#1F3D33;color:#fff;text-decoration:none;font-weight:600}
+code{background:#fff;border:1px solid #E7E2D8;border-radius:8px;padding:2px 8px;font-size:18px;letter-spacing:.1em}
+</style>
+</head>
+<body>
+<main>
+  <h1>Worth and Weight client site</h1>
+  <p id="msg">Opening the client catalog…</p>
+  <p id="pc" hidden>Client passcode: <code id="code"></code></p>
+  <a class="go" id="go" href="#" hidden>Open the client site</a>
+</main>
+<script>
+(function () {
+  'use strict';
+  /* Karan only: gets the private catalog link from the server (never stored in this public code) and opens it signed in. */
+  JR.rpc('sale', 'catalogInfo', []).then(function (r) {
+    var url = location.origin + '/catalog.html?k=' + encodeURIComponent(r.key);
+    try { localStorage.setItem('ww_pass_' + r.key, r.pass); } catch (e) {}   // skip the passcode screen on this device
+    document.getElementById('code').textContent = r.pass; document.getElementById('pc').hidden = false;
+    var go = document.getElementById('go'); go.href = url; go.hidden = false;
+    document.getElementById('msg').textContent = 'This is the page your trade clients see.';
+    location.replace(url);
+  }, function (e) { document.getElementById('msg').textContent = e.message; });
+})();
+</script>
+</body>
+</html>
