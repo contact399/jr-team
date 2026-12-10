@@ -148,8 +148,21 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
 <div class="tray hide" id="tray" role="region" aria-label="Request list">
   <div class="t"><b id="tn">0</b> in your request list</div>
   <button type="button" class="clr" id="tclr">Clear</button>
+  <button type="button" class="ghost" id="tphoto" style="padding:11px 16px">More photos</button>
   <button type="button" class="wa" id="tsend">Send on WhatsApp</button>
 </div>
+
+<dialog id="pdlg" aria-labelledby="pdt" style="width:min(440px,94vw)">
+  <form id="pform" style="padding:22px 20px 18px;display:flex;flex-direction:column;gap:10px">
+    <h2 id="pdt" style="margin:0;font:500 24px 'Cormorant Garamond',Georgia,serif">Request more photos</h2>
+    <p class="fine" id="pcount" style="margin:0"></p>
+    <label for="pwho" style="font-size:13px;font-weight:600">Your name and company</label>
+    <input id="pwho" required maxlength="80" autocomplete="organization" style="font:inherit;font-size:16px;padding:11px 12px;border:1px solid var(--line);border-radius:10px">
+    <p class="fine" style="margin:0">Our team photographs the pieces in the studio. You'll see the new photos here in the catalog, usually within a day or two.</p>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px"><button type="button" class="ghost" id="pcancel" style="padding:10px 16px">Cancel</button><button type="submit" class="wa" id="pgo" style="background:var(--acc)">Send request</button></div>
+    <p id="pmsg" class="fine" role="status" style="margin:0"></p>
+  </form>
+</dialog>
 
 <dialog id="dlg" aria-labelledby="dn">
   <button type="button" class="dx" id="dx" aria-label="Close">✕</button>
@@ -164,6 +177,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
       <div class="btns">
         <a class="wa" id="dwa" target="_blank" rel="noopener">Ask about this piece on WhatsApp</a>
         <button type="button" class="ghost" id="dadd">Add to request list</button>
+        <button type="button" class="ghost" id="dphoto">Request more photos</button>
       </div>
       <p class="fine">Trade only. Subject to prior sale. Call or WhatsApp 212-754-4966.</p>
     </div>
@@ -350,6 +364,27 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     window.open(waLink('Hi Jupiter Rain, I would like to ask about these Worth and Weight pieces:\n' + lines.join('\n')), '_blank', 'noopener');
   };
   $('tclr').onclick = function () { REQ = {}; saveReq(); drawTray(); };
+
+  /* ---------- request more photos (goes to the Jupiter Rain team's photo list) ---------- */
+  var PIDS = [];
+  function askPhotos(ids) {
+    PIDS = ids.filter(function (id) { return byId(id); }); if (!PIDS.length) return;
+    $('pcount').textContent = PIDS.length === 1 ? 'SKU ' + byId(PIDS[0]).s + ' – ' + byId(PIDS[0]).n : PIDS.length + ' pieces from your list';
+    try { $('pwho').value = localStorage.getItem('ww_who') || ''; } catch (e) {}
+    $('pmsg').textContent = ''; $('pgo').disabled = false; $('pdlg').showModal(); $('pwho').focus();
+  }
+  $('tphoto').onclick = function () { askPhotos(Object.keys(REQ)); };
+  $('dphoto').onclick = function () { if (CUR) { var id = CUR.i; $('dlg').close(); askPhotos([id]); } };
+  $('pcancel').onclick = function () { $('pdlg').close(); };
+  $('pform').addEventListener('submit', function (e) {
+    e.preventDefault(); var who = $('pwho').value.trim(); if (!who) return;
+    try { localStorage.setItem('ww_who', who); } catch (x) {}
+    $('pgo').disabled = true; $('pmsg').textContent = 'Sending…';
+    rpc('catRequestPhotos', [KEY, PASS, PIDS, who]).then(function (r) {
+      $('pmsg').textContent = 'Thank you. We will photograph ' + (r.n === 1 ? 'this piece' : r.n + ' pieces') + ' and add the photos here.';
+      setTimeout(function () { $('pdlg').close(); }, 2200);
+    }, function (er) { $('pgo').disabled = false; $('pmsg').textContent = er.message; });
+  });
 
   /* ---------- piece view ---------- */
   function openPiece(i) {
