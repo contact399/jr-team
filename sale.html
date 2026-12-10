@@ -181,7 +181,8 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     ['live', 'Live', function (i) { return i.status === 'live' && !i.decide; }],
     ['decide', 'Unsold – decide', function (i) { return i.decide; }],
     ['sold', 'Sold', function (i) { return i.status === 'sold'; }],
-    ['pass', 'Not selling', function (i) { return i.status === 'pass'; }]
+    ['pass', 'Not selling', function (i) { return i.status === 'pass'; }],
+    ['photo', '📸 Photo requests', function (i) { return !!i.photoReq && i.status !== 'sold'; }]
   ];
   function upd(it) { D.items = D.items.map(function (x) { return x.id === it.id ? it : x; }); draw(); }
   function load(r) { if (r) { D = r; if (r.msg) note(r.msg); } draw(); }
@@ -203,7 +204,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     $('list').classList.toggle('hide', TAB === 'set');
     if (TAB === 'set') { $('dl').value = D.dealerList || ''; $('emInfo').textContent = (D.dealers || 0) + ' dealer emails saved · ' + (D.emailWaiting || 0) + ' piece(s) waiting for today\'s email (goes out by itself at 5 PM)' + (D.quota != null ? ' · email quota left today: ' + D.quota : ''); catLoad(); return; }
     var f = (TABS.filter(function (t) { return t[0] === TAB; })[0] || TABS[0])[2], list = D.items.filter(f);
-    var hint = { pick: 'Open each piece, take 2–3 photos and post it.', live: 'Posted. 3 days to sell each piece.', decide: 'Still unsold after 3 days: repost for 3 more days, or leave it with Unvault. Nothing goes to any melt list from here.' }[TAB];
+    var hint = { photo: 'Clients asked for more photos of these pieces. Take good photos (light box or camera roll); once saved, the piece leaves this list and the client sees the new photos in the catalog.', pick: 'Open each piece, take 2–3 photos and post it.', live: 'Posted. 3 days to sell each piece.', decide: 'Still unsold after 3 days: repost for 3 more days, or leave it with Unvault. Nothing goes to any melt list from here.' }[TAB];
     var h = hint ? '<p class="m" style="font-size:13px;color:var(--muted);margin:0 0 8px">' + esc(hint) + '</p>' : '';
     if (TAB === 'new') { master(list); return; }
     if (TAB === 'pick' && list.length) h = '<div class="acts" style="margin:0 0 10px"><button class="btn gold full" type="button" data-fast="1">⚡ Fast shoot — ' + list.length + ' piece' + (list.length === 1 ? '' : 's') + '</button></div>' + h;
@@ -222,6 +223,8 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     else if (i.decide) a = btn('again', 'Repost 3 more days', 'btn') + btn('return', 'Leave with Unvault', 'btn ghost') + btn('sold', 'Mark sold', 'btn ghost sm');
     else if (i.status === 'sold') a = btn('undo', 'Undo', 'btn ghost sm');
     else if (i.status === 'pass') a = btn('unpick', 'Move back', 'btn ghost sm');
+    if (TAB === 'photo') a = btn('shoot', '📷 Take photos' + (i.photos ? ' (' + i.photos + ')' : ''), 'btn gold') + btn('pdone', 'No photos needed', 'btn ghost sm');
+    if (i.photoReq) tag = '<span class="pill bad">📸 Photos asked by ' + esc(i.photoReq) + (i.photoReqAt ? ' · ' + esc(i.photoReqAt) : '') + '</span>' + tag;
     return '<div class="card"><div class="it">' + img(i) + '<div class="t"><div class="nm">' + esc(i.title || i.name) + '</div>' +
       '<div class="m">' + esc(meta) + '</div>' + (i.link ? '<div><a class="ph" href="' + esc(i.link) + '" target="_blank" rel="noopener">View Unvault photos ↗</a></div>' : '') + '<div class="m"><b>SKU ' + esc(i.slug || i.id) + '</b>' + (i.path ? ' · <b>' + esc(i.path) + '</b>' : '') + (i.order ? ' · Order <b>' + esc(i.order) + '</b>' : '') + (i.sortAt ? ' · Sort in progress ' + esc(i.sortAt) : '') + (i.po ? ' · PO ' + esc(i.po) : '') + ' · added ' + esc(i.added) + (i.note ? ' · ' + esc(i.note) : '') + '</div>' + (tag ? '<div style="margin-top:4px">' + tag + '</div>' : '') + '</div>' +
       '<div class="price">' + money(i.status === 'sold' ? i.soldPrice : i.price) + '<small>' + (i.dealer ? 'Uploadify dealer · ' : '') + (i.offer ? 'Offer ' + money(i.offer) : 'Value ' + money(i.itemValue)) + ' + ' + ((i.offer || i.itemValue) ? Math.round(((i.status === 'sold' ? i.soldPrice : i.price) / (i.offer || i.itemValue) - 1) * 100) : 0) + '%</small></div></div>' +
@@ -377,6 +380,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
       go(run('sold', [id, to, p]).then(function (r) { note('Marked sold. Next: buy ' + r.id + ' from Unvault and invoice the dealer.'); return r; }));
     }
     else if (act === 'shoot') open(it);
+    else if (act === 'pdone') go(run('photoDone', [id]));
   });
   function prompt_(q, d) { return window.prompt(q, d || ''); }
 
