@@ -400,7 +400,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     cur = it; shots = []; video = null; $('shots').innerHTML = ''; $('vidInfo').textContent = ''; $('dmsg').innerHTML = '';
     $('dt').textContent = it.title || it.name;
     $('dsub').innerHTML = '<b>1</b> Take 2–3 photos · <b>2</b> Check price &amp; text · <b>3</b> Post' + (it.link ? ' · <a class="ph" href="' + esc(it.link) + '" target="_blank" rel="noopener">Unvault photos ↗</a>' : '');
-    $('pr').value = it.price; $('po').value = it.post || '';
+    $('pr').value = it.price; $('po').value = it.post || ''; syncPrice();
     if (!$('dlg').open) $('dlg').showModal();
     $('fastbar').classList.toggle('hide', !FAST);
     if (FAST) { var left = fastQueue().length; $('fastSku').textContent = 'SKU ' + (it.slug || it.id); $('fastPos').textContent = left + ' left in Selected'; }
@@ -425,7 +425,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
   }
   function write() {
     var b = $('bRe'); busy(b, true, 'Writing…'); $('po').placeholder = 'Claude is writing the post…';
-    run('describe', [cur.id]).then(function (r) { cur = r; upd(r); $('po').value = r.post; busy(b, false); if (r.aiNote) dmsg('Claude could not write this one (' + r.aiNote + '), so the simple text is used. You can edit it.', 'info'); }, function (e) { busy(b, false); dmsg(e.message, 'bad'); });
+    run('describe', [cur.id]).then(function (r) { cur = r; upd(r); $('po').value = r.post; syncPrice(); busy(b, false); if (r.aiNote) dmsg('Claude could not write this one (' + r.aiNote + '), so the simple text is used. You can edit it.', 'info'); }, function (e) { busy(b, false); dmsg(e.message, 'bad'); });
   }
   function dmsg(t, k) { $('dmsg').innerHTML = t ? '<div class="msg ' + (k || 'ok') + '">' + esc(t) + '</div>' : ''; }
   function addShot(url, saved) {
@@ -538,6 +538,13 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
   $('bCopy').onclick = function () { navigator.clipboard.writeText(text()).then(function () { dmsg('Text copied.'); }); };
   $('bClose').onclick = function () { $('dlg').close(); };
   function text() { return $('po').value.trim(); }
+  /* The WhatsApp text always carries the trade price in the Price field (older drafts said "DM for details"). */
+  function syncPrice() {
+    var p = Math.round(Number(String($('pr').value).replace(/[^0-9.]/g, '')) || 0), t = $('po').value;
+    if (!p || !/Price: (DM for details|\$[\d,]+)/.test(t)) return;
+    $('po').value = t.replace(/Price: (DM for details|\$[\d,]+)/, 'Price: $' + p.toLocaleString('en-US'));
+  }
+  $('pr').addEventListener('input', syncPrice);
   function thumb(url) {
     return new Promise(function (ok) {
       var img = new Image(); img.onload = function () {

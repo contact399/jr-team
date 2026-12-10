@@ -413,7 +413,8 @@ var MOD_SALE = (function () {
   }
   /** Ready-to-paste WhatsApp post in Karan's format. The facts, price line and reply link are always filled in here, not by Claude. */
   function assemble_(r, title, desc, facts) {
-    return '*' + title + '*\n' + desc + '\n' + (facts || factsLine_(r)) + ' · Price: DM for details\n\n👉 Interested? Tap to reply: ' + link_(r);
+    var pr = Math.round(num_(r.price));
+    return '*' + title + '*\n' + desc + '\n' + (facts || factsLine_(r)) + ' · Price: ' + (pr > 0 ? '$' + pr.toLocaleString('en-US') : 'DM for details') + '\n\n👉 Interested? Tap to reply: ' + link_(r);
   }
   /** Short, ready-to-post description line built from the item name, type and stones (no API key needed). */
   function line_(r) {
