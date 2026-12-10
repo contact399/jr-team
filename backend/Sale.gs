@@ -18,11 +18,11 @@
  */
 var MOD_SALE = (function () {
   var TZ = 'America/New_York', P = PropertiesService.getScriptProperties();
-  var MARKUP = 1.25, DAYS = 3,   // Dec 8 2026: Karan raised the markup from 10% to 25%
+  var MARKUP = 1.10, DAYS = 3,   // Dec 10 2026: Karan: price = Actual Unvault Offer + 10% (was Item Value + 25%); Item Value only when there is no offer
  FROM = 'jupiterrain@unvault.co';
   var COLS = ['id', 'order', 'added', 'source', 'name', 'metal', 'karat', 'gross', 'net', 'stones', 'itemValue', 'offer', 'price',
               'status', 'title', 'post', 'photos', 'postedAt', 'postedBy', 'emailedAt', 'soldAt', 'soldTo', 'soldPrice', 'note', 'updated',
-              'link', 'path', 'category', 'thumb', 'photo', 'slug', 'videos', 'desc', 'gallery'];
+              'link', 'path', 'category', 'thumb', 'photo', 'slug', 'videos', 'desc', 'gallery', 'sortAt', 'po'];
   // status: new | pick | live | sold | pass   ("Unsold – decide" = live and past the 3-day mark)
 
   // Own lock (user lock = this API's account), so W&W Sale never waits behind Tasks, Bins, Melt etc.
@@ -108,18 +108,19 @@ var MOD_SALE = (function () {
     var dl = deadline_(r), st = String(r.status || 'new'), left = dl ? dl.getTime() - Date.now() : null;
     return {
       id: String(r.id), order: String(r.order), added: fmt_(r.added, 'MMM d'), name: r.name, metal: r.metal, karat: r.karat,
-      gross: r.gross, net: r.net, stones: r.stones, itemValue: num_(r.itemValue), price: num_(r.price),
+      gross: r.gross, net: r.net, stones: r.stones, itemValue: num_(r.itemValue), offer: num_(r.offer), price: num_(r.price),
       status: st, decide: st === 'live' && left != null && left <= 0, hoursLeft: left == null ? null : Math.max(0, Math.round(left / 36e5)),
       title: r.title, post: r.post, photos: String(r.photos || '').split(',').filter(String).length,
       postedAt: lite ? '' : fmt_(r.postedAt), postedBy: r.postedBy, emailed: !!r.emailedAt, emailedAt: lite ? '' : fmt_(r.emailedAt),
       soldAt: fmt_(r.soldAt, 'MMM d'), soldTo: r.soldTo, soldPrice: num_(r.soldPrice), note: r.note,
       link: String(r.link || ''), path: String(r.path || ''), category: String(r.category || ''), thumb: String(r.thumb || ''), photo: String(r.photo || ''), slug: String(r.slug || ''), videos: String(r.videos || '').split(',').filter(String).length,
-      desc: String(r.desc || ''), gallery: String(r.gallery || '').split(' ').filter(String)
+      desc: String(r.desc || ''), gallery: String(r.gallery || '').split(' ').filter(String),
+      sortAt: fmt_(r.sortAt, 'MMM d, yyyy') || String(r.sortAt || ''), po: String(r.po || '')
     };
   }
   /** Small version of a piece for the list (keeps the page fast with thousands of pieces). */
   function lite_(r) {
-    var o = pub_(r, true); o.hasPhoto = !!o.photo; delete o.photo; delete o.post; delete o.desc; delete o.gallery; delete o.postedAt; delete o.emailedAt; delete o.order; if (!o.net) delete o.net;
+    var o = pub_(r, true); o.hasPhoto = !!o.photo; delete o.photo; delete o.post; delete o.desc; delete o.gallery; delete o.postedAt; delete o.emailedAt; if (!o.order) delete o.order; if (!o.sortAt) delete o.sortAt; if (!o.po) delete o.po; if (!o.net) delete o.net;
     if (!o.thumb) delete o.thumb; if (!o.link) delete o.link; if (!o.note) delete o.note; if (!o.stones) delete o.stones;
     return o;
   }
@@ -149,17 +150,18 @@ var MOD_SALE = (function () {
     return out;
   }
   /** When the markup changes, re-price every piece whose price still follows the old rule (hand-typed prices are kept). */
+  /** Unvault timestamps ("2026-11-02T15:50:05+00:00" or "8/14/2026") → a Date (empty if none). */
+  function when_(v) { v = String(v || '').trim(); if (!v) return ''; var d = new Date(v.replace(/\.\d+/, '')); return isNaN(d.getTime()) ? v : d; }
+  /** Trade price: Actual Unvault Offer + 10%; Item Value + 10% only when Unvault made no offer. */
+  function priceOf_(o) { var b = num_(o.offer) || num_(o.itemValue); return b > 0 ? Math.round(b * MARKUP) : ''; }
+  var RULE = 'offer+10';
   function reprice_() {
-    var done = Number(P.getProperty('sale.MARKUP_APPLIED') || 1.10);
-    if (done === MARKUP) return;
+    if (P.getProperty('sale.PRICE_RULE') === RULE) return;
     lock_(function () {
       var rows = rows_(), n = 0;
-      rows.forEach(function (r) {
-        var iv = num_(r.itemValue);
-        if (r.status !== 'sold' && iv > 0 && Math.round(iv * done) === Math.round(num_(r.price))) { r.price = Math.round(iv * MARKUP); n++; }
-      });
+      rows.forEach(function (r) { if (r.status === 'sold' || r.status === 'live') return; var p = priceOf_(r); if (p !== '' && p !== num_(r.price)) { r.price = p; n++; } });
       if (n) items_().getRange(2, 1, rows.length, COLS.length).setValues(rows.map(function (r) { return COLS.map(function (c) { return r[c] == null ? '' : r[c]; }); }));
-      P.setProperty('sale.MARKUP_APPLIED', String(MARKUP));
+      P.setProperty('sale.PRICE_RULE', RULE);
     });
   }
   function boot() {
@@ -204,8 +206,9 @@ var MOD_SALE = (function () {
     var H = t[0].map(function (h) { return String(h).trim().toLowerCase(); });
     function col(r, name) { var i = H.indexOf(name.toLowerCase()); return i < 0 ? '' : String(r[i] || '').trim(); }
     var sortFile = H.indexOf('auth value (usd)') >= 0 && H.indexOf('photos (app link)') >= 0;   // "Orders Sort In Progress – All Items" export
-    var uplFile = H.indexOf('uploadify sku') >= 0;                                               // P4 pieces taken from Uploadify (Jupiter Rain stock)
-    if (!sortFile && !uplFile && (H.indexOf('slug') < 0 || H.indexOf('item value') < 0)) throw new Error('That file is not an Unvault item list (needs Slug + Item Value, or Auth Value + Photos link).');
+    var uplFile = H.indexOf('uploadify sku') >= 0;
+    var offerFile = !uplFile && H.indexOf('slug') >= 0 && H.indexOf('actual unvault offer') >= 0 && H.indexOf('item name') < 0;   // Slug + Actual Unvault Offer only                                               // P4 pieces taken from Uploadify (Jupiter Rain stock)
+    if (!sortFile && !uplFile && !offerFile && (H.indexOf('slug') < 0 || H.indexOf('item value') < 0)) throw new Error('That file is not an Unvault item list (needs Slug + Item Value, or Auth Value + Photos link).');
     var existing = rows_(), have = {}; existing.forEach(function (r) { have[String(r.id)] = 1; });
     var distFile = H.indexOf('distribution stage') >= 0;   // big "distribution in progress" export: only adds photos/refs to pieces already listed
     var byKey = {}; existing.forEach(function (r) { var k = String(r.order).toUpperCase() + '|' + String(r.name).trim().toLowerCase(); (byKey[k] = byKey[k] || []).push(r); });
@@ -213,11 +216,21 @@ var MOD_SALE = (function () {
     var add = [];
     var bySlug = {}; existing.forEach(function (r) { if (r.slug) bySlug[String(r.slug)] = r; bySlug[String(r.id)] = bySlug[String(r.id)] || r; });
     t.slice(1).forEach(function (r) {
+      if (offerFile) {
+        var os = col(r, 'Slug'), ov = num_(col(r, 'Actual Unvault Offer')), ox = bySlug[os];
+        if (!ox) return;
+        if (ov > 0) { ox.offer = ov; if (ox.status !== 'sold' && ox.status !== 'live') ox.price = priceOf_(ox); }
+        if (col(r, 'Order Short ID')) ox.order = col(r, 'Order Short ID');
+        if (col(r, 'Sort In Progress At')) ox.sortAt = when_(col(r, 'Sort In Progress At'));
+        if (col(r, 'JR PO Number')) ox.po = col(r, 'JR PO Number');
+        ox._dirty = 1; enriched++; return;
+      }
       if (uplFile) {
         var sku = col(r, 'Uploadify SKU'); if (!sku) return;
         var f = { name: col(r, 'Title'), title: col(r, 'Title'), metal: col(r, 'Metal'), karat: col(r, 'Karat'), gross: num_(col(r, 'Gross Weight')) || '', stones: col(r, 'Stones'),
-                  itemValue: num_(col(r, 'Item Value')), price: Math.round(num_(col(r, 'Price'))), category: col(r, 'Category'), path: col(r, 'Path') || 'P4',
+                  itemValue: num_(col(r, 'Item Value')), offer: num_(col(r, 'Actual Unvault Offer')), category: col(r, 'Category'), path: col(r, 'Path') || 'P4',
                   photo: col(r, 'Photo').slice(0, 1500), gallery: col(r, 'Gallery').slice(0, 45000), desc: col(r, 'Description').slice(0, 5000) };
+        f.price = priceOf_(f); if (!f.offer) delete f.offer;
         var old = bySlug[sku];
         if (old) { Object.keys(f).forEach(function (k) { if (f[k] !== '' && f[k] != null) old[k] = f[k]; }); old._dirty = 1; enriched++; return; }
         if (have[sku]) return; have[sku] = 1;
@@ -234,7 +247,7 @@ var MOD_SALE = (function () {
         add.push(COLS.map(function (c) {
           return ({ id: sid, order: col(r, 'Order'), added: now_(), source: source, name: col(r, 'Item'), metal: mt.replace(/-/g, ' ').toLowerCase(),
                     karat: kt, gross: num_(col(r, 'Weight (g)')) || '', net: '', stones: '', itemValue: av, offer: num_(col(r, 'Offer (USD)')),
-                    price: Math.round(av * MARKUP), status: 'new', updated: now_(), link: link, path: col(r, 'Path'), category: col(r, 'Category') })[c];
+                    price: priceOf_({ offer: num_(col(r, 'Offer (USD)')), itemValue: av }), status: 'new', updated: now_(), link: link, path: col(r, 'Path'), category: col(r, 'Category') })[c];
         }).map(function (v) { return v == null ? '' : v; }));
         return;
       }
@@ -244,6 +257,8 @@ var MOD_SALE = (function () {
         var ph = col(r, 'Item Photo'); if (/^https:\/\//.test(ph)) ex.photo = ph.slice(0, 1500);
         if (id) ex.slug = id;
         if (col(r, 'Net Weight')) ex.net = col(r, 'Net Weight');
+        if (col(r, 'Sort In Progress At')) ex.sortAt = when_(col(r, 'Sort In Progress At'));
+        var of0 = num_(col(r, 'Actual Unvault Offer')); if (of0 > 0) { ex.offer = of0; if (ex.status !== 'sold' && ex.status !== 'live') ex.price = priceOf_(ex); }
         if (!ex.stones) { var st0 = []; for (var s0 = 1; s0 <= 6; s0++) { var t0 = col(r, 'Stone ' + s0 + ' Type'); if (t0) { var c0 = col(r, 'Stone ' + s0 + ' Total Carat'), o0 = col(r, 'Stone ' + s0 + ' Origin'); st0.push([o0, t0].filter(String).join(' ') + (c0 ? ' ' + c0 + ' ct' : '')); } } ex.stones = st0.join('; '); }
         ex._dirty = 1; enriched++; return;
       }
@@ -260,7 +275,7 @@ var MOD_SALE = (function () {
         return ({ id: id, order: col(r, 'Order Short ID'), added: now_(), source: source, name: col(r, 'Item Name'),
                   metal: col(r, 'Metal Type'), karat: col(r, 'Purity/Karat'), gross: col(r, 'Gross Weight'), net: col(r, 'Net Weight'),
                   stones: stones.join('; '), itemValue: iv, offer: num_(col(r, 'Actual Unvault Offer')),
-                  price: Math.round(iv * MARKUP), status: 'new', updated: now_(), slug: id, category: cat_(col(r, 'Item Name')), path: distFile ? 'Distribution' : '', photo: (/^https:\/\//.test(col(r, 'Item Photo')) ? col(r, 'Item Photo').slice(0, 1500) : '') })[c];
+                  price: priceOf_({ offer: num_(col(r, 'Actual Unvault Offer')), itemValue: iv }), status: 'new', updated: now_(), slug: id, category: cat_(col(r, 'Item Name')), path: distFile ? 'Distribution' : '', sortAt: when_(col(r, 'Sort In Progress At')), photo: (/^https:\/\//.test(col(r, 'Item Photo')) ? col(r, 'Item Photo').slice(0, 1500) : '') })[c];
       }).map(function (v) { return v == null ? '' : v; }));
     });
     if (enriched) {                                // one write for all updated rows
