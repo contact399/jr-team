@@ -90,6 +90,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .rate{font-size:12px;color:var(--muted);display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 6px}.rate b{color:var(--ink)}
 .fastbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#fff8e6;border:1px solid #f0d9a0;border-radius:10px;padding:8px 10px;margin:0 0 8px}
 .fastbar #fastSku{font-size:20px;font-weight:800;letter-spacing:.03em}.fastbar #fastPos{font-size:12px;color:var(--muted);flex:1}
+.mini .tg .sp.np{background:#b4532a}
 .mini .tg .sp{background:var(--acc,#1f3d33);color:#fff;border-radius:4px;padding:0 4px;font-size:10px}
 .grp-h{grid-column:1/-1;font-weight:700;font-size:13px;margin:14px 0 4px;color:var(--muted)}
 .pathsel{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}
@@ -174,7 +175,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
 
 <script>
 (function () {
-  var D = { items: [] }, TAB = sessionStorage.getItem('sale_tab') || 'new', cur = null, shots = [], video = null, SEL = {}, Q = '', PF = '', PH = {}, MORE = 60, CF = '', VF = '', SORT = '', KF = '', BF = '', SIDE = false;
+  var D = { items: [] }, TAB = sessionStorage.getItem('sale_tab') || 'new', cur = null, shots = [], video = null, SEL = {}, Q = '', PF = '', PH = {}, MORE = 60, CF = '', VF = '', SORT = '', KF = '', BF = '', XF = '', SIDE = false;
   var run = function (f, a) { return JR.rpc('sale', f, a || []); };
   var $ = function (id) { return document.getElementById(id); };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -256,6 +257,10 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
   }
   /* Karan's melt bags: 8–10K → 10K bag, 11–12K → 12K bag, 13–14K → 14K bag, 15–18K → 18K bag, above 18K → 20K bag. */
   var BAGS = ['10K bag', '12K bag', '14K bag', '18K bag', '20K bag', 'Under 8K', 'Platinum', 'Silver', 'Other'];
+  /* Sort-in-progress pieces need a P1 or P2 path; P3/P4 pieces keep the path from their purchase file. */
+  function fixedPath(i) { return /^P[34]$/.test(String(i.path || '')) ? i.path : ''; }
+  function needsPath(i) { return !!i.sortAt && !fixedPath(i) && i.selPath !== 'P1' && i.selPath !== 'P2'; }
+  function pathKey(i) { return fixedPath(i) || (i.selPath === 'P1' || i.selPath === 'P2' ? i.selPath : (i.sortAt ? 'need' : '')); }
   function bagOf(i) {
     var t = (String(i.karat || '') + ' ' + String(i.metal || '') + ' ' + String(i.name || '')).toLowerCase();
     if (/platinum|\bplat\b|pt ?950|pt ?900/.test(t)) return 'Platinum';
@@ -303,24 +308,25 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     var bc = {}; list.forEach(function (i) { var b = brandOf(i); if (b) bc[b] = (bc[b] || 0) + 1; });
     var brands = Object.keys(bc).sort(function (a, b) { return bc[b] - bc[a] || a.localeCompare(b); });
     var inB = function (i) { if (!BF) return true; var b = brandOf(i); return BF === '*' ? !!b : b === BF; };
-    var q = Q.toLowerCase(), shown = list.filter(function (i) { return (!PF || i.path === PF) && (!CF || catOf(i) === CF) && (!KF || bagOf(i) === KF) && inB(i) && inV(Number(i.price) || 0) && (!q || [i.name, i.id, i.slug, i.order, i.po, i.karat, i.metal, i.stones, i.category].join(' ').toLowerCase().indexOf(q) >= 0); });
+    var q = Q.toLowerCase(), shown = list.filter(function (i) { return (!PF || i.path === PF) && (!XF || pathKey(i) === XF) && (!CF || catOf(i) === CF) && (!KF || bagOf(i) === KF) && inB(i) && inV(Number(i.price) || 0) && (!q || [i.name, i.id, i.slug, i.order, i.po, i.karat, i.metal, i.stones, i.category].join(' ').toLowerCase().indexOf(q) >= 0); });
     var mv = function (i) { var x = metalVal(i); return x ? x.v : 0; };
     if (SORT === 'gv') shown.sort(function (a, b) { return mv(b) - mv(a); });
     else if (SORT === 'ratio') shown.sort(function (a, b) { var ra = mv(a) && a.price ? a.price / mv(a) : 1e9, rb = mv(b) && b.price ? b.price / mv(b) : 1e9; return ra - rb; });
     else if (SORT === 'hi') shown.sort(function (a, b) { return (b.price || 0) - (a.price || 0); });
     else if (SORT === 'lo') shown.sort(function (a, b) { return (a.price || 1e12) - (b.price || 1e12); });
-    var nKt = {}, nCat = {}, nV = { u250: 0, u500: 0, u1k: 0, u2500: 0, o2500: 0, none: 0 }, nP = {};
+    var nX = {}, nKt = {}, nCat = {}, nV = { u250: 0, u500: 0, u1k: 0, u2500: 0, o2500: 0, none: 0 }, nP = {};
     list.forEach(function (i) {
-      var k = bagOf(i); nKt[k] = (nKt[k] || 0) + 1; var c = catOf(i); nCat[c] = (nCat[c] || 0) + 1; nP[i.path || ''] = (nP[i.path || ''] || 0) + 1;
+      var k = bagOf(i); nKt[k] = (nKt[k] || 0) + 1; var c = catOf(i); nCat[c] = (nCat[c] || 0) + 1; nP[i.path || ''] = (nP[i.path || ''] || 0) + 1; var xk = pathKey(i); nX[xk] = (nX[xk] || 0) + 1;
       var p = Number(i.price) || 0; Object.keys(VR).forEach(function (v) { var r = VR[v]; if (v === 'none' ? !p : p >= r[0] && p < r[1]) nV[v]++; });
     });
     var opt = function (attr, val, cur, label, count) { return '<button type="button" data-' + attr + '="' + esc(val) + '" aria-pressed="' + (cur === val) + '"><span>' + label + '</span>' + (count != null ? '<span class="ct">' + count + '</span>' : '') + '</button>'; };
     var grp = function (title, inner, long) { return '<div class="sg"><h3>' + title + '</h3><div class="sopts' + (long ? ' long' : '') + '">' + inner + '</div></div>'; };
-    var active = [PF, CF, KF, BF, VF].filter(String).length;
+    var active = [PF, CF, KF, BF, VF, XF].filter(String).length;
     var side = '<aside class="side' + (SIDE ? ' open' : '') + '" aria-label="Filters"><div class="sh"><b>Filters</b><span>' +
         (active ? '<button type="button" class="btn ghost sm" data-clearf="1">Clear all</button> ' : '') + '<button type="button" class="btn ghost sm x" data-side="close" aria-label="Close filters">✕</button></span></div>' +
       grp('Sort', opt('so', '', SORT, 'Newest') + opt('so', 'hi', SORT, 'Price: high to low') + opt('so', 'lo', SORT, 'Price: low to high') + opt('so', 'gv', SORT, 'Gold value: high to low') + opt('so', 'ratio', SORT, 'Price closest to gold value')) +
       grp('Type', opt('cf', '', CF, 'All types', list.length) + cats.map(function (c) { return opt('cf', c, CF, esc(c), nCat[c]); }).join('')) +
+      grp('Path', opt('xf', '', XF, 'Any path') + [['need', 'Needs P1 or P2'], ['P1', 'P1'], ['P2', 'P2'], ['P3', 'P3'], ['P4', 'P4']].filter(function (v) { return nX[v[0]]; }).map(function (v) { return opt('xf', v[0], XF, v[1], nX[v[0]]); }).join('')) +
       grp('Bag', opt('kf', '', KF, 'Any bag') + BAGS.filter(function (k) { return nKt[k]; }).map(function (k) { return opt('kf', k, KF, k, nKt[k]); }).join('')) +
       grp('Value', opt('vf', '', VF, 'Any value') + [['u250', 'Under $250'], ['u500', '$250–500'], ['u1k', '$500–1,000'], ['u2500', '$1,000–2,500'], ['o2500', '$2,500+'], ['none', 'No value']].map(function (v) { return opt('vf', v[0], VF, v[1], nV[v[0]]); }).join('')) +
       (brands.length ? grp('Brand', opt('bf', '', BF, 'Any brand') + opt('bf', '*', BF, 'All branded', brands.reduce(function (t, b) { return t + bc[b]; }, 0)) + brands.map(function (b) { return opt('bf', b, BF, esc(b), bc[b]); }).join(''), true) : '') +
@@ -333,14 +339,14 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
       '<p class="m" style="font-size:12px;color:var(--muted);margin:0 0 6px">' + shown.length + ' piece' + (shown.length === 1 ? '' : 's') + (shown.length > MORE ? ', showing ' + MORE : '') + '</p>' +
       '<div class="grid">' + shown.slice(0, MORE).map(function (i) {
         return '<div class="cell"><button type="button" class="mini" data-id="' + esc(i.id) + '" aria-pressed="' + (!!SEL[i.id]) + '"><span class="ck" aria-hidden="true"></span>' +
-          img(i) + '<span class="tg">' + (i.selPath ? '<b class="sp">' + esc(i.selPath) + '</b> ' : '') + esc([i.path, i.category ? String(i.category).charAt(0).toUpperCase() + String(i.category).slice(1).toLowerCase() : '', bagOf(i)].filter(String).join(' · ')) + '</span><span class="sku">SKU ' + esc(i.slug || i.id) + '</span>' + ((i.order || i.sortAt) ? '<span class="ord">' + esc([i.order ? 'Order ' + i.order : '', i.sortAt ? 'Sort ' + i.sortAt : '', i.po ? i.po : ''].filter(String).join(' · ')) + '</span>' : '') + '<span class="n">' + esc(i.name) + '</span><span class="s">' + esc([String(i.karat || '').toUpperCase() + (i.metal && i.metal !== 'gold' ? ' ' + i.metal : ''), i.gross ? i.gross + ' g' : ''].filter(function (x) { return String(x).trim(); }).join(' · ')) + '</span>' +
+          img(i) + '<span class="tg">' + (i.selPath ? '<b class="sp">' + esc(i.selPath) + '</b> ' : (needsPath(i) ? '<b class="sp np">Needs P1/P2</b> ' : '')) + esc([i.path, i.category ? String(i.category).charAt(0).toUpperCase() + String(i.category).slice(1).toLowerCase() : '', bagOf(i)].filter(String).join(' · ')) + '</span><span class="sku">SKU ' + esc(i.slug || i.id) + '</span>' + ((i.order || i.sortAt) ? '<span class="ord">' + esc([i.order ? 'Order ' + i.order : '', i.sortAt ? 'Sort ' + i.sortAt : '', i.po ? i.po : ''].filter(String).join(' · ')) + '</span>' : '') + '<span class="n">' + esc(i.name) + '</span><span class="s">' + esc([String(i.karat || '').toUpperCase() + (i.metal && i.metal !== 'gold' ? ' ' + i.metal : ''), i.gross ? i.gross + ' g' : ''].filter(function (x) { return String(x).trim(); }).join(' · ')) + '</span>' +
           (i.stones ? '<span class="s">' + esc(i.stones) + '</span>' : '') + '<span class="p">' + (i.price ? money(i.price) : 'No value') + '</span>' + ((i.offer || i.itemValue) ? '<span class="cost">' + (i.dealer ? 'Uploadify dealer · ' : '') + (i.offer ? 'Offer ' + money(i.offer) : 'Value ' + money(i.itemValue)) + ' + ' + (i.price ? Math.round((i.price / (i.offer || i.itemValue) - 1) * 100) : 0) + '%</span>' : '') + (function () { var x = metalVal(i); return x ? '<span class="gv">' + x.m + ' ' + money(x.v) + (i.price ? ' · ' + (i.price / x.v).toFixed(1) + '×' : '') + '</span>' : ''; })() + '</button>' +
           '<button type="button" class="cam" data-cam="' + esc(i.id) + '" aria-label="Photos and video for ' + esc(i.name) + '">📷' + (i.photos ? '<b>' + i.photos + '</b>' : '') + '</button></div>';
       }).join('') + '</div>' + (shown.length ? '' : '<div class="empty">No match.</div>') +
       (shown.length > MORE ? '<div class="acts" style="justify-content:center"><button type="button" class="btn ghost" data-more="1">Show more (' + (shown.length - MORE) + ' left)</button></div>' : '') + '</div></div>' +
       (n ? '<div class="sbar" role="region" aria-label="Ticked pieces"><span class="c">' + n + ' ticked</span>' +
         '<button type="button" class="btn ghost sm" data-m="clear">Clear</button><button type="button" class="btn ghost sm" data-m="pass">Not selling</button>' +
-        '<span class="c">Path:</span>' + ['P1', 'P2', 'P3', 'P4'].map(function (p) { return '<button type="button" class="btn ghost sm" data-m="path:' + p + '">' + p + '</button>'; }).join('') +
+        '<span class="c">Path:</span>' + ['P1', 'P2'].map(function (p) { return '<button type="button" class="btn ghost sm" data-m="path:' + p + '">' + p + '</button>'; }).join('') +
         '<button type="button" class="btn sm" data-m="pick">Move to Selected</button></div>' : '');
     setTimeout(fillPhotos, 0);
     var qi = $('q'); qi.oninput = function () { Q = qi.value; MORE = 60; var p = qi.selectionStart; draw(); var x = $('q'); x.focus(); try { x.setSelectionRange(p, p); } catch (e) {} };
@@ -372,9 +378,10 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     if (e.target.closest('button[data-more]')) { MORE += 120; draw(); return; }
     var rb = e.target.closest('button[data-rates]'); if (rb) { busy(rb, true, '…'); run('rates').then(function (r) { D.rates = r; draw(); }, function (er) { busy(rb, false); note(er.message, 'bad'); }); return; }
     var sd = e.target.closest('[data-side]'); if (sd) { SIDE = sd.dataset.side === 'open'; draw(); return; }
-    if (e.target.closest('button[data-clearf]')) { PF = CF = KF = BF = VF = ''; MORE = 60; draw(); return; }
+    if (e.target.closest('button[data-clearf]')) { PF = CF = KF = BF = VF = XF = ''; MORE = 60; draw(); return; }
     var pf = e.target.closest('button[data-pf]');
     if (pf) { PF = pf.dataset.pf; MORE = 60; draw(); return; }
+    var xfb = e.target.closest('button[data-xf]'); if (xfb) { XF = xfb.dataset.xf; MORE = 60; draw(); return; }
     var kfb = e.target.closest('button[data-kf]'); if (kfb) { KF = kfb.dataset.kf; MORE = 60; draw(); return; }
     var bfb = e.target.closest('button[data-bf]'); if (bfb) { BF = bfb.dataset.bf; MORE = 60; draw(); return; }
     var cfb = e.target.closest('button[data-cf]'); if (cfb) { CF = cfb.dataset.cf; MORE = 60; draw(); return; }
@@ -443,8 +450,8 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
   }
   /* Saved photos: small previews first (fast), then the full-quality files load quietly in the background for the WhatsApp share. */
   function drawPathSel(it) {
-    var box = $('pathSel'); box.innerHTML = '<span class="m" style="font-size:13px">Path:</span>';
-    ['P1', 'P2', 'P3', 'P4'].forEach(function (p) {
+    var box = $('pathSel'), fx = fixedPath(it); box.innerHTML = '<span class="m" style="font-size:13px">Path:' + (fx ? ' <b>' + fx + '</b>' : '') + '</span>';
+    (fx ? [] : ['P1', 'P2']).forEach(function (p) {
       var b = document.createElement('button'); b.type = 'button'; b.className = 'btn ghost sm'; b.textContent = p; b.setAttribute('aria-pressed', it.selPath === p);
       b.onclick = function () { var v = it.selPath === p ? '' : p; busy(b, true); run('setPath', [it.id, v]).then(function (r) { if (cur && cur.id === r.id) { cur = r; } upd(r); drawPathSel(r); }, function (e) { busy(b, false); dmsg(e.message, 'bad'); }); };
       box.appendChild(b);
