@@ -414,6 +414,12 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   });
 
   /* ---------- piece view ---------- */
+  function noPhoto() { $('dmain').innerHTML = '<span class="none" style="font:500 16px Cormorant Garamond,Georgia,serif;color:#B8B2A6;text-transform:uppercase;letter-spacing:.08em">Photo on request</span>'; }
+  /* A photo link that no longer opens shows "Photo on request" instead of a broken image. */
+  document.addEventListener('error', function (e) {
+    var t = e.target; if (!t || t.tagName !== 'IMG') return;
+    if (t.closest('#dmain')) noPhoto(); else if (t.closest('#dth') && !t.onerror) t.remove();
+  }, true);
   function openPiece(i) {
     CUR = i;
     $('dsku').textContent = 'SKU ' + i.s; $('dn').textContent = i.n;
@@ -432,7 +438,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     }
     var first = i.t || PH[i.i] || '';
     $('dmain').innerHTML = first ? '<img src="' + esc(first) + '" alt="' + esc(i.n) + '" referrerpolicy="no-referrer">' : '<span class="none" style="font:500 16px Cormorant Garamond,Georgia,serif;color:#B8B2A6;text-transform:uppercase;letter-spacing:.08em">' + (i.h ? 'Loading photo…' : 'Photo on request') + '</span>';
-    if (!first && i.h) rpc('catPhotos', [KEY, PASS, [i.i]]).then(function (u) { if (u[i.i] && CUR === i) { PH[i.i] = u[i.i]; $('dmain').innerHTML = '<img src="' + esc(u[i.i]) + '" alt="' + esc(i.n) + '" referrerpolicy="no-referrer">'; } });
+    if (!first && i.h) rpc('catPhotos', [KEY, PASS, [i.i]]).then(function (u) { if (CUR !== i) return; if (u[i.i]) { PH[i.i] = u[i.i]; $('dmain').innerHTML = '<img src="' + esc(u[i.i]) + '" alt="' + esc(i.n) + '" referrerpolicy="no-referrer">'; } else noPhoto(); }, function () { if (CUR === i && !$('dmain').querySelector('img')) noPhoto(); });
     if (i.o) teamShots(i, true);
     drawTray();
     $('dlg').showModal();
