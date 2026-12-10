@@ -152,6 +152,8 @@ var MOD_SALE = (function () {
   /** When the markup changes, re-price every piece whose price still follows the old rule (hand-typed prices are kept). */
   /** Unvault timestamps ("2026-11-02T15:50:05+00:00" or "8/14/2026") → a Date (empty if none). */
   function when_(v) { v = String(v || '').trim(); if (!v) return ''; var d = new Date(v.replace(/\.\d+/, '')); return isNaN(d.getTime()) ? v : d; }
+  /** Unvault distribution stage → list name on the page ("To Sort" pieces are not yet in sort). */
+  function stagePath_(st) { return /to sort/i.test(String(st || '')) ? 'To sort' : 'Distribution'; }
   /** Trade price: Actual Unvault Offer + 10%; Item Value + 10% only when Unvault made no offer. */
   function priceOf_(o) {
     if (num_(o.dealer) > 0) return Math.round(num_(o.dealer));          // P4 (Jupiter Rain stock): Uploadify dealer price
@@ -263,6 +265,7 @@ var MOD_SALE = (function () {
         if (id) ex.slug = id;
         if (col(r, 'Net Weight')) ex.net = col(r, 'Net Weight');
         if (col(r, 'Sort In Progress At')) ex.sortAt = when_(col(r, 'Sort In Progress At'));
+        if (distFile && col(r, 'Distribution Stage') && (ex.path === 'Distribution' || ex.path === 'To sort')) ex.path = stagePath_(col(r, 'Distribution Stage'));
         var of0 = num_(col(r, 'Actual Unvault Offer')); if (of0 > 0) { ex.offer = of0; if (ex.status !== 'sold' && ex.status !== 'live') ex.price = priceOf_(ex); }
         if (!ex.stones) { var st0 = []; for (var s0 = 1; s0 <= 6; s0++) { var t0 = col(r, 'Stone ' + s0 + ' Type'); if (t0) { var c0 = col(r, 'Stone ' + s0 + ' Total Carat'), o0 = col(r, 'Stone ' + s0 + ' Origin'); st0.push([o0, t0].filter(String).join(' ') + (c0 ? ' ' + c0 + ' ct' : '')); } } ex.stones = st0.join('; '); }
         ex._dirty = 1; enriched++; return;
@@ -280,7 +283,7 @@ var MOD_SALE = (function () {
         return ({ id: id, order: col(r, 'Order Short ID'), added: now_(), source: source, name: col(r, 'Item Name'),
                   metal: col(r, 'Metal Type'), karat: col(r, 'Purity/Karat'), gross: col(r, 'Gross Weight'), net: col(r, 'Net Weight'),
                   stones: stones.join('; '), itemValue: iv, offer: num_(col(r, 'Actual Unvault Offer')),
-                  price: priceOf_({ offer: num_(col(r, 'Actual Unvault Offer')), itemValue: iv }), status: 'new', updated: now_(), slug: id, category: cat_(col(r, 'Item Name')), path: distFile ? 'Distribution' : '', sortAt: when_(col(r, 'Sort In Progress At')), photo: (/^https:\/\//.test(col(r, 'Item Photo')) ? col(r, 'Item Photo').slice(0, 1500) : '') })[c];
+                  price: priceOf_({ offer: num_(col(r, 'Actual Unvault Offer')), itemValue: iv }), status: 'new', updated: now_(), slug: id, category: cat_(col(r, 'Item Name')), path: distFile ? stagePath_(col(r, 'Distribution Stage')) : '', sortAt: when_(col(r, 'Sort In Progress At')), photo: (/^https:\/\//.test(col(r, 'Item Photo')) ? col(r, 'Item Photo').slice(0, 1500) : '') })[c];
       }).map(function (v) { return v == null ? '' : v; }));
     });
     if (enriched) {                                // one write for all updated rows
