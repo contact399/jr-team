@@ -220,6 +220,7 @@ a.btn{text-decoration:none;display:inline-block}
 .cal .ev.late{color:var(--hi)}
 .cal .ev.more{background:none;color:var(--muted);padding:0 5px}
 .cal .ev.appt{background:var(--ok-soft,#e6f4ea);color:var(--ok);font-weight:600}.cal .ev.appt.x{text-decoration:line-through;opacity:.6}
+.mini li.acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:4px 0 8px 17px}.mini li.acts::before{display:none}.mini li.acts .btn{padding:5px 12px;font-size:13px}
 .mini li.tk{cursor:pointer;border-radius:6px}.mini li.tk:hover::before{border-color:var(--ok);background:var(--ok-soft,#e6f4ea)}.mini li.tk:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .apf{display:grid;gap:8px}.apf .two{display:flex;gap:8px;flex-wrap:wrap}.apf .two input{flex:1 1 130px}.apf .two label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);flex:1 1 120px}.apf .two label input{flex:none;width:100%;box-sizing:border-box}
 .task.prow.ap{grid-template-columns:40px 1fr}.pbadge.ap{color:var(--ok);border-color:var(--ok)}
@@ -425,15 +426,15 @@ function bossView(m){
   SECTIONS.forEach(s=>{const items=mine.filter(t=>!t.done&&(t.category||"Urgent Admin")===s).sort(sortOpen);
     const sec=el("section","sec");const h=el("div","sh"+(s==="Med Priority"?" calm":""));h.append(el("span",null,s),el("span",null,String(items.length)));
     sec.append(h,list(items,{mine:true},"Nothing here",s));m.append(sec)});
-  const sec=el("section","sec");const h=el("div","sh team");h.append(el("span",null,"With the team"),el("span",null,"tap to tick"));sec.append(h);
+  const sec=el("section","sec");const h=el("div","sh team");h.append(el("span",null,"With the team"),el("span",null,"tap a task for options"));sec.append(h);
   const box=el("div","list");
   TEAM.forEach(p=>{const openT=tasks.filter(t=>t.owner===p&&!t.done).sort(sortOpen);const doneT=tasks.filter(t=>t.owner===p&&t.done&&t.doneAt===TODAY);
     const r=el("div","who-row");const nm=el("div","nm",p);nm.append(el("span",null,openT.length+" open"));
     nm.tabIndex=0;nm.setAttribute("role","link");nm.title="Open "+p+"'s tasks";nm.style.cursor="pointer";
     const goP=()=>{tab=p;openEd.clear();render();window.scrollTo(0,0)};nm.addEventListener("click",goP);nm.addEventListener("keydown",e=>{if(e.key==="Enter")goP()});r.append(nm);
     const ul=el("ul","mini");if(!openT.length&&!doneT.length)ul.append(el("li","none","Nothing extra"));
-    openT.forEach(t=>{const li=el("li","tk",t.text);if(t.due)li.append(el("span","d",(t.due<TODAY?"Overdue ":"Due ")+fmt(t.due)));tickable(li,t);ul.append(li)});
-    doneT.forEach(t=>{const li=el("li","ok tk",t.text);li.append(el("span","d","Done today"));tickable(li,t);ul.append(li)});
+    openT.forEach(t=>{const li=el("li","tk",t.text);if(t.due)li.append(el("span","d",(t.due<TODAY?"Overdue ":"Due ")+fmt(t.due)));teamTask(ul,li,t)});
+    doneT.forEach(t=>{const li=el("li","ok tk",t.text);li.append(el("span","d","Done today"));teamTask(ul,li,t)});
     r.append(ul);box.append(r)});
   sec.append(box);m.append(sec);doneBlock(m,mine);
 }
@@ -457,6 +458,18 @@ function findBox(){
   clr.addEventListener("click",()=>{findQ="";inp.value="";draw();inp.focus()});
   draw();return w;
 }
+/* Karan's "With the team" list: tap a task to open its options (tick / move to someone / open their list) */
+const teamOpen=new Set();
+function teamTask(ul,li,t){li.tabIndex=0;li.setAttribute("role","button");li.setAttribute("aria-expanded",String(teamOpen.has(t.id)));li.title="Tap for options";
+  const tog=()=>{teamOpen.has(t.id)?teamOpen.delete(t.id):teamOpen.add(t.id);render()};
+  li.addEventListener("click",tog);li.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();tog()}});ul.append(li);
+  if(!teamOpen.has(t.id))return;
+  const a=el("li","acts");const tk=el("button","btn",t.done?"Undo done":"Mark done");tk.type="button";
+  tk.addEventListener("click",()=>{teamOpen.delete(t.id);const d=!t.done;tick(t,d,d?"Done: "+t.text+" ("+t.owner+")":"Back on "+t.owner+"'s list.")});
+  const op=el("button","link","Open "+t.owner+"'s list");op.type="button";op.addEventListener("click",()=>{teamOpen.clear();tab=t.owner;openEd.clear();render();window.scrollTo(0,0)});
+  a.append(tk);
+  if(!t.done){const s=el("div","send");s.append(el("span","lbl","Move to"));PEOPLE.filter(p=>p!==t.owner).forEach(p=>{const b=el("button",null,p===BOSS?"Me":p);b.type="button";b.setAttribute("aria-label","Move to "+p+": "+t.text);b.addEventListener("click",()=>{teamOpen.delete(t.id);sendTo(t,p)});s.append(b)});a.append(s)}
+  a.append(op);ul.append(a)}
 /* tap a team task on Karan's page (or the calendar) to tick it off / undo */
 function tickable(li,t){li.tabIndex=0;li.setAttribute("role","checkbox");li.setAttribute("aria-checked",String(!!t.done));li.title=t.done?"Tap to undo":"Tap to mark done";
   const go=()=>{const d=!t.done;tick(t,d,d?"Done: "+t.text+(t.owner!==BOSS?" ("+t.owner+")":""):"Back on "+(t.owner===BOSS?"your":t.owner+"'s")+" list.")};

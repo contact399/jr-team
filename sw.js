@@ -1,6 +1,6 @@
 /* Service worker: home-screen app, task alerts, and offline opening.
    Pages always come fresh from the network; the last copy is kept so the app still opens with no signal. */
-var CACHE = 'jr-pages-v3';   // v3: always ask the site for the newest page (no 10-minute browser copy); W&W Sale page added
+var CACHE = 'jr-pages-v4';   // v4: refresh after the find/move/undo task update. v3: always ask the site for the newest page (no 10-minute browser copy); W&W Sale page added
 var PAGES = ['index.html', 'petty.html', 'calls.html', 'captions.html', 'bins.html', 'melt.html', 'pearl.html',
   'auction.html', 'sale.html', 'jr.js', 'bins-ns.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', function (e) {
