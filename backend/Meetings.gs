@@ -12,10 +12,12 @@ var MOD_MEET = (function () {
   var TABS = {
     Meetings: ['id', 'date', 'time', 'status', 'updates', 'decisions', 'recap', 'updated'],
     Items: ['id', 'kind', 'text', 'owner', 'status', 'meetingId', 'doneIn', 'notes', 'created', 'updated'],
+    Appts: ['id', 'date', 'time', 'end', 'title', 'who', 'withWhom', 'place', 'notes', 'status', 'created', 'updated'],
     Settings: ['key', 'value', 'updated']
   };
   var OWNERS = ['Karan', 'Chetan', 'Ajay'];
   var KINDS = ['topic', 'action', 'decide'];
+  var APPT_WHO = ['Karan', 'Leo', 'DD', 'Shivansh', 'Yoki', 'Bora', 'Maggie'];   // who goes to the appointment
   var DEFAULTS = { days: '1,3,5', time: '11:00', partners: 'Chetan, Ajay' };
 
   function now_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm'); }
@@ -73,6 +75,7 @@ var MOD_MEET = (function () {
       me: 'Karan', today: today_(), now: now_(), settings: settings_(),
       meetings: read_('Meetings').rows.map(strip_),
       items: items.filter(function (i) { return i.status !== 'done' || String(i.updated).slice(0, 10) >= cutoff; }),
+      appts: read_('Appts').rows.map(strip_).filter(function (a) { return String(a.date) >= cutoff; }),
       sheetUrl: ss_().getUrl()
     };
   }
@@ -151,11 +154,54 @@ var MOD_MEET = (function () {
     });
   }
 
-  return { boot: boot, saveMeeting: saveMeeting, addItem: addItem, updateItem: updateItem, removeItem: removeItem, saveSchedule: saveSchedule };
+  /* ---- Appointments (Karan adds them on the Calendar tab) ---- */
+  function apptFields_(o, f) {
+    if ('title' in f) { var t = txt_(f.title, 300); if (t) o.title = t; }
+    if ('date' in f) { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(f.date))) throw new Error('Pick a date.'); o.date = String(f.date); }
+    ['time', 'end'].forEach(function (k) { if (k in f) o[k] = /^\d{1,2}:\d{2}$/.test(String(f[k])) ? String(f[k]) : ''; });
+    if ('who' in f) o.who = APPT_WHO.indexOf(f.who) >= 0 ? f.who : 'Karan';
+    if ('withWhom' in f) o.withWhom = txt_(f.withWhom, 200);
+    if ('place' in f) o.place = txt_(f.place, 300);
+    if ('notes' in f) o.notes = txt_(f.notes, 2000);
+    if ('status' in f && ['Scheduled', 'Done', 'Cancelled'].indexOf(String(f.status)) >= 0) o.status = String(f.status);
+    return o;
+  }
+  function addAppt(f) {
+    f = f || {};
+    if (!txt_(f.title)) throw new Error('Type what the appointment is.');
+    return locked_(function () {
+      var n = 0;
+      read_('Appts').rows.forEach(function (r) { var m = /^AP-(\d+)$/.exec(r.id); if (m) n = Math.max(n, +m[1]); });
+      var o = apptFields_({ id: 'AP-' + (n + 1), time: '', end: '', who: 'Karan', withWhom: '', place: '', notes: '', status: 'Scheduled', created: now_() }, f);
+      if (!o.date) throw new Error('Pick a date.');
+      o.updated = now_();
+      put_('Appts', o);
+      return out_();
+    });
+  }
+  function updateAppt(id, f) {
+    return locked_(function () {
+      var cur = read_('Appts').rows.filter(function (r) { return r.id === String(id); })[0];
+      if (!cur) throw new Error('That appointment was removed.');
+      var o = apptFields_(strip_(cur), f || {}); o.updated = now_();
+      put_('Appts', o, cur._row);
+      return out_();
+    });
+  }
+  function removeAppt(id) {
+    return locked_(function () {
+      var cur = read_('Appts').rows.filter(function (r) { return r.id === String(id); })[0];
+      if (cur) tab_('Appts').deleteRow(cur._row);
+      return out_();
+    });
+  }
+
+  return { boot: boot, saveMeeting: saveMeeting, addItem: addItem, updateItem: updateItem, removeItem: removeItem, saveSchedule: saveSchedule,
+    addAppt: addAppt, updateAppt: updateAppt, removeAppt: removeAppt };
 })();
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file BELOW Code.gs. ---- */
-var JR_MEET_MOD_ = { who: ['Karan'], pub: ['boot', 'saveMeeting', 'addItem', 'updateItem', 'removeItem', 'saveSchedule'] };
+var JR_MEET_MOD_ = { who: ['Karan'], pub: ['boot', 'saveMeeting', 'addItem', 'updateItem', 'removeItem', 'saveSchedule', 'addAppt', 'updateAppt', 'removeAppt'] };
 JR_MODS.meet = JR_MEET_MOD_;
 var JR_route_before_meet_ = JR_route_;
 JR_route_ = function (q) {
