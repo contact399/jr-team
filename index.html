@@ -300,7 +300,7 @@ $("out").addEventListener("click",()=>signOut());
 
 /* ---------- task rows ---------- */
 function dueEl(d){if(!d)return null;const late=d<TODAY;return el("span","due"+(d<=TODAY?" late":""),late?"Overdue · "+fmt(d):d===TODAY?"Due today":"Due "+fmt(d))}
-function row(t,{mine=false}={}){
+function row(t,{mine=false,showOwner=false}={}){
   const boss=me===BOSS;const li=el("li","task");li.dataset.id=t.id;
   const cb=document.createElement("input");cb.type="checkbox";cb.checked=!!t.done;cb.id="cb-"+t.id;
   cb.setAttribute("aria-label",(t.done?"Mark not done: ":"Mark done: ")+t.text);
@@ -312,10 +312,13 @@ function row(t,{mine=false}={}){
   if(boss)requests.filter(q=>q.taskId===t.id).slice(-2).forEach(q=>body.append(reqEl(q)));
   const meta=el("div","meta");
   const d=!t.done&&dueEl(t.due);if(d)meta.append(d);
+  if(showOwner)meta.append(el("span","tag",t.owner===BOSS?"Me":t.owner));
   if(!mine&&t.from===BOSS&&!t.done&&!boss)meta.append(el("span","tag","from Karan"));
   if(t.done)meta.append(el("span","due","Done "+fmt(t.doneAt)));
   if(boss&&mine&&!t.done){const s=el("div","send");s.append(el("span","lbl","Send to"));
     TEAM.forEach(p=>{const b=el("button",null,p);b.type="button";b.setAttribute("aria-label","Send to "+p+": "+t.text);b.addEventListener("click",()=>sendTo(t,p));s.append(b)});meta.append(s)}
+  if(boss&&!mine&&!t.done){const s=el("div","send");s.append(el("span","lbl","Move to"));
+    PEOPLE.filter(p=>p!==t.owner).forEach(p=>{const b=el("button",null,p===BOSS?"Me":p);b.type="button";b.setAttribute("aria-label","Move to "+p+": "+t.text);b.addEventListener("click",()=>sendTo(t,p));s.append(b)});meta.append(s)}
   if(!boss&&t.owner===me&&!t.done){const s=el("div","send");s.append(el("span","lbl","Pass to"));
     PEOPLE.filter(p=>p!==me).forEach(p=>{const b=el("button",null,p);b.type="button";b.setAttribute("aria-label","Pass to "+p+": "+t.text);b.addEventListener("click",()=>sendTo(t,p));s.append(b)});meta.append(s)}
   if(boss){const ed=el("button","link",openEd.has(t.id)?"Close":"Edit");ed.type="button";
@@ -404,6 +407,7 @@ function bossView(m){
   const mine=tasks.filter(t=>t.owner===BOSS);
   const bar=el("div","bar");bar.append(el("h2",null,"Your list"));
   const pr=el("button","btn","Print team sheets");pr.type="button";pr.addEventListener("click",()=>printSheets(TEAM));bar.append(pr);m.append(bar);
+  m.append(findBox());
   m.append(addBox(BOSS));
   m.append(reqBox());
   m.append(el("p","hint","Tap a name under a task to hand it over, or drag it onto a name at the top (press and hold first on a phone)."));
@@ -413,12 +417,31 @@ function bossView(m){
   const sec=el("section","sec");const h=el("div","sh team");h.append(el("span",null,"With the team"),el("span",null,"tap to tick"));sec.append(h);
   const box=el("div","list");
   TEAM.forEach(p=>{const openT=tasks.filter(t=>t.owner===p&&!t.done).sort(sortOpen);const doneT=tasks.filter(t=>t.owner===p&&t.done&&t.doneAt===TODAY);
-    const r=el("div","who-row");const nm=el("div","nm",p);nm.append(el("span",null,openT.length+" open"));r.append(nm);
+    const r=el("div","who-row");const nm=el("div","nm",p);nm.append(el("span",null,openT.length+" open"));
+    nm.tabIndex=0;nm.setAttribute("role","link");nm.title="Open "+p+"'s tasks";nm.style.cursor="pointer";
+    const goP=()=>{tab=p;openEd.clear();render();window.scrollTo(0,0)};nm.addEventListener("click",goP);nm.addEventListener("keydown",e=>{if(e.key==="Enter")goP()});r.append(nm);
     const ul=el("ul","mini");if(!openT.length&&!doneT.length)ul.append(el("li","none","Nothing extra"));
     openT.forEach(t=>{const li=el("li","tk",t.text);if(t.due)li.append(el("span","d",(t.due<TODAY?"Overdue ":"Due ")+fmt(t.due)));tickable(li,t);ul.append(li)});
     doneT.forEach(t=>{const li=el("li","ok tk",t.text);li.append(el("span","d","Done today"));tickable(li,t);ul.append(li)});
     r.append(ul);box.append(r)});
   sec.append(box);m.append(sec);doneBlock(m,mine);
+}
+/* Karan: find any open task on anyone's list, then move it to someone else */
+let findQ="";
+function findBox(){
+  const w=el("div","add find");const top=el("div","top");
+  const inp=document.createElement("input");inp.id="findq";inp.type="search";inp.placeholder="Find any task (anyone's list)…";inp.setAttribute("aria-label","Find any task");inp.value=findQ;inp.autocomplete="off";
+  const clr=el("button","btn","Clear");clr.type="button";clr.hidden=!findQ;top.append(inp,clr);w.append(top);
+  const out=el("div");w.append(out);
+  const draw=()=>{sortables=sortables.filter(s=>{if(s.el&&out.contains(s.el)){s.destroy();return false}return true});out.innerHTML="";clr.hidden=!findQ;
+    const q=findQ.trim().toLowerCase();if(!q)return;
+    const words=q.split(/\s+/);
+    const hits=tasks.filter(t=>!t.done&&words.every(x=>((t.text||"")+" "+(t.notes||"")+" "+(t.owner||"")).toLowerCase().indexOf(x)>=0)).sort(sortOpen);
+    out.append(el("p","hint",hits.length?hits.length+" open task"+(hits.length===1?"":"s")+". Tap a name to move it.":"No open task matches."));
+    if(hits.length){const ul=el("ul","list");hits.slice(0,40).forEach(t=>ul.append(row(t,{mine:t.owner===BOSS,showOwner:true})));out.append(ul)}};
+  inp.addEventListener("input",()=>{findQ=inp.value;draw()});
+  clr.addEventListener("click",()=>{findQ="";inp.value="";draw();inp.focus()});
+  draw();return w;
 }
 /* tap a team task on Karan's page (or the calendar) to tick it off / undo */
 function tickable(li,t){li.tabIndex=0;li.setAttribute("role","checkbox");li.setAttribute("aria-checked",String(!!t.done));li.title=t.done?"Tap to undo":"Tap to mark done";
