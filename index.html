@@ -105,6 +105,9 @@ ul{list-style:none;margin:0;padding:0}
 details summary{cursor:pointer;color:var(--muted);font-size:14px;font-weight:500}
 .done .t{text-decoration:line-through;color:var(--muted);font-weight:400}
 .status{font-size:13px;color:var(--muted);min-height:1.2em}
+.undo{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:70;display:flex;gap:14px;align-items:center;max-width:calc(100% - 32px);background:var(--ink);color:var(--bg);border-radius:12px;padding:10px 12px 10px 16px;box-shadow:0 8px 24px rgba(0,0,0,.25);font-size:14px}
+.undo span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.undo button{font:inherit;font-weight:600;background:none;border:1px solid currentColor;color:inherit;border-radius:8px;padding:6px 12px;cursor:pointer;flex:none}
 .hint{font-size:12.5px;color:var(--muted);margin:0}
 #print{display:none}
 .apps{display:flex;gap:8px;flex-wrap:wrap}
@@ -272,6 +275,14 @@ async function api(action,data,okMsg){
   }catch(e){say("Couldn't reach the server. Check your connection and try again.")}
 }
 const patch=(t,fields,msg)=>{Object.assign(t,fields);render();return api("update",{id:t.id,fields},msg)};
+/* tick / untick a task; after ticking, an Undo bar shows for a few seconds */
+let undoTimer=null;
+function undoBar(msg,fn){const old=$("undo");if(old)old.remove();clearTimeout(undoTimer);
+  const b=el("div","undo");b.id="undo";b.setAttribute("role","status");const u=el("button",null,"Undo");u.type="button";
+  u.addEventListener("click",()=>{b.remove();clearTimeout(undoTimer);fn()});b.append(el("span",null,msg),u);document.body.append(b);
+  undoTimer=setTimeout(()=>b.remove(),8000)}
+function tick(t,d,msg){patch(t,{done:d,doneAt:d?TODAY:""},msg);
+  if(d)undoBar("Done: "+t.text,()=>patch(t,{done:false,doneAt:""},"Back on "+(t.owner===me?"your":t.owner+"'s")+" list: "+t.text))}
 const sendTo=(t,p)=>{openEd.delete(t.id);return patch(t,{owner:p},me!==BOSS?"Passed to "+p+": "+t.text:p===BOSS?"Back on your list: "+t.text:"Sent to "+p+": "+t.text)};
 
 /* ---------- login ---------- */
@@ -304,7 +315,7 @@ function row(t,{mine=false,showOwner=false}={}){
   const boss=me===BOSS;const li=el("li","task");li.dataset.id=t.id;
   const cb=document.createElement("input");cb.type="checkbox";cb.checked=!!t.done;cb.id="cb-"+t.id;
   cb.setAttribute("aria-label",(t.done?"Mark not done: ":"Mark done: ")+t.text);
-  cb.addEventListener("change",()=>patch(t,{done:cb.checked,doneAt:cb.checked?TODAY:""}));
+  cb.addEventListener("change",()=>tick(t,cb.checked));
   const body=el("div");body.style.minWidth="0";
   const lab=el("label","t",t.text);lab.htmlFor=cb.id;body.append(lab);
   if(t.notes)body.append(el("div","sub",t.notes));
@@ -436,22 +447,25 @@ function findBox(){
   const draw=()=>{sortables=sortables.filter(s=>{if(s.el&&out.contains(s.el)){s.destroy();return false}return true});out.innerHTML="";clr.hidden=!findQ;
     const q=findQ.trim().toLowerCase();if(!q)return;
     const words=q.split(/\s+/);
-    const hits=tasks.filter(t=>!t.done&&words.every(x=>((t.text||"")+" "+(t.notes||"")+" "+(t.owner||"")).toLowerCase().indexOf(x)>=0)).sort(sortOpen);
+    const hit=t=>words.every(x=>((t.text||"")+" "+(t.notes||"")+" "+(t.owner||"")).toLowerCase().indexOf(x)>=0);
+    const hits=tasks.filter(t=>!t.done&&hit(t)).sort(sortOpen);
+    const dn=tasks.filter(t=>t.done&&hit(t)).sort((a,b)=>(b.doneAt||"").localeCompare(a.doneAt||"")).slice(0,15);
     out.append(el("p","hint",hits.length?hits.length+" open task"+(hits.length===1?"":"s")+". Tap a name to move it.":"No open task matches."));
-    if(hits.length){const ul=el("ul","list");hits.slice(0,40).forEach(t=>ul.append(row(t,{mine:t.owner===BOSS,showOwner:true})));out.append(ul)}};
+    if(hits.length){const ul=el("ul","list");hits.slice(0,40).forEach(t=>ul.append(row(t,{mine:t.owner===BOSS,showOwner:true})));out.append(ul)}
+    if(dn.length){out.append(el("p","hint","Ticked off. Untick to put it back on the list."));const ul=el("ul","list");dn.forEach(t=>ul.append(row(t,{showOwner:true})));out.append(ul)}};
   inp.addEventListener("input",()=>{findQ=inp.value;draw()});
   clr.addEventListener("click",()=>{findQ="";inp.value="";draw();inp.focus()});
   draw();return w;
 }
 /* tap a team task on Karan's page (or the calendar) to tick it off / undo */
 function tickable(li,t){li.tabIndex=0;li.setAttribute("role","checkbox");li.setAttribute("aria-checked",String(!!t.done));li.title=t.done?"Tap to undo":"Tap to mark done";
-  const go=()=>{const d=!t.done;patch(t,{done:d,doneAt:d?TODAY:""},d?"Done: "+t.text+(t.owner!==BOSS?" ("+t.owner+")":""):"Back on "+(t.owner===BOSS?"your":t.owner+"'s")+" list.")};
+  const go=()=>{const d=!t.done;tick(t,d,d?"Done: "+t.text+(t.owner!==BOSS?" ("+t.owner+")":""):"Back on "+(t.owner===BOSS?"your":t.owner+"'s")+" list.")};
   li.addEventListener("click",go);li.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();go()}})}
 function personView(m,p){
   const theirs=tasks.filter(t=>t.owner===p);
   const bar=el("div","bar");bar.append(el("h2",null,me===BOSS?p+"'s tasks":"Hi "+p+" — your tasks"));
   const pr=el("button","btn","Print my sheet");if(me===BOSS)pr.textContent="Print "+p+"'s sheet";pr.type="button";pr.addEventListener("click",()=>printSheets([p]));bar.append(pr);m.append(bar);
-  if(me===BOSS)m.append(addBox(p));else if(p===me)m.append(teamAddBox());
+  if(me===BOSS){m.append(findBox());m.append(addBox(p))}else if(p===me)m.append(teamAddBox());
   const isUv=t=>t.category==="Unvault email";
   m.append(list(theirs.filter(t=>!t.done&&!isUv(t)).sort(sortOpen),{big:true},me===BOSS?"Nothing extra for "+p+".":"Nothing extra right now. Nice work!"));
   const uv=theirs.filter(t=>!t.done&&isUv(t)).sort(sortOpen);
@@ -913,6 +927,7 @@ function apptForm(a){const isNew=!a;a=a||{date:calDay||TODAY,time:"",end:"",who:
 function calView(m){
   if(!meet){m.append(el("p","hint","Loading calendar…"));meetLoad();return}
   if(calMeet)return meetPage(m,calMeet);
+  m.append(findBox());
   if(!calMonth)calMonth=TODAY.slice(0,7);if(!calDay)calDay=TODAY;
   const[y,mo]=calMonth.split("-").map(Number),first=new Date(y,mo-1,1);
   const bar=el("div","bar");bar.append(el("h2",null,first.toLocaleDateString("en-US",{month:"long",year:"numeric"})));
@@ -959,7 +974,8 @@ function calView(m){
     b.append(meta);li.append(b);ul.append(li)});
   const dt=tasks.filter(t=>t.due===calDay).sort((a,b)=>(a.done-b.done));
   dt.forEach(t=>{const li=el("li","task prow"+(t.done?" done":""));li.append(el("div","pbadge",t.owner===BOSS?"ME":t.owner.slice(0,4).toUpperCase()));const b=el("div");b.append(el("span","t",t.text));
-    if(t.notes)b.append(el("div","sub",t.notes));const meta=el("div","meta");const go=el("button","link","Open in "+(t.owner===BOSS?"my list":t.owner+"'s list"));go.type="button";go.addEventListener("click",()=>{tab=t.owner;openEd.clear();openEd.add(t.id);render()});const tk=el("button","link",t.done?"Undo done":"Tick done");tk.type="button";tk.addEventListener("click",()=>{const d=!t.done;patch(t,{done:d,doneAt:d?TODAY:""},d?"Done: "+t.text:"Reopened.")});meta.append(tk,go);b.append(meta);li.append(b);ul.append(li)});
+    if(t.notes)b.append(el("div","sub",t.notes));const meta=el("div","meta");const go=el("button","link","Open in "+(t.owner===BOSS?"my list":t.owner+"'s list"));go.type="button";go.addEventListener("click",()=>{tab=t.owner;openEd.clear();openEd.add(t.id);render()});const tk=el("button","link",t.done?"Undo done":"Tick done");tk.type="button";tk.addEventListener("click",()=>{const d=!t.done;tick(t,d,d?"Done: "+t.text:"Reopened.")});meta.append(tk,go);
+    if(!t.done){const s=el("div","send");s.append(el("span","lbl","Move to"));PEOPLE.filter(p=>p!==t.owner).forEach(p=>{const mb=el("button",null,p===BOSS?"Me":p);mb.type="button";mb.setAttribute("aria-label","Move to "+p+": "+t.text);mb.addEventListener("click",()=>sendTo(t,p));s.append(mb)});meta.append(s)}b.append(meta);li.append(b);ul.append(li)});
   if(!mt&&!dt.length&&!apptsOn(calDay).length)ul.append(el("li","drop","Nothing on this day"));
   sec.append(ul);m.append(sec);
   const late=openT.filter(t=>t.due<TODAY).length;if(late)m.append(el("p","hint",late+" task"+(late===1?" is":"s are")+" overdue (shown in red on the calendar)."));
