@@ -193,7 +193,27 @@ var MOD_SALE = (function () {
     if (cur || row.length) { row.push(cur); out.push(row); }
     return out.filter(function (r) { return r.some(function (c) { return String(c).trim(); }); });
   }
-  var lastEnriched_ = 0;
+  var lastEnriched_ = 0, lastPathMsg_ = '';
+  /** Unvault path export (Path, Sell Order, Sorted Date, Item Name): sets each listed piece's path, matched by order + item name.
+   *  Pieces not in the file keep whatever path they have. Only the path changes. */
+  function pathRows_(t, col) {
+    var ex = rows_(), byOrd = {}, used = {}, set = 0, same = 0, miss = 0;
+    function nz(v) { return String(v || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+    function nl(v) { return nz(v).replace(/lab(created|grown)/g, ''); }
+    ex.forEach(function (r) { var o = String(r.order || '').toUpperCase(); if (o) (byOrd[o] = byOrd[o] || []).push(r); });
+    t.slice(1).forEach(function (row) {
+      var p = col(row, 'Path').toUpperCase(), o = col(row, 'Sell Order').toUpperCase(), k = nz(col(row, 'Item Name')), k2 = nl(col(row, 'Item Name'));
+      if (!/^P[1-4]$/.test(p) || !o || !k) return;
+      var c = (byOrd[o] || []).filter(function (x) { return !used[x.id] && (nz(x.name).indexOf(k) === 0 || nl(x.name).indexOf(k2) === 0 || (x.title && nz(x.title).indexOf(k) === 0)); })[0];
+      if (!c) { miss++; return; }
+      used[c.id] = 1;
+      if (c.selPath === p) { same++; return; }
+      c.selPath = p; c._dirty = 1; set++;
+    });
+    if (set) { var vals = ex.map(function (r) { return COLS.map(function (c) { return r[c] == null ? '' : r[c]; }); }); items_().getRange(2, 1, vals.length, COLS.length).setValues(vals); }
+    lastPathMsg_ = 'Paths: ' + set + ' piece' + (set === 1 ? '' : 's') + ' updated' + (same ? ', ' + same + ' already right' : '') + (miss ? ', ' + miss + ' not found on the sale list' : '') + '.';
+    return 0;
+  }
   function cat_(name) {
     var n = String(name || '').toLowerCase();
     if (/earring|stud|hoop|huggie/.test(n)) return 'Earrings';
@@ -213,6 +233,7 @@ var MOD_SALE = (function () {
     function col(r, name) { var i = H.indexOf(name.toLowerCase()); return i < 0 ? '' : String(r[i] || '').trim(); }
     var sortFile = H.indexOf('auth value (usd)') >= 0 && H.indexOf('photos (app link)') >= 0;   // "Orders Sort In Progress – All Items" export
     var uplFile = H.indexOf('uploadify sku') >= 0;
+    if (H.indexOf('path') >= 0 && H.indexOf('sell order') >= 0 && H.indexOf('item name') >= 0 && H.indexOf('slug') < 0) return pathRows_(t, col);   // Unvault "Sort In Progress Items P1–P4" export
     var offerFile = !uplFile && H.indexOf('slug') >= 0 && (H.indexOf('actual unvault offer') >= 0 || H.indexOf('uploadify dealer price') >= 0) && H.indexOf('item name') < 0;   // Slug + offer / order / sort / dealer price                                               // P4 pieces taken from Uploadify (Jupiter Rain stock)
     if (!sortFile && !uplFile && !offerFile && (H.indexOf('slug') < 0 || H.indexOf('item value') < 0)) throw new Error('That file is not an Unvault item list (needs Slug + Item Value, or Auth Value + Photos link).');
     var existing = rows_(), have = {}; existing.forEach(function (r) { have[String(r.id)] = 1; });
@@ -317,8 +338,9 @@ var MOD_SALE = (function () {
     })();
   }
   function importCsv(text, fileName) {
-    lastEnriched_ = 0;
+    lastEnriched_ = 0; lastPathMsg_ = '';
     var n = addCsv_(text, 'Upload: ' + txt_(fileName, 80)), b = boot(), m = [];
+    if (lastPathMsg_) { b.msg = lastPathMsg_; return b; }
     if (n) m.push(n + ' new piece' + (n === 1 ? '' : 's') + ' added to the master list');
     if (lastEnriched_) m.push('photos and Unvault refs updated on ' + lastEnriched_ + ' piece' + (lastEnriched_ === 1 ? '' : 's') + ' already on the list');
     b.msg = m.length ? m.join('; ') + '.' : 'Nothing new: everything in that file is already on the list.'; return b;
