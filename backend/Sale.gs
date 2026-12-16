@@ -599,6 +599,11 @@ var MOD_SALE = (function () {
     key = String(key || '');
     if (/^s:/.test(key)) {
       var sh = share_(key.slice(2)); if (!sh) throw new Error('This link has expired or was removed. Please ask Jupiter Rain for a new one.');
+      if (sh.pin && String(pass || '').trim() !== String(sh.pin)) {
+        var c = CacheService.getScriptCache(), n = Number(c.get('sale_share_bad') || 0) + 1; c.put('sale_share_bad', String(n), 600);
+        if (n > 30) Utilities.sleep(3000);   // slow down guessing
+        throw new Error('PASSCODE: ' + (pass ? 'That PIN is not right.' : 'Enter the PIN from Jupiter Rain.'));
+      }
       var w = {}; (sh.ids || []).forEach(function (i) { w[String(i)] = 1; }); return w;
     }
     catCheck_(key, pass); return null;
@@ -609,30 +614,35 @@ var MOD_SALE = (function () {
     Object.keys(prices || {}).forEach(function (k) { var v = Math.round(num_(prices[k])); if (inList[String(k)] && v > 0) out[String(k)] = v; });
     return out;
   }
+  function sharePin_(v) { var p = String(v == null ? '' : v).replace(/\D/g, ''); if (p && (p.length < 4 || p.length > 8)) throw new Error('Use a PIN of 4 to 8 digits.'); return p; }
+  function shareIds_(ids) { return (Array.isArray(ids) ? ids : []).map(String).filter(String).filter(function (v, i, a) { return a.indexOf(v) === i; }).slice(0, 300); }
   function shareCreate(ids, label, prices) {
     if (!karan_()) throw new Error('Only Karan can share pieces.');
-    ids = (Array.isArray(ids) ? ids : []).map(String).filter(String).slice(0, 300);
+    ids = shareIds_(ids);
     if (!ids.length) throw new Error('Add pieces to the list first.');
-    var sid = Utilities.getUuid().replace(/-/g, '').slice(0, 12);
-    P.setProperty('sale.share.' + sid, JSON.stringify({ ids: ids, label: txt_(label, 60), prices: sharePrices_(ids, prices), at: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm') }));
-    return { sid: sid, n: ids.length, list: shareList() };
+    var sid = Utilities.getUuid().replace(/-/g, '').slice(0, 12), pin = String(1000 + Math.floor(Math.random() * 9000));
+    P.setProperty('sale.share.' + sid, JSON.stringify({ ids: ids, label: txt_(label, 60), prices: sharePrices_(ids, prices), pin: pin, at: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm') }));
+    return { sid: sid, n: ids.length, pin: pin, list: shareList() };
   }
   function shareGet(sid) {
     if (!karan_()) throw new Error('Only Karan can edit shared links.');
     var o = share_(sid); if (!o) throw new Error('That link was removed.');
-    return { sid: String(sid), ids: o.ids || [], label: o.label || '', prices: o.prices || {} };
+    return { sid: String(sid), ids: o.ids || [], label: o.label || '', prices: o.prices || {}, pin: o.pin || '' };
   }
-  function shareUpdate(sid, label, prices) {
+  /** Edit a link: name, prices, which pieces (add or remove), PIN. The link itself stays the same. */
+  function shareUpdate(sid, label, prices, ids, pin) {
     if (!karan_()) throw new Error('Only Karan can edit shared links.');
     var o = share_(sid); if (!o) throw new Error('That link was removed.');
+    if (Array.isArray(ids)) { ids = shareIds_(ids); if (!ids.length) throw new Error('A link needs at least one piece. Remove the link instead.'); o.ids = ids; }
+    if (pin != null) o.pin = sharePin_(pin);
     o.label = txt_(label, 60); o.prices = sharePrices_(o.ids || [], prices);
     P.setProperty('sale.share.' + String(sid).replace(/[^A-Za-z0-9]/g, ''), JSON.stringify(o));
-    return { sid: String(sid), n: (o.ids || []).length, list: shareList() };
+    return { sid: String(sid), n: (o.ids || []).length, pin: o.pin || '', list: shareList() };
   }
   function shareList() {
     if (!karan_()) throw new Error('Only Karan can see shared links.');
     return P.getKeys().filter(function (k) { return k.indexOf('sale.share.') === 0; }).map(function (k) {
-      var o = share_(k.slice(11)) || {}; return { sid: k.slice(11), label: o.label || '', n: (o.ids || []).length, priced: Object.keys(o.prices || {}).length, at: o.at || '' };
+      var o = share_(k.slice(11)) || {}; return { sid: k.slice(11), label: o.label || '', n: (o.ids || []).length, priced: Object.keys(o.prices || {}).length, pin: o.pin || '', at: o.at || '' };
     }).sort(function (a, b) { return a.at < b.at ? 1 : -1; }).slice(0, 50);
   }
   function shareDelete(sid) { if (!karan_()) throw new Error('Only Karan can remove shared links.'); P.deleteProperty('sale.share.' + String(sid || '').replace(/[^A-Za-z0-9]/g, '')); return shareList(); }
