@@ -110,6 +110,10 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
 .gate p{color:var(--muted);font-size:14px;margin:0 0 16px}
 .gate input{width:100%;font:600 24px inherit;font-family:inherit;letter-spacing:.3em;text-align:center;padding:12px;border:1px solid var(--line);border-radius:10px}
 .gate button{margin-top:12px;width:100%;font:600 15px inherit;font-family:inherit;padding:13px;border:0;border-radius:999px;background:var(--acc);color:#fff;cursor:pointer}
+.shared{background:#F1E9D6;color:var(--ink,#1C2420);text-align:center;font-size:14px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.shared b{font-weight:600}
+#srows div{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)}
+#srows button{font:inherit;font-size:12px;padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer}
 .gate .err{color:#b3261e;font-size:13px;min-height:18px;margin-top:8px}
 </style>
 </head>
@@ -120,6 +124,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   <div class="tr">Estate gold &amp; jewelry · Trade only · Updated daily</div>
 </header>
 <div class="rates hide" id="rates" aria-live="polite"></div>
+<div class="shared hide" id="shared"></div>
 <div class="wrap">
   <form class="gate hide" id="gate" autocomplete="off">
     <h2>Trade access</h2>
@@ -151,7 +156,25 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   <button type="button" class="clr" id="tclr">Clear</button>
   <button type="button" class="ghost" id="tphoto" style="padding:11px 16px">More photos</button>
   <button type="button" class="wa" id="tsend">Send on WhatsApp</button>
+  <button type="button" class="ghost hide" id="tshare" style="padding:11px 16px">🔗 Share link</button>
 </div>
+
+<dialog id="sdlg" aria-labelledby="sdt" style="width:min(480px,94vw)">
+  <div style="padding:22px 20px 18px;display:flex;flex-direction:column;gap:10px">
+    <h2 id="sdt" style="margin:0;font:500 24px 'Cormorant Garamond',Georgia,serif">Share these pieces</h2>
+    <p class="fine" id="scount" style="margin:0"></p>
+    <label for="slabel" style="font-size:13px;font-weight:600">Who is it for? (shown on their page, optional)</label>
+    <input id="slabel" maxlength="60" placeholder="e.g. David – rings" style="font:inherit;font-size:16px;padding:11px 12px;border:1px solid var(--line);border-radius:10px">
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="ghost" id="scancel" style="padding:10px 16px">Close</button><button type="button" class="wa" id="sgo" style="background:var(--acc)">Make link</button></div>
+    <div id="sout" class="hide" style="display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:10px">
+      <label for="surl" style="font-size:13px;font-weight:600">Link (no passcode needed, shows only these pieces)</label>
+      <input id="surl" readonly style="font:inherit;font-size:14px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff">
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="ghost" id="scopy" style="padding:10px 16px">Copy link</button><a class="wa" id="swa" target="_blank" rel="noopener">Send on WhatsApp</a><a class="ghost" id="smail" style="padding:10px 16px;text-decoration:none">Email</a></div>
+    </div>
+    <p id="smsg" class="fine" role="status" style="margin:0"></p>
+    <details id="slist"><summary class="fine" style="cursor:pointer">Links you've shared</summary><div id="srows" class="fine" style="margin-top:6px"></div></details>
+  </div>
+</dialog>
 
 <dialog id="pdlg" aria-labelledby="pdt" style="width:min(440px,94vw)">
   <form id="pform" style="padding:22px 20px 18px;display:flex;flex-direction:column;gap:10px">
@@ -189,12 +212,16 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
 (function () {
   'use strict';
   var API = 'https://script.google.com/macros/s/AKfycbxOzbHurdAYRDZyKhhbwucdx2fFdLX2hLass8LcaIbxJeYs9rIwNgJMqJIfPhRh2y8C/exec';
-  var KEY = new URLSearchParams(location.search).get('k') || '';
-  var PASS = ''; try { PASS = localStorage.getItem('ww_pass_' + KEY) || ''; } catch (e) {}
+  var QS = new URLSearchParams(location.search), SID = (QS.get('s') || '').replace(/[^A-Za-z0-9]/g, '');
+  var KEY = SID ? 's:' + SID : (QS.get('k') || '');
+  var PASS = SID ? '-' : ''; if (!SID) { try { PASS = localStorage.getItem('ww_pass_' + KEY) || ''; } catch (e) {} }
+  /* Karan signed in to the team app on this device: he can turn the request list into a link for someone. */
+  var TOK = '', KARAN = false; try { TOK = localStorage.getItem('jr_token') || ''; KARAN = !!TOK && localStorage.getItem('jr_name') === 'Karan'; } catch (e) {}
   var $ = function (id) { return document.getElementById(id); };
   var ALL = [], PRICES = true, WA = '12127544966', TODAY = '', SHOW = 48, PH = {}, ASKED = {}, CUR = null;
   var F = { q: '', type: '', kt: '', price: '', brand: '', stone: '', origin: '', sort: 'new', fresh: false };
-  var REQ = {}; try { REQ = JSON.parse(localStorage.getItem('ww_req') || '{}') || {}; } catch (e) { REQ = {}; }
+  var RK = SID ? 'ww_req_s_' + SID : 'ww_req';   // a shared link keeps its own list
+  var REQ = {}; try { REQ = JSON.parse(localStorage.getItem(RK) || '{}') || {}; } catch (e) { REQ = {}; }
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function money(n) { return '$' + Math.round(Number(n) || 0).toLocaleString('en-US'); }
@@ -204,7 +231,13 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
       .then(function (r) { if (!r.ok) throw new Error('The catalog could not load. Please try again.'); return r.json(); })
       .then(function (j) { if (j && j.ok) return j.r; throw new Error((j && j.e) || 'Something went wrong. Please try again.'); });
   }
-  function saveReq() { try { localStorage.setItem('ww_req', JSON.stringify(REQ)); } catch (e) {} }
+  function rpcT(f, a) {
+    return fetch(API, { method: 'POST', redirect: 'follow', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ m: 'sale', f: f, a: a || [], t: TOK }) })
+      .then(function (r) { if (!r.ok) throw new Error('Could not reach the server. Try again.'); return r.json(); })
+      .then(function (j) { if (j && j.ok) return j.r; var e = (j && j.e) || ''; if (e === 'AUTH' || /SESSION_EXPIRED|sign in/i.test(e)) throw new Error('Sign in to the team app as Karan on this device, then try again.'); throw new Error(e || 'Something went wrong.'); });
+  }
+  function saveReq() { try { localStorage.setItem(RK, JSON.stringify(REQ)); } catch (e) {} }
 
   /* ---------- piece details ---------- */
   function typeOf(i) { if (i._ty) return i._ty; var c = String(i.c || '').trim(); if (!c) return 'Other'; c = c.toLowerCase(); return c.charAt(0).toUpperCase() + c.slice(1); }
@@ -402,6 +435,44 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     $('pmsg').textContent = ''; $('pgo').disabled = false; $('pdlg').showModal(); $('pwho').focus();
   }
   $('tphoto').onclick = function () { askPhotos(Object.keys(REQ)); };
+
+  /* ---------- Karan: share the request list as a link ---------- */
+  function shareUrl(sid) { return location.origin + location.pathname + '?s=' + sid; }
+  function shareText(url, label) { return 'Worth and Weight by Jupiter Rain – pieces selected for you' + (label ? ' (' + label + ')' : '') + ':\n' + url + '\n\nTrade only. Subject to prior sale.'; }
+  function drawShares(list) {
+    $('srows').innerHTML = (list || []).length ? list.map(function (x) {
+      return '<div><span>' + esc(x.label || 'No name') + ' · ' + x.n + ' piece' + (x.n === 1 ? '' : 's') + ' · ' + esc(x.at) + '</span><span><button type="button" data-scopy="' + esc(x.sid) + '">Copy</button> <button type="button" data-sdel="' + esc(x.sid) + '">Remove</button></span></div>';
+    }).join('') : 'None yet.';
+  }
+  $('tshare').onclick = function () {
+    var n = Object.keys(REQ).length;
+    $('scount').textContent = n + ' piece' + (n === 1 ? '' : 's') + ' from your list. The person sees only these, with the same prices as the catalog.';
+    $('sout').classList.add('hide'); $('smsg').textContent = ''; $('sgo').disabled = false; $('slabel').value = '';
+    $('sdlg').showModal(); $('slabel').focus();
+    rpcT('shareList', []).then(drawShares, function (e) { $('srows').textContent = e.message; });
+  };
+  $('scancel').onclick = function () { $('sdlg').close(); };
+  $('sgo').onclick = function () {
+    var ids = Object.keys(REQ); if (!ids.length) return;
+    $('sgo').disabled = true; $('smsg').textContent = 'Making the link…';
+    var label = $('slabel').value.trim();
+    rpcT('shareCreate', [ids, label]).then(function (r) {
+      var url = shareUrl(r.sid), txt = shareText(url, label);
+      $('surl').value = url; $('sout').classList.remove('hide');
+      $('swa').href = 'https://wa.me/?text=' + encodeURIComponent(txt);
+      $('smail').href = 'mailto:?subject=' + encodeURIComponent('Worth and Weight – pieces selected for you') + '&body=' + encodeURIComponent(txt);
+      $('smsg').textContent = 'Link ready. It stays live until you remove it below.'; drawShares(r.list);
+    }, function (e) { $('sgo').disabled = false; $('smsg').textContent = e.message; });
+  };
+  function copy(t) { (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { $('smsg').textContent = 'Link copied.'; }, function () { $('surl').value = t; $('sout').classList.remove('hide'); $('surl').select(); $('smsg').textContent = 'Press copy on your keyboard to copy the link.'; }); }
+  $('scopy').onclick = function () { copy($('surl').value); };
+  $('srows').onclick = function (e) {
+    var c = e.target.closest('[data-scopy]'), d = e.target.closest('[data-sdel]');
+    if (c) copy(shareUrl(c.dataset.scopy));
+    if (d) { d.disabled = true; rpcT('shareDelete', [d.dataset.sdel]).then(function (l) { drawShares(l); $('smsg').textContent = 'Link removed. It no longer opens.'; }, function (x) { d.disabled = false; $('smsg').textContent = x.message; }); }
+  };
+  $('sdlg').addEventListener('click', function (e) { if (e.target === $('sdlg')) $('sdlg').close(); });
+  if (KARAN && !SID) $('tshare').classList.remove('hide');
   $('dphoto').onclick = function () { if (CUR) { var id = CUR.i; $('dlg').close(); askPhotos([id]); } };
   $('pcancel').onclick = function () { $('pdlg').close(); };
   $('pform').addEventListener('submit', function (e) {
@@ -484,6 +555,11 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     ALL = (r.items || []).map(prep); PRICES = !!r.prices; RATES = r.rates || {}; ratesBar(); WA = r.wa || WA; TODAY = r.today || '';
     NEWOK = true; var fresh = ALL.filter(isNew).length; NEWOK = fresh > 0 && fresh < ALL.length * 0.5;
     $('gate').classList.add('hide'); $('app').classList.remove('hide');
+    if (r.shared) {
+      var gone = (r.asked || 0) - ALL.length;
+      $('shared').innerHTML = '<b>Selected for you by Jupiter Rain</b>' + (r.label ? ' · ' + esc(r.label) : '') + ' · ' + ALL.length + ' piece' + (ALL.length === 1 ? '' : 's') + (gone > 0 ? ' · ' + gone + ' already sold' : '');
+      $('shared').classList.remove('hide');
+    }
     drawFilters(); draw(); drawTray(); SHOWN = true;
   }
   function load() {
