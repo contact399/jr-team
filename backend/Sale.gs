@@ -603,18 +603,36 @@ var MOD_SALE = (function () {
     }
     catCheck_(key, pass); return null;
   }
-  function shareCreate(ids, label) {
+  /** Custom prices for one link: { id: price }, only for pieces in the link, whole dollars. */
+  function sharePrices_(ids, prices) {
+    var out = {}, inList = {}; ids.forEach(function (i) { inList[i] = 1; });
+    Object.keys(prices || {}).forEach(function (k) { var v = Math.round(num_(prices[k])); if (inList[String(k)] && v > 0) out[String(k)] = v; });
+    return out;
+  }
+  function shareCreate(ids, label, prices) {
     if (!karan_()) throw new Error('Only Karan can share pieces.');
     ids = (Array.isArray(ids) ? ids : []).map(String).filter(String).slice(0, 300);
     if (!ids.length) throw new Error('Add pieces to the list first.');
     var sid = Utilities.getUuid().replace(/-/g, '').slice(0, 12);
-    P.setProperty('sale.share.' + sid, JSON.stringify({ ids: ids, label: txt_(label, 60), at: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm') }));
+    P.setProperty('sale.share.' + sid, JSON.stringify({ ids: ids, label: txt_(label, 60), prices: sharePrices_(ids, prices), at: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm') }));
     return { sid: sid, n: ids.length, list: shareList() };
+  }
+  function shareGet(sid) {
+    if (!karan_()) throw new Error('Only Karan can edit shared links.');
+    var o = share_(sid); if (!o) throw new Error('That link was removed.');
+    return { sid: String(sid), ids: o.ids || [], label: o.label || '', prices: o.prices || {} };
+  }
+  function shareUpdate(sid, label, prices) {
+    if (!karan_()) throw new Error('Only Karan can edit shared links.');
+    var o = share_(sid); if (!o) throw new Error('That link was removed.');
+    o.label = txt_(label, 60); o.prices = sharePrices_(o.ids || [], prices);
+    P.setProperty('sale.share.' + String(sid).replace(/[^A-Za-z0-9]/g, ''), JSON.stringify(o));
+    return { sid: String(sid), n: (o.ids || []).length, list: shareList() };
   }
   function shareList() {
     if (!karan_()) throw new Error('Only Karan can see shared links.');
     return P.getKeys().filter(function (k) { return k.indexOf('sale.share.') === 0; }).map(function (k) {
-      var o = share_(k.slice(11)) || {}; return { sid: k.slice(11), label: o.label || '', n: (o.ids || []).length, at: o.at || '' };
+      var o = share_(k.slice(11)) || {}; return { sid: k.slice(11), label: o.label || '', n: (o.ids || []).length, priced: Object.keys(o.prices || {}).length, at: o.at || '' };
     }).sort(function (a, b) { return a.at < b.at ? 1 : -1; }).slice(0, 50);
   }
   function shareDelete(sid) { if (!karan_()) throw new Error('Only Karan can remove shared links.'); P.deleteProperty('sale.share.' + String(sid || '').replace(/[^A-Za-z0-9]/g, '')); return shareList(); }
@@ -627,6 +645,7 @@ var MOD_SALE = (function () {
                 c: String(r.category || ''), a: r.added instanceof Date ? Utilities.formatDate(r.added, TZ, 'yyyy-MM-dd') : '' };
       if (r.stones) o.st = txt_(r.stones, 160);
       if (prices && num_(r.price)) o.p = Math.round(num_(r.price));
+      if (sh && sh.prices && num_(sh.prices[String(r.id)]) > 0) o.p = Math.round(num_(sh.prices[String(r.id)]));   // custom price on this link
       if (r.photo) o.h = 1;
       if (r.desc) o.d = txt_(r.desc, 1200);
       if (r.gallery) o.gl = String(r.gallery).split(' ').filter(String).slice(0, 12);
@@ -636,7 +655,7 @@ var MOD_SALE = (function () {
     }).reverse();
     var R = {}; try { R = rates_(); } catch (e) {}
     var out = { items: items, prices: prices, rates: R, today: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), wa: '12127544966' };
-    if (sh) { out.shared = 1; out.label = sh.label || ''; out.asked = (sh.ids || []).length; }
+    if (sh) { if (sh.prices && Object.keys(sh.prices).length) out.prices = true; out.shared = 1; out.label = sh.label || ''; out.asked = (sh.ids || []).length; }
     return out;
   }
   function catPhotos(key, pass, ids) {
@@ -745,13 +764,13 @@ var MOD_SALE = (function () {
 
   return { boot: boot, rates: rates, item: item, photoUrls: photoUrls, importGmail: importGmail, importCsv: importCsv, pick: pick, pickMany: pickMany, save: save, addPhotos: addPhotos, describe: describe,
            post: post, sold: sold, undo: undo, decide: decide, photo: photo, removePhoto: removePhoto, clearPhotos: clearPhotos, startVideo: startVideo, videoChunk: videoChunk, video: video, setDealers: setDealers, sendEmail: sendEmail, testEmail: testEmail,
-           catalog: catalog, catPhotos: catPhotos, catShot: catShot, catRequestPhotos: catRequestPhotos, photoDone: photoDone, setPath: setPath, setPathMany: setPathMany, catalogInfo: catalogInfo, catalogSet: catalogSet, shareCreate: shareCreate, shareList: shareList, shareDelete: shareDelete,
+           catalog: catalog, catPhotos: catPhotos, catShot: catShot, catRequestPhotos: catRequestPhotos, photoDone: photoDone, setPath: setPath, setPathMany: setPathMany, catalogInfo: catalogInfo, catalogSet: catalogSet, shareCreate: shareCreate, shareList: shareList, shareDelete: shareDelete, shareGet: shareGet, shareUpdate: shareUpdate,
            _auto: function () { JR__name = 'Karan'; return sendEmail(true); }, _ss: ss_ };
 })();
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_SALE_MOD_ = { who: ['Karan', 'Leo'],
-  pub: ['boot', 'rates', 'item', 'photoUrls', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'removePhoto', 'clearPhotos', 'photoDone', 'setPath', 'setPathMany', 'startVideo', 'videoChunk', 'video', 'setDealers', 'sendEmail', 'testEmail', 'catalogInfo', 'catalogSet', 'shareCreate', 'shareList', 'shareDelete'],
+  pub: ['boot', 'rates', 'item', 'photoUrls', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'removePhoto', 'clearPhotos', 'photoDone', 'setPath', 'setPathMany', 'startVideo', 'videoChunk', 'video', 'setDealers', 'sendEmail', 'testEmail', 'catalogInfo', 'catalogSet', 'shareCreate', 'shareList', 'shareDelete', 'shareGet', 'shareUpdate'],
   open: ['catalog', 'catPhotos', 'catShot', 'catRequestPhotos'] };   // client catalog: no sign-in, checked against the private link key instead
 JR_MODS.sale = JR_SALE_MOD_;
 var JR_route_before_sale_ = JR_route_;
