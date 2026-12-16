@@ -115,7 +115,13 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
 #sitems .si{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line);font-size:13px}
 #sitems .si:last-child{border-bottom:0}
 #sitems .si small{display:block;color:var(--muted)}
+#sitems .si{grid-template-columns:1fr auto auto}
+#sitems .rm{border:1px solid var(--line);background:#fff;border-radius:999px;width:30px;height:30px;font-size:15px;line-height:1;cursor:pointer;color:var(--muted)}
 #sitems input{width:104px;font:inherit;font-size:15px;padding:7px 8px;border:1px solid var(--line);border-radius:8px;text-align:right}
+#litems .li{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:9px 12px;border-bottom:1px solid var(--line);font-size:14px}
+#litems .li:last-child{border-bottom:0}
+#litems .li small{display:block;color:var(--muted)}
+#litems button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font:inherit;font-size:13px;cursor:pointer}
 #srows div{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)}
 #srows button{font:inherit;font-size:12px;padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer}
 .gate .err{color:#b3261e;font-size:13px;min-height:18px;margin-top:8px}
@@ -156,7 +162,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
 </div>
 
 <div class="tray hide" id="tray" role="region" aria-label="Request list">
-  <div class="t"><b id="tn">0</b> in your request list</div>
+  <div class="t"><b id="tn">0</b> in your request list <button type="button" id="tview" style="background:transparent;color:#E5D3A8;text-decoration:underline;padding:4px 6px;font-weight:600">View / remove</button></div>
   <button type="button" class="clr" id="tclr">Clear</button>
   <button type="button" class="ghost" id="tphoto" style="padding:11px 16px">More photos</button>
   <button type="button" class="wa" id="tsend">Send on WhatsApp</button>
@@ -172,14 +178,25 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span style="font-size:13px;font-weight:600">Prices on this link</span><span class="fine">Blank = catalog price</span></div>
     <div class="fine" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">Change all by <input id="spct" type="number" step="1" placeholder="%" style="width:70px;font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px"> % <button type="button" id="spctgo" style="font:inherit;font-size:12px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer">Apply</button> <button type="button" id="sclear" style="font:inherit;font-size:12px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer">Use catalog prices</button></div>
     <div id="sitems" style="max-height:38vh;overflow:auto;border:1px solid var(--line);border-radius:10px"></div>
+    <button type="button" id="sadd" class="hide" style="align-self:flex-start;font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer"></button>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><label for="spin" style="font-size:13px;font-weight:600">PIN to open the link</label><input id="spin" inputmode="numeric" maxlength="8" placeholder="made for you" style="width:120px;font:inherit;font-size:16px;letter-spacing:.15em;padding:8px 10px;border:1px solid var(--line);border-radius:8px"><span class="fine">4–8 digits</span></div>
     <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="ghost" id="scancel" style="padding:10px 16px">Close</button><button type="button" class="wa" id="sgo" style="background:var(--acc)">Make link</button></div>
     <div id="sout" class="hide" style="display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:10px">
-      <label for="surl" style="font-size:13px;font-weight:600">Link (no passcode needed, shows only these pieces)</label>
+      <label for="surl" style="font-size:13px;font-weight:600">Link (shows only these pieces)</label>
       <input id="surl" readonly style="font:inherit;font-size:14px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff">
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="ghost" id="scopy" style="padding:10px 16px">Copy link</button><a class="wa" id="swa" target="_blank" rel="noopener">Send on WhatsApp</a><a class="ghost" id="smail" style="padding:10px 16px;text-decoration:none">Email</a></div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="font-size:15px">PIN: <b id="spinshow" style="letter-spacing:.15em"></b></span><button type="button" class="ghost" id="scopypin" style="padding:8px 14px">Copy PIN</button><span class="fine">Send the PIN in a separate message.</span></div>
     </div>
     <p id="smsg" class="fine" role="status" style="margin:0"></p>
     <details id="slist"><summary class="fine" style="cursor:pointer">Links you've shared</summary><div id="srows" class="fine" style="margin-top:6px"></div></details>
+  </div>
+</dialog>
+
+<dialog id="ldlg" aria-labelledby="ldt" style="width:min(480px,94vw)">
+  <div style="padding:20px 18px 16px;display:flex;flex-direction:column;gap:10px">
+    <h2 id="ldt" style="margin:0;font:500 24px 'Cormorant Garamond',Georgia,serif">Your list</h2>
+    <div id="litems" style="max-height:55vh;overflow:auto;border:1px solid var(--line);border-radius:10px"></div>
+    <div style="display:flex;gap:8px;justify-content:space-between"><button type="button" class="ghost" id="lclear" style="padding:10px 16px">Remove all</button><button type="button" class="wa" id="ldone" style="background:var(--acc)">Done</button></div>
   </div>
 </dialog>
 
@@ -221,7 +238,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   var API = 'https://script.google.com/macros/s/AKfycbxOzbHurdAYRDZyKhhbwucdx2fFdLX2hLass8LcaIbxJeYs9rIwNgJMqJIfPhRh2y8C/exec';
   var QS = new URLSearchParams(location.search), SID = (QS.get('s') || '').replace(/[^A-Za-z0-9]/g, '');
   var KEY = SID ? 's:' + SID : (QS.get('k') || '');
-  var PASS = SID ? '-' : ''; if (!SID) { try { PASS = localStorage.getItem('ww_pass_' + KEY) || ''; } catch (e) {} }
+  var PASS = ''; try { PASS = localStorage.getItem('ww_pass_' + KEY) || ''; } catch (e) {}
   /* Karan signed in to the team app on this device: he can turn the request list into a link for someone. */
   var TOK = '', KARAN = false; try { TOK = localStorage.getItem('jr_token') || ''; KARAN = !!TOK && localStorage.getItem('jr_name') === 'Karan'; } catch (e) {}
   var $ = function (id) { return document.getElementById(id); };
@@ -443,42 +460,70 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   }
   $('tphoto').onclick = function () { askPhotos(Object.keys(REQ)); };
 
+  /* ---------- the list: see it and remove pieces one by one ---------- */
+  function drawList() {
+    var ids = Object.keys(REQ);
+    $('ldt').textContent = 'Your list (' + ids.length + ')';
+    $('litems').innerHTML = ids.length ? ids.map(function (id) {
+      var i = byId(id); if (!i) return '';
+      return '<div class="li"><span>SKU ' + esc(i.s) + ' – ' + esc(String(i.n).slice(0, 70)) + '<small>' + (PRICES && i.p ? money(i.p) : '') + '</small></span><button type="button" data-lrm="' + esc(id) + '" aria-label="Remove SKU ' + esc(i.s) + '">Remove</button></div>';
+    }).join('') : '<div class="li"><span>Your list is empty.</span></div>';
+  }
+  $('tview').onclick = function () { drawList(); $('ldlg').showModal(); };
+  $('litems').onclick = function (e) { var b = e.target.closest('[data-lrm]'); if (!b) return; delete REQ[b.dataset.lrm]; saveReq(); drawTray(); drawList(); if (!Object.keys(REQ).length) $('ldlg').close(); };
+  $('lclear').onclick = function () { REQ = {}; saveReq(); drawTray(); $('ldlg').close(); };
+  $('ldone').onclick = function () { $('ldlg').close(); };
+  $('ldlg').addEventListener('click', function (e) { if (e.target === $('ldlg')) $('ldlg').close(); });
+
   /* ---------- Karan: share the request list as a link ---------- */
   function shareUrl(sid) { return location.origin + location.pathname + '?s=' + sid; }
   function shareText(url, label) { return 'Worth and Weight by Jupiter Rain – pieces selected for you' + (label ? ' (' + label + ')' : '') + ':\n' + url + '\n\nTrade only. Subject to prior sale.'; }
   function drawShares(list) {
     $('srows').innerHTML = (list || []).length ? list.map(function (x) {
-      return '<div><span>' + esc(x.label || 'No name') + ' · ' + x.n + ' piece' + (x.n === 1 ? '' : 's') + (x.priced ? ' · ' + x.priced + ' custom price' + (x.priced === 1 ? '' : 's') : '') + ' · ' + esc(x.at) + '</span><span><button type="button" data-sedit="' + esc(x.sid) + '">Edit</button> <button type="button" data-scopy="' + esc(x.sid) + '">Copy</button> <button type="button" data-sdel="' + esc(x.sid) + '">Remove</button></span></div>';
+      return '<div><span>' + esc(x.label || 'No name') + ' · ' + x.n + ' piece' + (x.n === 1 ? '' : 's') + (x.priced ? ' · ' + x.priced + ' custom price' + (x.priced === 1 ? '' : 's') : '') + (x.pin ? ' · PIN ' + esc(x.pin) : '') + ' · ' + esc(x.at) + '</span><span><button type="button" data-sedit="' + esc(x.sid) + '">Edit</button> <button type="button" data-scopy="' + esc(x.sid) + '">Copy</button> <button type="button" data-sdel="' + esc(x.sid) + '">Remove</button></span></div>';
     }).join('') : 'None yet.';
   }
-  var SEDIT = null;   // sid of the link being edited, or null for a new one
+  var SEDIT = null, SIDS = [];   // the link being edited (or null for a new one) and its pieces
   function drawItems(ids, prices) {
+    SIDS = ids.slice();
+    $('scount').textContent = ids.length + ' piece' + (ids.length === 1 ? '' : 's') + '. The person sees only these.';
+    var extra = SEDIT ? Object.keys(REQ).filter(function (id) { return SIDS.indexOf(id) < 0; }).length : 0;
+    $('sadd').textContent = '+ Add ' + extra + ' piece' + (extra === 1 ? '' : 's') + ' from my list'; $('sadd').classList.toggle('hide', !extra);
     $('sitems').innerHTML = ids.map(function (id) {
       var i = byId(id), pr = prices && prices[id] ? prices[id] : '';
-      if (!i) return '<div class="si"><span>Piece ' + esc(id) + '<small>No longer in the catalog (sold or removed)</small></span><span></span></div>';
+      var rm = '<button type="button" class="rm" data-srm="' + esc(id) + '" aria-label="Take this piece off the link">✕</button>';
+      if (!i) return '<div class="si"><span>Piece ' + esc(id) + '<small>No longer in the catalog (sold or removed)</small></span><span></span>' + rm + '</div>';
       return '<div class="si"><span>SKU ' + esc(i.s) + ' – ' + esc(String(i.n).slice(0, 60)) + '<small>Catalog: ' + (i.p ? money(i.p) : 'no price') + '</small></span>' +
-        '<label><span class="hide">Price for SKU ' + esc(i.s) + '</span><input type="number" min="1" step="1" inputmode="numeric" data-sp="' + esc(id) + '" value="' + (pr || '') + '" placeholder="' + (i.p ? Math.round(i.p) : '') + '"></label></div>';
+        '<label><span class="hide">Price for SKU ' + esc(i.s) + '</span><input type="number" min="1" step="1" inputmode="numeric" data-sp="' + esc(id) + '" value="' + (pr || '') + '" placeholder="' + (i.p ? Math.round(i.p) : '') + '"></label>' + rm + '</div>';
     }).join('');
   }
   function readPrices() { var o = {}; [].forEach.call(document.querySelectorAll('[data-sp]'), function (x) { var v = Math.round(Number(x.value)); if (v > 0) o[x.dataset.sp] = v; }); return o; }
-  function openShare(ids, label, prices, sid) {
+  function openShare(ids, label, prices, sid, pin) {
     SEDIT = sid || null;
     $('sdt').textContent = sid ? 'Edit shared link' : 'Share these pieces';
-    $('scount').textContent = ids.length + ' piece' + (ids.length === 1 ? '' : 's') + '. The person sees only these.';
-    $('slabel').value = label || ''; $('spct').value = ''; drawItems(ids, prices);
+    $('slabel').value = label || ''; $('spct').value = ''; $('spin').value = pin || ''; drawItems(ids, prices);
     $('sgo').textContent = sid ? 'Save changes' : 'Make link'; $('sgo').disabled = false;
-    if (sid) showLink(sid, label); else $('sout').classList.add('hide');
+    if (sid) showLink(sid, label, pin); else $('sout').classList.add('hide');
     $('smsg').textContent = '';
     if (!$('sdlg').open) $('sdlg').showModal();
     rpcT('shareList', []).then(drawShares, function (e) { $('srows').textContent = e.message; });
   }
-  function showLink(sid, label) {
+  function showLink(sid, label, pin) {
     var url = shareUrl(sid), txt = shareText(url, label);
-    $('surl').value = url; $('sout').classList.remove('hide');
+    $('surl').value = url; $('sout').classList.remove('hide'); $('spinshow').textContent = pin || '–';
     $('swa').href = 'https://wa.me/?text=' + encodeURIComponent(txt);
     $('smail').href = 'mailto:?subject=' + encodeURIComponent('Worth and Weight – pieces selected for you') + '&body=' + encodeURIComponent(txt);
   }
-  $('tshare').onclick = function () { openShare(Object.keys(REQ), '', {}, null); };
+  $('tshare').onclick = function () { openShare(Object.keys(REQ), '', {}, null, ''); };
+  $('sitems').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-srm]'); if (!b) return;
+    var id = b.dataset.srm, pr = readPrices();
+    if (!SEDIT) { delete REQ[id]; saveReq(); drawTray(); }   // new link: same as unticking the piece
+    drawItems(SIDS.filter(function (x) { return x !== id; }), pr);
+    if (!SIDS.length && !SEDIT) $('sdlg').close();
+  });
+  $('sadd').onclick = function () { var pr = readPrices(); drawItems(SIDS.concat(Object.keys(REQ).filter(function (id) { return SIDS.indexOf(id) < 0; })), pr); $('smsg').textContent = 'Added. Press Save changes to update the link.'; };
+  $('scopypin').onclick = function () { var t = $('spinshow').textContent; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { $('smsg').textContent = 'PIN copied.'; }, function () {}); };
   $('spctgo').onclick = function () {
     var pc = Number($('spct').value); if (!pc) return;
     [].forEach.call(document.querySelectorAll('[data-sp]'), function (x) { var base = Number(x.value) || Number(x.placeholder); if (base > 0) x.value = Math.max(1, Math.round(base * (1 + pc / 100))); });
@@ -486,12 +531,16 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   $('sclear').onclick = function () { [].forEach.call(document.querySelectorAll('[data-sp]'), function (x) { x.value = ''; }); };
   $('scancel').onclick = function () { $('sdlg').close(); };
   $('sgo').onclick = function () {
-    var label = $('slabel').value.trim(), prices = readPrices();
+    var label = $('slabel').value.trim(), prices = readPrices(), pin = $('spin').value.replace(/\D/g, '');
+    if (!SIDS.length) { $('smsg').textContent = 'Add at least one piece.'; return; }
+    if (pin && (pin.length < 4 || pin.length > 8)) { $('smsg').textContent = 'Use a PIN of 4 to 8 digits.'; return; }
     $('sgo').disabled = true; $('smsg').textContent = SEDIT ? 'Saving…' : 'Making the link…';
-    var call = SEDIT ? rpcT('shareUpdate', [SEDIT, label, prices]) : rpcT('shareCreate', [Object.keys(REQ), label, prices]);
+    var call = SEDIT ? rpcT('shareUpdate', [SEDIT, label, prices, SIDS, pin || null]) : rpcT('shareCreate', [SIDS, label, prices]);
     call.then(function (r) {
+      var fresh = !SEDIT;
       SEDIT = r.sid; $('sgo').textContent = 'Save changes'; $('sgo').disabled = false; $('sdt').textContent = 'Edit shared link';
-      showLink(r.sid, label); drawShares(r.list);
+      if (fresh && pin && pin !== r.pin) return rpcT('shareUpdate', [r.sid, label, prices, SIDS, pin]).then(function (u) { $('spin').value = u.pin; showLink(u.sid, label, u.pin); drawShares(u.list); drawItems(SIDS, prices); $('smsg').textContent = 'Link ready with your PIN.'; });
+      $('spin').value = r.pin || ''; showLink(r.sid, label, r.pin); drawShares(r.list); drawItems(SIDS, prices);
       $('smsg').textContent = 'Saved. The link shows ' + (Object.keys(prices).length ? Object.keys(prices).length + ' custom price' + (Object.keys(prices).length === 1 ? '' : 's') : 'catalog prices') + '. It stays live until you remove it below.';
     }, function (e) { $('sgo').disabled = false; $('smsg').textContent = e.message; });
   };
@@ -499,7 +548,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   $('scopy').onclick = function () { copy($('surl').value); };
   $('srows').onclick = function (e) {
     var c = e.target.closest('[data-scopy]'), d = e.target.closest('[data-sdel]'), ed = e.target.closest('[data-sedit]');
-    if (ed) { $('smsg').textContent = 'Opening…'; rpcT('shareGet', [ed.dataset.sedit]).then(function (g) { openShare(g.ids, g.label, g.prices, g.sid); }, function (x) { $('smsg').textContent = x.message; }); return; }
+    if (ed) { $('smsg').textContent = 'Opening…'; rpcT('shareGet', [ed.dataset.sedit]).then(function (g) { openShare(g.ids, g.label, g.prices, g.sid, g.pin); }, function (x) { $('smsg').textContent = x.message; }); return; }
     if (c) copy(shareUrl(c.dataset.scopy));
     if (d) { d.disabled = true; rpcT('shareDelete', [d.dataset.sdel]).then(function (l) { if (SEDIT === d.dataset.sdel) { SEDIT = null; $('sout').classList.add('hide'); $('sgo').textContent = 'Make link'; } drawShares(l); $('smsg').textContent = 'Link removed. It no longer opens.'; }, function (x) { d.disabled = false; $('smsg').textContent = x.message; }); }
   };
@@ -574,6 +623,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   $('reset').onclick = function () { F = { q: '', type: '', kt: '', price: '', brand: '', stone: '', origin: '', sort: F.sort, fresh: false }; $('q').value = ''; SHOW = 48; drawFilters(); draw(); };
 
   if (!KEY) { $('msg').textContent = 'This catalog needs the private link from Jupiter Rain. Please call or WhatsApp 212-754-4966.'; return; }
+  if (SID) { $('gate').querySelector('h2').textContent = 'Your selection'; $('gate').querySelector('p').textContent = 'Enter the PIN Jupiter Rain gave you with this link.'; }
   function gate(err) {
     $('msg').classList.add('hide'); $('app').classList.add('hide'); $('gate').classList.remove('hide'); $('perr').textContent = err || ''; $('pc').value = ''; $('pc').focus();
   }
@@ -610,7 +660,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
       $('msg').textContent = m;
     });
   }
-  $('gate').addEventListener('submit', function (e) { e.preventDefault(); PASS = $('pc').value.replace(/\D/g, ''); if (!PASS) { $('perr').textContent = 'Enter the passcode.'; return; } $('gate').classList.add('hide'); load(); });
+  $('gate').addEventListener('submit', function (e) { e.preventDefault(); PASS = $('pc').value.replace(/\D/g, ''); if (!PASS) { $('perr').textContent = SID ? 'Enter the PIN.' : 'Enter the passcode.'; return; } $('gate').classList.add('hide'); load(); });
   if (PASS) load(); else gate('');
 })();
 </script>
