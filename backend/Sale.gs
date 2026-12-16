@@ -592,11 +592,37 @@ var MOD_SALE = (function () {
       throw new Error('PASSCODE: ' + (pass ? 'That passcode is not right.' : 'Enter the passcode from Jupiter Rain.'));
     }
   }
+  /* Shared selections: Karan picks pieces in the catalog and sends a link that shows only those pieces (no passcode). */
+  function share_(sid) { sid = String(sid || '').replace(/[^A-Za-z0-9]/g, ''); if (!sid) return null; try { return JSON.parse(P.getProperty('sale.share.' + sid) || 'null'); } catch (e) { return null; } }
+  /** Checks a catalog key: the private link + passcode (all pieces) or a shared link "s:<id>" (only its pieces). Returns the allowed ids, or null for all. */
+  function catAuth_(key, pass) {
+    key = String(key || '');
+    if (/^s:/.test(key)) {
+      var sh = share_(key.slice(2)); if (!sh) throw new Error('This link has expired or was removed. Please ask Jupiter Rain for a new one.');
+      var w = {}; (sh.ids || []).forEach(function (i) { w[String(i)] = 1; }); return w;
+    }
+    catCheck_(key, pass); return null;
+  }
+  function shareCreate(ids, label) {
+    if (!karan_()) throw new Error('Only Karan can share pieces.');
+    ids = (Array.isArray(ids) ? ids : []).map(String).filter(String).slice(0, 300);
+    if (!ids.length) throw new Error('Add pieces to the list first.');
+    var sid = Utilities.getUuid().replace(/-/g, '').slice(0, 12);
+    P.setProperty('sale.share.' + sid, JSON.stringify({ ids: ids, label: txt_(label, 60), at: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm') }));
+    return { sid: sid, n: ids.length, list: shareList() };
+  }
+  function shareList() {
+    if (!karan_()) throw new Error('Only Karan can see shared links.');
+    return P.getKeys().filter(function (k) { return k.indexOf('sale.share.') === 0; }).map(function (k) {
+      var o = share_(k.slice(11)) || {}; return { sid: k.slice(11), label: o.label || '', n: (o.ids || []).length, at: o.at || '' };
+    }).sort(function (a, b) { return a.at < b.at ? 1 : -1; }).slice(0, 50);
+  }
+  function shareDelete(sid) { if (!karan_()) throw new Error('Only Karan can remove shared links.'); P.deleteProperty('sale.share.' + String(sid || '').replace(/[^A-Za-z0-9]/g, '')); return shareList(); }
   function catPrices_() { return setting_('catalogPrices') !== '0'; }
   function catOpen_(r) { var st = String(r.status || 'new'); return st === 'new' || st === 'pick' || st === 'live'; }
   function catalog(key, pass) {
-    catCheck_(key, pass);
-    var prices = catPrices_(), items = rows_().filter(catOpen_).map(function (r) {
+    var only = catAuth_(key, pass), sh = only ? share_(String(key).slice(2)) : null;
+    var prices = catPrices_(), items = rows_().filter(function (r) { return catOpen_(r) && (!only || only[String(r.id)]); }).map(function (r) {
       var o = { i: String(r.id), s: String(r.slug || r.id), n: txt_(r.title || r.name, 140), k: String(r.karat || ''), m: String(r.metal || ''), g: r.gross || '',
                 c: String(r.category || ''), a: r.added instanceof Date ? Utilities.formatDate(r.added, TZ, 'yyyy-MM-dd') : '' };
       if (r.stones) o.st = txt_(r.stones, 160);
@@ -609,20 +635,22 @@ var MOD_SALE = (function () {
       return o;
     }).reverse();
     var R = {}; try { R = rates_(); } catch (e) {}
-    return { items: items, prices: prices, rates: R, today: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), wa: '12127544966' };
+    var out = { items: items, prices: prices, rates: R, today: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), wa: '12127544966' };
+    if (sh) { out.shared = 1; out.label = sh.label || ''; out.asked = (sh.ids || []).length; }
+    return out;
   }
   function catPhotos(key, pass, ids) {
-    catCheck_(key, pass);
-    var want = {}; (Array.isArray(ids) ? ids : []).slice(0, 120).forEach(function (i) { want[String(i)] = 1; });
+    var only = catAuth_(key, pass);
+    var want = {}; (Array.isArray(ids) ? ids : []).slice(0, 120).forEach(function (i) { if (!only || only[String(i)]) want[String(i)] = 1; });
     var out = {}; rows_().forEach(function (r) { if (want[String(r.id)] && r.photo && catOpen_(r)) out[String(r.id)] = icon_(r.photo); });
     return out;
   }
-  function catShot(key, pass, id, n) { catCheck_(key, pass); var r = find_(id); if (!catOpen_(r)) throw new Error('This piece is no longer available.'); return photo(id, n); }
+  function catShot(key, pass, id, n) { var only = catAuth_(key, pass); if (only && !only[String(id)]) throw new Error('This piece is not in your list.'); var r = find_(id); if (!catOpen_(r)) throw new Error('This piece is no longer available.'); return photo(id, n); }
   /** Client asks for more photos of one or more pieces (from the catalog). Shows up on the team's "Photo requests" tab. */
   function catRequestPhotos(key, pass, ids, who) {
-    catCheck_(key, pass);
+    var only = catAuth_(key, pass);
     who = txt_(who, 80); if (!who) throw new Error('Please enter your name and company.');
-    var want = {}; (Array.isArray(ids) ? ids : []).slice(0, 50).forEach(function (i) { want[String(i)] = 1; });
+    var want = {}; (Array.isArray(ids) ? ids : []).slice(0, 50).forEach(function (i) { if (!only || only[String(i)]) want[String(i)] = 1; });
     if (!Object.keys(want).length) throw new Error('Choose at least one piece.');
     return lock_(function () {
       var n = 0;
@@ -723,7 +751,7 @@ var MOD_SALE = (function () {
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_SALE_MOD_ = { who: ['Karan', 'Leo'],
-  pub: ['boot', 'rates', 'item', 'photoUrls', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'removePhoto', 'clearPhotos', 'photoDone', 'setPath', 'setPathMany', 'startVideo', 'videoChunk', 'video', 'setDealers', 'sendEmail', 'testEmail', 'catalogInfo', 'catalogSet'],
+  pub: ['boot', 'rates', 'item', 'photoUrls', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'removePhoto', 'clearPhotos', 'photoDone', 'setPath', 'setPathMany', 'startVideo', 'videoChunk', 'video', 'setDealers', 'sendEmail', 'testEmail', 'catalogInfo', 'catalogSet', 'shareCreate', 'shareList', 'shareDelete'],
   open: ['catalog', 'catPhotos', 'catShot', 'catRequestPhotos'] };   // client catalog: no sign-in, checked against the private link key instead
 JR_MODS.sale = JR_SALE_MOD_;
 var JR_route_before_sale_ = JR_route_;
