@@ -29,7 +29,27 @@ var MOD_SALE = (function () {
   function lock_(fn) {
     var l = LockService.getUserLock();
     if (!l.tryLock(15000)) throw new Error('Busy saving another change. Try again in a few seconds.');
-    try { return fn(); } finally { l.releaseLock(); }
+    try { return fn(); } finally { l.releaseLock(); bump_(); }
+  }
+  /* ---- Speed: ready-made copies of the big lists, kept in the script cache until anything changes ---- */
+  var CV = CacheService.getScriptCache();
+  function ver_() { return CV.get('sale_ver') || '0'; }
+  function bump_() { try { CV.put('sale_ver', String(Date.now()), 21600); } catch (e) {} }   // any change: the next read rebuilds the copies
+  function bigGet_(k) {
+    try {
+      var n = Number(CV.get(k + '_n') || 0); if (!n) return null;
+      var keys = []; for (var i = 0; i < n; i++) keys.push(k + '_' + i);
+      var m = CV.getAll(keys), out = '';
+      for (var j = 0; j < n; j++) { if (m[keys[j]] == null) return null; out += m[keys[j]]; }
+      return out;
+    } catch (e) { return null; }
+  }
+  function bigPut_(k, str, ttl) {
+    try {
+      var size = 45000, o = {}, n = Math.ceil(str.length / size);
+      for (var i = 0; i < n; i++) o[k + '_' + i] = str.slice(i * size, (i + 1) * size);
+      CV.putAll(o, ttl || 21600); CV.put(k + '_n', String(n), ttl || 21600);   // count last: a half-written copy is never read
+    } catch (e) {}
   }
   function now_() { return new Date(); }
   var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -89,7 +109,7 @@ var MOD_SALE = (function () {
     return findSlow_(id);
   }
   function findSlow_(id) { var r = rows_().filter(function (x) { return String(x.id) === String(id); })[0]; if (!r) throw new Error('That piece was not found. Refresh and try again.'); return r; }
-  function write_(r) { r.updated = now_(); items_().getRange(r._row, 1, 1, COLS.length).setValues([COLS.map(function (c) { return r[c] == null ? '' : r[c]; })]); }
+  function write_(r) { r.updated = now_(); items_().getRange(r._row, 1, 1, COLS.length).setValues([COLS.map(function (c) { return r[c] == null ? '' : r[c]; })]); bump_(); }
   function setting_(k, v) {
     var sh = ss_().getSheetByName('Settings'), vals = sh.getRange(1, 1, sh.getLastRow(), 2).getValues();
     for (var i = 0; i < vals.length; i++) if (vals[i][0] === k) { if (v === undefined) return String(vals[i][1]); sh.getRange(i + 1, 2).setValue(v); return v; }
@@ -172,9 +192,15 @@ var MOD_SALE = (function () {
   }
   function boot() {
     reprice_();
-    var rows = rows_(), all = rows.map(lite_), today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
-    var waiting = rows.filter(function (r) { return r.status === 'live' && !r.emailedAt; }).length;
-    return { me: JR__name, rates: rates_(), items: all.reverse(), karan: karan_(), dealers: karan_() ? dealers_().length : null,
+    var k = 'sale_boot_' + ver_() + '_' + Math.floor(Date.now() / 300000), hit = bigGet_(k), c;   // 5-minute buckets keep the "hours left" counters fresh
+    if (hit) c = JSON.parse(hit);
+    else {
+      var rows = rows_();
+      c = { all: rows.map(lite_).reverse(), waiting: rows.filter(function (r) { return r.status === 'live' && !r.emailedAt; }).length };
+      bigPut_(k, JSON.stringify(c), 600);
+    }
+    var all = c.all, waiting = c.waiting, today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+    return { me: JR__name, rates: rates_(), items: all, karan: karan_(), dealers: karan_() ? dealers_().length : null,
              dealerList: karan_() ? setting_('dealers') : '', emailWaiting: waiting, markup: MARKUP, days: DAYS,
              today: today, quota: karan_() ? quota_() : null };
   }
@@ -647,21 +673,34 @@ var MOD_SALE = (function () {
   function shareDelete(sid) { if (!karan_()) throw new Error('Only Karan can remove shared links.'); P.deleteProperty('sale.share.' + String(sid || '').replace(/[^A-Za-z0-9]/g, '')); return shareList(); }
   function catPrices_() { return setting_('catalogPrices') !== '0'; }
   function catOpen_(r) { var st = String(r.status || 'new'); return st === 'new' || st === 'pick' || st === 'live'; }
-  function catalog(key, pass) {
-    var only = catAuth_(key, pass), sh = only ? share_(String(key).slice(2)) : null;
-    var prices = catPrices_(), items = rows_().filter(function (r) { return catOpen_(r) && (!only || only[String(r.id)]); }).map(function (r) {
+  /** Every piece clients may see, built once per change and kept in the cache (the sheet read is the slow part). */
+  function catData_() {
+    var k = 'sale_cat_' + ver_(), hit = bigGet_(k);
+    if (hit) return JSON.parse(hit);
+    var ph = {}, items = rows_().filter(catOpen_).map(function (r) {
       var o = { i: String(r.id), s: String(r.slug || r.id), n: txt_(r.title || r.name, 140), k: String(r.karat || ''), m: String(r.metal || ''), g: r.gross || '',
                 c: String(r.category || ''), a: r.added instanceof Date ? Utilities.formatDate(r.added, TZ, 'yyyy-MM-dd') : '' };
       if (r.stones) o.st = txt_(r.stones, 160);
-      if (prices && num_(r.price)) o.p = Math.round(num_(r.price));
-      if (sh && sh.prices && num_(sh.prices[String(r.id)]) > 0) o.p = Math.round(num_(sh.prices[String(r.id)]));   // custom price on this link
-      if (r.photo) o.h = 1;
+      if (num_(r.price)) o.p = Math.round(num_(r.price));
+      if (r.photo) { o.h = 1; ph[o.i] = icon_(r.photo); }
       if (r.desc) o.d = txt_(r.desc, 1200);
       if (r.gallery) o.gl = String(r.gallery).split(' ').filter(String).slice(0, 12);
       if (num_(r.net)) o.w = num_(r.net);
       var own = String(r.photos || '').split(',').filter(String).length; if (own) { o.o = own; if (r.thumb) o.t = String(r.thumb); }
       return o;
     }).reverse();
+    var d = { items: items, ph: ph };
+    bigPut_(k, JSON.stringify(d), 3600);
+    return d;
+  }
+  function catalog(key, pass) {
+    var only = catAuth_(key, pass), sh = only ? share_(String(key).slice(2)) : null;
+    var prices = catPrices_(), cp = sh && sh.prices ? sh.prices : {};
+    var items = catData_().items.filter(function (o) { return !only || only[o.i]; }).map(function (o) {
+      if (!prices) delete o.p;
+      if (num_(cp[o.i]) > 0) o.p = Math.round(num_(cp[o.i]));   // custom price on this link
+      return o;
+    });
     var R = {}; try { R = rates_(); } catch (e) {}
     var out = { items: items, prices: prices, rates: R, today: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), wa: '12127544966' };
     if (sh) { if (sh.prices && Object.keys(sh.prices).length) out.prices = true; out.shared = 1; out.label = sh.label || ''; out.asked = (sh.ids || []).length; }
@@ -669,8 +708,8 @@ var MOD_SALE = (function () {
   }
   function catPhotos(key, pass, ids) {
     var only = catAuth_(key, pass);
-    var want = {}; (Array.isArray(ids) ? ids : []).slice(0, 120).forEach(function (i) { if (!only || only[String(i)]) want[String(i)] = 1; });
-    var out = {}; rows_().forEach(function (r) { if (want[String(r.id)] && r.photo && catOpen_(r)) out[String(r.id)] = icon_(r.photo); });
+    var ph = catData_().ph, out = {};
+    (Array.isArray(ids) ? ids : []).slice(0, 120).forEach(function (i) { i = String(i); if ((!only || only[i]) && ph[i]) out[i] = ph[i]; });
     return out;
   }
   function catShot(key, pass, id, n) { var only = catAuth_(key, pass); if (only && !only[String(id)]) throw new Error('This piece is not in your list.'); var r = find_(id); if (!catOpen_(r)) throw new Error('This piece is no longer available.'); return photo(id, n); }
