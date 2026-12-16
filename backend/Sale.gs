@@ -618,8 +618,7 @@ var MOD_SALE = (function () {
   function shareIds_(ids) { return (Array.isArray(ids) ? ids : []).map(String).filter(String).filter(function (v, i, a) { return a.indexOf(v) === i; }).slice(0, 300); }
   function shareCreate(ids, label, prices) {
     if (!karan_()) throw new Error('Only Karan can share pieces.');
-    ids = shareIds_(ids);
-    if (!ids.length) throw new Error('Add pieces to the list first.');
+    ids = shareIds_(ids);   // may be empty: Karan starts a client list, then taps + on pieces
     var sid = Utilities.getUuid().replace(/-/g, '').slice(0, 12), pin = String(1000 + Math.floor(Math.random() * 9000));
     P.setProperty('sale.share.' + sid, JSON.stringify({ ids: ids, label: txt_(label, 60), prices: sharePrices_(ids, prices), pin: pin, at: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm') }));
     return { sid: sid, n: ids.length, pin: pin, list: shareList() };
@@ -633,7 +632,7 @@ var MOD_SALE = (function () {
   function shareUpdate(sid, label, prices, ids, pin) {
     if (!karan_()) throw new Error('Only Karan can edit shared links.');
     var o = share_(sid); if (!o) throw new Error('That link was removed.');
-    if (Array.isArray(ids)) { ids = shareIds_(ids); if (!ids.length) throw new Error('A link needs at least one piece. Remove the link instead.'); o.ids = ids; }
+    if (Array.isArray(ids)) o.ids = shareIds_(ids);
     if (pin != null) o.pin = sharePin_(pin);
     o.label = txt_(label, 60); o.prices = sharePrices_(o.ids || [], prices);
     P.setProperty('sale.share.' + String(sid).replace(/[^A-Za-z0-9]/g, ''), JSON.stringify(o));

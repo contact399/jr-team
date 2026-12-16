@@ -110,6 +110,13 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
 .gate p{color:var(--muted);font-size:14px;margin:0 0 16px}
 .gate input{width:100%;font:600 24px inherit;font-family:inherit;letter-spacing:.3em;text-align:center;padding:12px;border:1px solid var(--line);border-radius:10px}
 .gate button{margin-top:12px;width:100%;font:600 15px inherit;font-family:inherit;padding:13px;border:0;border-radius:999px;background:var(--acc);color:#fff;cursor:pointer}
+.kbar{position:sticky;top:0;z-index:25;background:#2B3B34;color:#F4EEE2;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;padding:8px 12px;font-size:14px}
+.kbar .kl{font-weight:600;color:#E5D3A8}
+.kbar select,.kbar input{font:inherit;font-size:15px;padding:6px 8px;border-radius:8px;border:1px solid #55635c;background:#fff;color:#1C2420;max-width:220px}
+.kbar button{font:inherit;font-size:14px;font-weight:600;padding:7px 12px;border-radius:999px;border:0;background:#E5D3A8;color:#1C2420;cursor:pointer}
+.kbar #kno{background:transparent;color:#F4EEE2}
+.kbar .kst{font-size:13px;color:#B7BDB9}
+.add.act[aria-pressed="true"]{background:#B7862C;color:#fff;border-color:#B7862C}
 .shared{background:#F1E9D6;color:var(--ink,#1C2420);text-align:center;font-size:14px;padding:10px 14px;border-bottom:1px solid var(--line)}
 .shared b{font-weight:600}
 #sitems .si{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line);font-size:13px}
@@ -135,6 +142,14 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
 </header>
 <div class="rates hide" id="rates" aria-live="polite"></div>
 <div class="shared hide" id="shared"></div>
+<div class="kbar hide" id="kbar" role="region" aria-label="Client lists">
+  <span class="kl">Client list</span>
+  <label for="ksel" class="hide">Client list</label>
+  <select id="ksel"><option value="">— none (normal catalog) —</option></select>
+  <button type="button" id="knew">＋ New</button>
+  <span id="knewbox" class="hide"><label for="kname" class="hide">Client name</label><input id="kname" maxlength="60" placeholder="Client name"><button type="button" id="kmake">Create</button><button type="button" id="kno">✕</button></span>
+  <span id="kstat" class="kst" role="status"></span>
+</div>
 <div class="wrap">
   <form class="gate hide" id="gate" autocomplete="off">
     <h2>Trade access</h2>
@@ -162,11 +177,13 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
 </div>
 
 <div class="tray hide" id="tray" role="region" aria-label="Request list">
-  <div class="t"><b id="tn">0</b> in your request list <button type="button" id="tview" style="background:transparent;color:#E5D3A8;text-decoration:underline;padding:4px 6px;font-weight:600">View / remove</button></div>
+  <div class="t"><b id="tn">0</b><span class="tl"> in your request list</span> <button type="button" id="tview" style="background:transparent;color:#E5D3A8;text-decoration:underline;padding:4px 6px;font-weight:600">View / remove</button></div>
   <button type="button" class="clr" id="tclr">Clear</button>
   <button type="button" class="ghost" id="tphoto" style="padding:11px 16px">More photos</button>
   <button type="button" class="wa" id="tsend">Send on WhatsApp</button>
   <button type="button" class="ghost hide" id="tshare" style="padding:11px 16px">🔗 Share link</button>
+  <button type="button" class="wa hide" id="kshare">Share with client</button>
+  <button type="button" class="ghost hide" id="kedit" style="padding:11px 16px">Prices / PIN</button>
 </div>
 
 <dialog id="sdlg" aria-labelledby="sdt" style="width:min(480px,94vw)">
@@ -185,7 +202,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
       <label for="surl" style="font-size:13px;font-weight:600">Link (shows only these pieces)</label>
       <input id="surl" readonly style="font:inherit;font-size:14px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff">
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="ghost" id="scopy" style="padding:10px 16px">Copy link</button><a class="wa" id="swa" target="_blank" rel="noopener">Send on WhatsApp</a><a class="ghost" id="smail" style="padding:10px 16px;text-decoration:none">Email</a></div>
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="font-size:15px">PIN: <b id="spinshow" style="letter-spacing:.15em"></b></span><button type="button" class="ghost" id="scopypin" style="padding:8px 14px">Copy PIN</button><span class="fine">Send the PIN in a separate message.</span></div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="font-size:15px">PIN: <b id="spinshow" style="letter-spacing:.15em"></b></span><button type="button" class="ghost" id="scopypin" style="padding:8px 14px">Copy PIN</button><span class="fine">The PIN is included in the message.</span></div>
     </div>
     <p id="smsg" class="fine" role="status" style="margin:0"></p>
     <details id="slist"><summary class="fine" style="cursor:pointer">Links you've shared</summary><div id="srows" class="fine" style="margin-top:6px"></div></details>
@@ -261,7 +278,19 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
       .then(function (r) { if (!r.ok) throw new Error('Could not reach the server. Try again.'); return r.json(); })
       .then(function (j) { if (j && j.ok) return j.r; var e = (j && j.e) || ''; if (e === 'AUTH' || /SESSION_EXPIRED|sign in/i.test(e)) throw new Error('Sign in to the team app as Karan on this device, then try again.'); throw new Error(e || 'Something went wrong.'); });
   }
-  function saveReq() { try { localStorage.setItem(RK, JSON.stringify(REQ)); } catch (e) {} }
+  var ACT = null, KT = 0;   // Karan's open client list {sid,label,pin,prices}: + on a piece adds it to that list and saves by itself
+  function kstat(t) { var e = document.getElementById('kstat'); if (e) e.textContent = t; }
+  function saveReq() {
+    if (ACT) {
+      kstat('Saving…'); clearTimeout(KT);
+      var a = ACT, ids = Object.keys(REQ);   // this list's pieces as of now (a later switch to another list can't mix them up)
+      KT = setTimeout(function () {
+        rpcT('shareUpdate', [a.sid, a.label, a.prices, ids, null]).then(function (r) { if (ACT === a) { a.pin = r.pin; kstat('Saved ✓'); } }, function (e) { kstat('Not saved: ' + e.message); });
+      }, 700);
+      return;
+    }
+    try { localStorage.setItem(RK, JSON.stringify(REQ)); } catch (e) {}
+  }
 
   /* ---------- piece details ---------- */
   function typeOf(i) { if (i._ty) return i._ty; var c = String(i.c || '').trim(); if (!c) return 'Other'; c = c.toLowerCase(); return c.charAt(0).toUpperCase() + c.slice(1); }
@@ -439,10 +468,14 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   function byId(id) { for (var n = 0; n < ALL.length; n++) if (ALL[n].i === id) return ALL[n]; return null; }
   function toggleReq(id) { if (REQ[id]) delete REQ[id]; else REQ[id] = 1; saveReq(); drawTray(); }
   function drawTray() {
-    Object.keys(REQ).forEach(function (id) { if (!byId(id)) delete REQ[id]; });
-    var n = Object.keys(REQ).length; $('tn').textContent = n; $('tray').classList.toggle('hide', !n);
-    [].forEach.call(document.querySelectorAll('[data-add]'), function (b) { var on = !!REQ[b.dataset.add]; b.setAttribute('aria-pressed', on); b.textContent = on ? '✓' : '+'; });
-    if (CUR) $('dadd').textContent = REQ[CUR.i] ? '✓ In your request list' : 'Add to request list';
+    if (!ACT) Object.keys(REQ).forEach(function (id) { if (!byId(id)) delete REQ[id]; });
+    var n = Object.keys(REQ).length; $('tn').textContent = n; $('tray').classList.toggle('hide', !n && !ACT);
+    $('tray').querySelector('.tl').textContent = ACT ? ' in ' + (ACT.label || 'this client') + '’s list' : ' in your request list';
+    ['tsend', 'tphoto', 'tclr'].forEach(function (id) { $(id).classList.toggle('hide', !!ACT); });
+    $('tshare').classList.add('hide');   // Karan uses the Client list bar instead
+    $('kshare').classList.toggle('hide', !ACT); $('kedit').classList.toggle('hide', !ACT);
+    [].forEach.call(document.querySelectorAll('[data-add]'), function (b) { var on = !!REQ[b.dataset.add]; b.setAttribute('aria-pressed', on); b.textContent = on ? '✓' : '+'; b.classList.toggle('act', !!ACT); });
+    if (CUR) $('dadd').textContent = ACT ? (REQ[CUR.i] ? '✓ In ' + (ACT.label || 'client') + '’s list' : 'Add to ' + (ACT.label || 'client') + '’s list') : (REQ[CUR.i] ? '✓ In your request list' : 'Add to request list');
   }
   $('tsend').onclick = function () {
     var lines = Object.keys(REQ).map(byId).filter(Boolean).map(function (i) { return '• SKU ' + i.s + ' – ' + i.n + (PRICES && i.p ? ' – ' + money(i.p) : ''); });
@@ -477,7 +510,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
 
   /* ---------- Karan: share the request list as a link ---------- */
   function shareUrl(sid) { return location.origin + location.pathname + '?s=' + sid; }
-  function shareText(url, label) { return 'Worth and Weight by Jupiter Rain – pieces selected for you' + (label ? ' (' + label + ')' : '') + ':\n' + url + '\n\nTrade only. Subject to prior sale.'; }
+  function shareText(url, label, pin) { return 'Worth and Weight by Jupiter Rain – pieces selected for you' + (label ? ' (' + label + ')' : '') + ':\n' + url + (pin ? '\nPIN: ' + pin : '') + '\n\nTrade only. Subject to prior sale.'; }
   function drawShares(list) {
     $('srows').innerHTML = (list || []).length ? list.map(function (x) {
       return '<div><span>' + esc(x.label || 'No name') + ' · ' + x.n + ' piece' + (x.n === 1 ? '' : 's') + (x.priced ? ' · ' + x.priced + ' custom price' + (x.priced === 1 ? '' : 's') : '') + (x.pin ? ' · PIN ' + esc(x.pin) : '') + ' · ' + esc(x.at) + '</span><span><button type="button" data-sedit="' + esc(x.sid) + '">Edit</button> <button type="button" data-scopy="' + esc(x.sid) + '">Copy</button> <button type="button" data-sdel="' + esc(x.sid) + '">Remove</button></span></div>';
@@ -509,7 +542,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     rpcT('shareList', []).then(drawShares, function (e) { $('srows').textContent = e.message; });
   }
   function showLink(sid, label, pin) {
-    var url = shareUrl(sid), txt = shareText(url, label);
+    var url = shareUrl(sid), txt = shareText(url, label, pin);
     $('surl').value = url; $('sout').classList.remove('hide'); $('spinshow').textContent = pin || '–';
     $('swa').href = 'https://wa.me/?text=' + encodeURIComponent(txt);
     $('smail').href = 'mailto:?subject=' + encodeURIComponent('Worth and Weight – pieces selected for you') + '&body=' + encodeURIComponent(txt);
@@ -541,6 +574,8 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
       SEDIT = r.sid; $('sgo').textContent = 'Save changes'; $('sgo').disabled = false; $('sdt').textContent = 'Edit shared link';
       if (fresh && pin && pin !== r.pin) return rpcT('shareUpdate', [r.sid, label, prices, SIDS, pin]).then(function (u) { $('spin').value = u.pin; showLink(u.sid, label, u.pin); drawShares(u.list); drawItems(SIDS, prices); $('smsg').textContent = 'Link ready with your PIN.'; });
       $('spin').value = r.pin || ''; showLink(r.sid, label, r.pin); drawShares(r.list); drawItems(SIDS, prices);
+      if (ACT && ACT.sid === r.sid) { ACT.label = label; ACT.prices = prices; ACT.pin = r.pin; REQ = {}; SIDS.forEach(function (id) { REQ[id] = 1; }); drawTray(); }
+      if (KARAN && !SID) kfill(r.list);
       $('smsg').textContent = 'Saved. The link shows ' + (Object.keys(prices).length ? Object.keys(prices).length + ' custom price' + (Object.keys(prices).length === 1 ? '' : 's') : 'catalog prices') + '. It stays live until you remove it below.';
     }, function (e) { $('sgo').disabled = false; $('smsg').textContent = e.message; });
   };
@@ -553,7 +588,61 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     if (d) { d.disabled = true; rpcT('shareDelete', [d.dataset.sdel]).then(function (l) { if (SEDIT === d.dataset.sdel) { SEDIT = null; $('sout').classList.add('hide'); $('sgo').textContent = 'Make link'; } drawShares(l); $('smsg').textContent = 'Link removed. It no longer opens.'; }, function (x) { d.disabled = false; $('smsg').textContent = x.message; }); }
   };
   $('sdlg').addEventListener('click', function (e) { if (e.target === $('sdlg')) $('sdlg').close(); });
-  if (KARAN && !SID) $('tshare').classList.remove('hide');
+
+  /* ---------- Karan: client lists (pick a client, tap + on pieces, it saves by itself, tap Share) ---------- */
+  var KLISTS = [], SAVEDREQ = null;
+  function kfill(list, keep) {
+    KLISTS = list || []; var v = keep != null ? keep : (ACT ? ACT.sid : '');
+    $('ksel').innerHTML = '<option value="">— none (normal catalog) —</option>' + KLISTS.map(function (x) { return '<option value="' + esc(x.sid) + '">' + esc(x.label || 'No name') + ' (' + x.n + ')</option>'; }).join('');
+    $('ksel').value = v;
+  }
+  function kopen(sid) {
+    if (!sid) { kclose(); return; }
+    if (ACT) { clearTimeout(KT); rpcT('shareUpdate', [ACT.sid, ACT.label, ACT.prices, Object.keys(REQ), null]).catch(function () {}); }
+    kstat('Opening…');
+    rpcT('shareGet', [sid]).then(function (g) {
+      if (!ACT) SAVEDREQ = REQ;
+      ACT = { sid: g.sid, label: g.label, pin: g.pin, prices: g.prices || {} };
+      REQ = {}; g.ids.forEach(function (id) { REQ[id] = 1; });
+      try { localStorage.setItem('ww_active_list', g.sid); } catch (e) {}
+      $('ksel').value = g.sid; drawTray(); kstat('Tap + on pieces to add them. Saves by itself.');
+    }, function (e) { kstat(e.message); $('ksel').value = ACT ? ACT.sid : ''; });
+  }
+  function kclose() {
+    if (ACT) { clearTimeout(KT); var a = ACT; rpcT('shareUpdate', [a.sid, a.label, a.prices, Object.keys(REQ), null]).catch(function () {}); }
+    ACT = null; REQ = SAVEDREQ || {}; SAVEDREQ = null;
+    try { localStorage.removeItem('ww_active_list'); } catch (e) {}
+    $('ksel').value = ''; kstat(''); drawTray();
+  }
+  $('ksel').onchange = function () { kopen(this.value); };
+  $('knew').onclick = function () { $('knewbox').classList.remove('hide'); $('knew').classList.add('hide'); $('kname').value = ''; $('kname').focus(); };
+  $('kno').onclick = function () { $('knewbox').classList.add('hide'); $('knew').classList.remove('hide'); };
+  function kmake() {
+    var name = $('kname').value.trim(); if (!name) { $('kname').focus(); return; }
+    var start = ACT ? [] : Object.keys(REQ);   // pieces already ticked go into the new list
+    $('kmake').disabled = true; kstat('Creating…');
+    rpcT('shareCreate', [start, name, {}]).then(function (r) {
+      $('kmake').disabled = false; $('knewbox').classList.add('hide'); $('knew').classList.remove('hide');
+      if (!ACT) { REQ = {}; try { localStorage.setItem(RK, '{}'); } catch (e) {} }   // the ticked pieces moved into the client list
+      kfill(r.list, r.sid); kopen(r.sid);
+    }, function (e) { $('kmake').disabled = false; kstat(e.message); });
+  }
+  $('kmake').onclick = kmake;
+  $('kname').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); kmake(); } });
+  $('kshare').onclick = function () {
+    if (!ACT) return;
+    var url = shareUrl(ACT.sid), txt = shareText(url, ACT.label, ACT.pin);
+    if (navigator.share) { navigator.share({ title: 'Worth and Weight – pieces selected for you', text: txt }).catch(function () {}); return; }
+    window.open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank', 'noopener');
+  };
+  $('kedit').onclick = function () { if (ACT) openShare(Object.keys(REQ), ACT.label, ACT.prices, ACT.sid, ACT.pin); };
+  if (KARAN && !SID) {
+    $('kbar').classList.remove('hide');
+    rpcT('shareList', []).then(function (l) {
+      kfill(l); var last = ''; try { last = localStorage.getItem('ww_active_list') || ''; } catch (e) {}
+      if (last && l.some(function (x) { return x.sid === last; })) kopen(last);
+    }, function (e) { kstat(e.message); });
+  }
   $('dphoto').onclick = function () { if (CUR) { var id = CUR.i; $('dlg').close(); askPhotos([id]); } };
   $('pcancel').onclick = function () { $('pdlg').close(); };
   $('pform').addEventListener('submit', function (e) {
