@@ -176,11 +176,11 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   <footer>Jupiter Rain, Inc. · 580 Fifth Avenue, Floor 21, New York, NY 10036 · 212-754-4966<br>Wholesale to the trade. All pieces subject to prior sale. Prices in USD.</footer>
 </div>
 
-<div class="tray hide" id="tray" role="region" aria-label="Request list">
-  <div class="t"><b id="tn">0</b><span class="tl"> in your request list</span> <button type="button" id="tview" style="background:transparent;color:#E5D3A8;text-decoration:underline;padding:4px 6px;font-weight:600">View / remove</button></div>
+<div class="tray hide" id="tray" role="region" aria-label="Cart">
+  <div class="t"><b id="tn">0</b><span class="tl"> in your cart</span><span id="ttot"></span> <button type="button" id="tview" style="background:transparent;color:#E5D3A8;text-decoration:underline;padding:4px 6px;font-weight:600">View cart</button></div>
   <button type="button" class="clr" id="tclr">Clear</button>
   <button type="button" class="ghost" id="tphoto" style="padding:11px 16px">More photos</button>
-  <button type="button" class="wa" id="tsend">Send on WhatsApp</button>
+  <button type="button" class="wa" id="tsend">🛒 Checkout</button>
   <button type="button" class="ghost hide" id="tshare" style="padding:11px 16px">🔗 Share link</button>
   <button type="button" class="wa hide" id="kshare">Share with client</button>
   <button type="button" class="ghost hide" id="kedit" style="padding:11px 16px">Prices / PIN</button>
@@ -211,9 +211,21 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
 
 <dialog id="ldlg" aria-labelledby="ldt" style="width:min(480px,94vw)">
   <div style="padding:20px 18px 16px;display:flex;flex-direction:column;gap:10px">
-    <h2 id="ldt" style="margin:0;font:500 24px 'Cormorant Garamond',Georgia,serif">Your list</h2>
-    <div id="litems" style="max-height:55vh;overflow:auto;border:1px solid var(--line);border-radius:10px"></div>
-    <div style="display:flex;gap:8px;justify-content:space-between"><button type="button" class="ghost" id="lclear" style="padding:10px 16px">Remove all</button><button type="button" class="wa" id="ldone" style="background:var(--acc)">Done</button></div>
+    <h2 id="ldt" style="margin:0;font:500 24px 'Cormorant Garamond',Georgia,serif">Your cart</h2>
+    <div id="litems" style="max-height:40vh;overflow:auto;border:1px solid var(--line);border-radius:10px"></div>
+    <div id="lsum" style="display:flex;justify-content:space-between;font-size:15px;font-weight:600"></div>
+    <form id="lform" style="display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:10px" novalidate>
+      <label for="lwho" style="font-size:13px;font-weight:600">Your name and company</label>
+      <input id="lwho" maxlength="80" autocomplete="organization" required style="font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px">
+      <label for="lcon" style="font-size:13px;font-weight:600">Phone or email (to confirm your order)</label>
+      <input id="lcon" maxlength="80" autocomplete="tel" required style="font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px">
+      <label for="lnote" style="font-size:13px;font-weight:600">Note (optional)</label>
+      <input id="lnote" maxlength="300" placeholder="e.g. ship to…, pick up Friday" style="font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px">
+      <p class="fine" style="margin:0">This sends an order request. Jupiter Rain confirms availability and payment with you directly. Nothing is charged here.</p>
+      <button type="submit" class="wa" id="lgo" style="background:var(--acc)">Place order request</button>
+    </form>
+    <p id="lmsg" class="fine" role="status" style="margin:0"></p>
+    <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap"><button type="button" class="ghost" id="lclear" style="padding:10px 16px">Empty cart</button><button type="button" class="ghost" id="lwa" style="padding:10px 16px">Ask on WhatsApp instead</button><button type="button" class="ghost" id="ldone" style="padding:10px 16px">Keep shopping</button></div>
   </div>
 </dialog>
 
@@ -241,7 +253,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
       <div class="spec" id="dspec"></div>
       <div class="btns">
         <a class="wa" id="dwa" target="_blank" rel="noopener">Ask about this piece on WhatsApp</a>
-        <button type="button" class="ghost" id="dadd">Add to request list</button>
+        <button type="button" class="ghost" id="dadd">Add to cart</button>
         <button type="button" class="ghost" id="dphoto">Request more photos</button>
       </div>
       <p class="fine">Trade only. Subject to prior sale. Call or WhatsApp 212-754-4966.</p>
@@ -435,7 +447,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   function cardHtml(i) {
     var sub = [metalLine(i), i.g ? i.g + ' g' : ''].filter(String).join(' · ');
     return '<article class="pc" data-id="' + esc(i.i) + '"><div class="ph">' + photoHtml(i) + (isNew(i) ? '<span class="nw">New</span>' : '') +
-      '<button type="button" class="add" data-add="' + esc(i.i) + '" aria-pressed="' + !!REQ[i.i] + '" aria-label="Add SKU ' + esc(i.s) + ' to request list">' + (REQ[i.i] ? '✓' : '+') + '</button></div>' +
+      '<button type="button" class="add" data-add="' + esc(i.i) + '" aria-pressed="' + !!REQ[i.i] + '" aria-label="Add SKU ' + esc(i.s) + ' to cart">' + (REQ[i.i] ? '✓' : '+') + '</button></div>' +
       '<div class="bd"><span class="sku">SKU ' + esc(i.s) + '</span><span class="nm">' + esc(i.n) + '</span>' + (sub ? '<span class="dt">' + esc(sub) + '</span>' : '') +
       (i.st ? '<span class="dt">' + esc(i.st) + '</span>' : '') +
       '<span class="pr">' + (PRICES && i.p ? money(i.p) + (ratio(i) ? '<span class="gx">' + rLabel(i) + '</span>' : '') : '<small>Price on request</small>') + '</span></div></article>';
@@ -470,17 +482,21 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   function drawTray() {
     if (!ACT) Object.keys(REQ).forEach(function (id) { if (!byId(id)) delete REQ[id]; });
     var n = Object.keys(REQ).length; $('tn').textContent = n; $('tray').classList.toggle('hide', !n && !ACT);
-    $('tray').querySelector('.tl').textContent = ACT ? ' in ' + (ACT.label || 'this client') + '’s list' : ' in your request list';
+    var tot = cartTotal(); $('ttot').textContent = !ACT && tot ? ' · ' + money(tot) : '';
+    $('tview').textContent = ACT ? 'View / remove' : 'View cart';
+    $('tray').querySelector('.tl').textContent = ACT ? ' in ' + (ACT.label || 'this client') + '’s list' : ' in your cart';
     ['tsend', 'tphoto', 'tclr'].forEach(function (id) { $(id).classList.toggle('hide', !!ACT); });
     $('tshare').classList.add('hide');   // Karan uses the Client list bar instead
     $('kshare').classList.toggle('hide', !ACT); $('kedit').classList.toggle('hide', !ACT);
     [].forEach.call(document.querySelectorAll('[data-add]'), function (b) { var on = !!REQ[b.dataset.add]; b.setAttribute('aria-pressed', on); b.textContent = on ? '✓' : '+'; b.classList.toggle('act', !!ACT); });
-    if (CUR) $('dadd').textContent = ACT ? (REQ[CUR.i] ? '✓ In ' + (ACT.label || 'client') + '’s list' : 'Add to ' + (ACT.label || 'client') + '’s list') : (REQ[CUR.i] ? '✓ In your request list' : 'Add to request list');
+    if (CUR) $('dadd').textContent = ACT ? (REQ[CUR.i] ? '✓ In ' + (ACT.label || 'client') + '’s list' : 'Add to ' + (ACT.label || 'client') + '’s list') : (REQ[CUR.i] ? '✓ In your cart' : 'Add to cart');
   }
-  $('tsend').onclick = function () {
+  function cartTotal() { var t = 0; Object.keys(REQ).forEach(function (id) { var i = byId(id); if (i && PRICES && i.p) t += i.p; }); return t; }
+  function cartWa() {
     var lines = Object.keys(REQ).map(byId).filter(Boolean).map(function (i) { return '• SKU ' + i.s + ' – ' + i.n + (PRICES && i.p ? ' – ' + money(i.p) : ''); });
-    window.open(waLink('Hi Jupiter Rain, I would like to ask about these Worth and Weight pieces:\n' + lines.join('\n')), '_blank', 'noopener');
-  };
+    window.open(waLink('Hi Jupiter Rain, I would like to order these Worth and Weight pieces:\n' + lines.join('\n') + (cartTotal() ? '\nTotal: ' + money(cartTotal()) : '')), '_blank', 'noopener');
+  }
+  $('tsend').onclick = function () { openCart(true); };
   $('tclr').onclick = function () { REQ = {}; saveReq(); drawTray(); };
 
   /* ---------- request more photos (goes to the Jupiter Rain team's photo list) ---------- */
@@ -496,14 +512,37 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   /* ---------- the list: see it and remove pieces one by one ---------- */
   function drawList() {
     var ids = Object.keys(REQ);
-    $('ldt').textContent = 'Your list (' + ids.length + ')';
+    $('ldt').textContent = ACT ? (ACT.label || 'Client') + '’s list (' + ids.length + ')' : 'Your cart (' + ids.length + ')';
+    var tot = cartTotal(), unpriced = ids.filter(function (id) { var i = byId(id); return i && !(PRICES && i.p); }).length;
+    $('lsum').innerHTML = ids.length && !ACT ? '<span>' + ids.length + ' piece' + (ids.length === 1 ? '' : 's') + '</span><span>Total ' + (tot ? money(tot) : '') + (unpriced ? (tot ? ' + ' : '') + unpriced + ' on request' : '') + '</span>' : '';
+    $('lform').classList.toggle('hide', !!ACT || !ids.length); $('lwa').classList.toggle('hide', !!ACT || !ids.length);
     $('litems').innerHTML = ids.length ? ids.map(function (id) {
       var i = byId(id); if (!i) return '';
       return '<div class="li"><span>SKU ' + esc(i.s) + ' – ' + esc(String(i.n).slice(0, 70)) + '<small>' + (PRICES && i.p ? money(i.p) : '') + '</small></span><button type="button" data-lrm="' + esc(id) + '" aria-label="Remove SKU ' + esc(i.s) + '">Remove</button></div>';
-    }).join('') : '<div class="li"><span>Your list is empty.</span></div>';
+    }).join('') : '<div class="li"><span>Your cart is empty.</span></div>';
   }
-  $('tview').onclick = function () { drawList(); $('ldlg').showModal(); };
-  $('litems').onclick = function (e) { var b = e.target.closest('[data-lrm]'); if (!b) return; delete REQ[b.dataset.lrm]; saveReq(); drawTray(); drawList(); if (!Object.keys(REQ).length) $('ldlg').close(); };
+  function openCart(focus) {
+    $('lmsg').textContent = ''; $('lgo').disabled = false;
+    try { $('lwho').value = $('lwho').value || localStorage.getItem('ww_who') || ''; $('lcon').value = $('lcon').value || localStorage.getItem('ww_con') || ''; } catch (e) {}
+    drawList(); if (!$('ldlg').open) $('ldlg').showModal();
+    if (focus && !ACT) (!$('lwho').value ? $('lwho') : !$('lcon').value ? $('lcon') : $('lgo')).focus();
+  }
+  $('tview').onclick = function () { openCart(false); };
+  $('lwa').onclick = cartWa;
+  $('lform').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var who = $('lwho').value.trim(), con = $('lcon').value.trim(), ids = Object.keys(REQ);
+    if (!who) { $('lmsg').textContent = 'Please enter your name and company.'; $('lwho').focus(); return; }
+    if (!con) { $('lmsg').textContent = 'Please enter a phone number or email.'; $('lcon').focus(); return; }
+    try { localStorage.setItem('ww_who', who); localStorage.setItem('ww_con', con); } catch (x) {}
+    $('lgo').disabled = true; $('lmsg').textContent = 'Sending your order request…';
+    rpc('catOrder', [KEY, PASS, ids, who, con, $('lnote').value.trim()]).then(function (r) {
+      REQ = {}; saveReq(); drawTray(); $('lnote').value = '';
+      $('litems').innerHTML = '<div class="li"><span><b>Thank you – order request received.</b><small>' + r.n + ' piece' + (r.n === 1 ? '' : 's') + (r.total ? ' · ' + money(r.total) : '') + (r.gone ? ' · ' + r.gone + ' had just sold' : '') + '. Jupiter Rain will confirm with you shortly.</small></span></div>';
+      $('lsum').innerHTML = ''; $('lform').classList.add('hide'); $('lwa').classList.add('hide'); $('lmsg').textContent = '';
+    }, function (x) { $('lgo').disabled = false; $('lmsg').textContent = x.message; });
+  });
+  $('litems').onclick = function (e) { var b = e.target.closest('[data-lrm]'); if (!b) return; delete REQ[b.dataset.lrm]; saveReq(); drawTray(); drawList(); };
   $('lclear').onclick = function () { REQ = {}; saveReq(); drawTray(); $('ldlg').close(); };
   $('ldone').onclick = function () { $('ldlg').close(); };
   $('ldlg').addEventListener('click', function (e) { if (e.target === $('ldlg')) $('ldlg').close(); });
