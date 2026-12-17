@@ -8,7 +8,8 @@
  *  1. Each team (1-4 a day) uploads its order sheet in the morning; those orders are that team's night bag.
  *  2. A team files an order only once it is finished. NA items go in their own identical order bag (same order #)
  *     in the NA folder, which stays out of the safe. An order can be part NA. NA items always go back.
- *  3. Orders can be taken out of the folder to review items or an issue; they must be scanned back in.
+ *  3. Any order, or some of its items, can be pulled from any bag (any day, open or closed, team or NA bag) to review;
+ *     it must be scanned back in. The 7 PM alert also lists anything still out.
  *  4. A team bag closes when nothing of it is out to review. Unopened boxes carry over to the next day.
  *  5. The day closes when every bag is closed and the unopened boxes and NA bags are counted and match.
  *     Until it is closed, the next day's sheets can't be uploaded. 7 PM: Karan gets a phone alert if it's still open.
@@ -210,13 +211,22 @@ var MOD_UVB = (function () {
       log_(o.id, 'Unfiled', 'Back to unopened'); return after_(o.id + ' is back to unopened.');
     });
   }
-  function takeOut(id, why) {
+  /** Pull an order (or some of its items) out of ANY bag, any day, open or closed, to review.
+   *  count: items pulled (blank = the whole bag); bag: 'safe' | 'na' when the order has both. */
+  function takeOut(id, why, count, bag) {
     return lock_(function () {
       var o = need_(id);
-      if (o.status !== 'filed') throw new Error(o.id + ' isn\u2019t filed yet.');
-      if (o.outWhy) throw new Error(o.id + ' is already out (' + o.outWhy + ', ' + o.outBy + ').');
+      if (o.status !== 'filed') throw new Error(o.id + ' isn\u2019t filed yet. It\u2019s still an unopened box.');
+      if (o.outWhy) throw new Error(o.id + ' is already out (' + o.outWhy + ', ' + o.outBy + ' since ' + o.outAt + ').');
       if (o.retState === 'bin' || o.retState === 'urgent' || o.retState === 'shipped') throw new Error(o.id + ' was already pulled for return.');
-      o.outWhy = String(why || 'review').slice(0, 80); o.outBy = me_(); o.outAt = stamp_(); put_('Orders', o);
+      if (o.sortState === 'sorted' && !retNeed_(o)) throw new Error(o.id + ' already went to Sort; it isn\u2019t in a bag any more.');
+      var na = n_(o, 'na'), safe = base_(o), b = bag === 'na' ? 'na' : bag === 'safe' ? 'safe' : (safe === 0 ? 'na' : 'safe');
+      if (b === 'na' && !na) throw new Error(o.id + ' has no NA bag.');
+      if (b === 'safe' && !safe) throw new Error(o.id + ' is all NA; pull it from the NA bag.');
+      var inBag = b === 'na' ? na : safe, c = String(count == null ? '' : count).trim() === '' ? inBag : num_(count, -1);
+      if (c < 1 || c > inBag) throw new Error('The ' + (b === 'na' ? 'NA' : 'team') + ' bag of ' + o.id + ' holds ' + inBag + ' item' + (inBag === 1 ? '' : 's') + '. Pull 1 to ' + inBag + '.');
+      var what = (b === 'na' ? 'NA bag' : (na ? 'team bag' : 'bag')) + (c === inBag ? '' : ', ' + c + ' of ' + inBag + ' items');
+      o.outWhy = (String(why || 'review').trim().slice(0, 60) || 'review') + ' (' + what + ')'; o.outBy = me_(); o.outAt = stamp_(); put_('Orders', o);
       log_(o.id, 'Taken out', o.outWhy); return after_(o.id + ' taken out for ' + o.outWhy + '. Scan it back in when done.');
     });
   }
@@ -356,13 +366,14 @@ var MOD_UVB = (function () {
   /* ---------- 7 PM check ---------- */
   function nightCheck() {
     _cache = {};
-    var day = workDay_(), d = dayRow_(day);
-    if (!d || d.status === 'closed') return null;
-    var bags = read_('Bags').filter(function (b) { return b.day === day; }); if (!bags.length) return null;
+    var day = workDay_(), d = dayRow_(day), bags = read_('Bags').filter(function (b) { return b.day === day; });
+    var dayOpen = !!(d && d.status !== 'closed' && bags.length);
+    var out = read_('Orders').filter(function (o) { return o.outWhy; }).map(function (o) { return o.id + ' (' + o.outBy + ')'; });
+    if (!dayOpen && !out.length) return null;
     var open = bags.filter(function (b) { return b.status !== 'closed'; }).map(function (b) { return 'Team ' + b.team; });
-    var out = read_('Orders').filter(function (o) { return o.day === day && o.outWhy; }).map(function (o) { return o.id; });
-    var body = (open.length ? 'Open bags: ' + open.join(', ') + '. ' : 'All bags closed, counts not done. ') + (out.length ? 'Out to review: ' + out.join(', ') + '.' : '');
-    try { if (typeof MOD_PUSH !== 'undefined') MOD_PUSH._notify('Karan', [{ title: 'Unvault: ' + day + ' not closed', body: body, tag: 'uvb-night', url: 'unvault.html' }]); } catch (e) {}
+    var body = (dayOpen ? (open.length ? 'Open bags: ' + open.join(', ') + '. ' : 'All bags closed, counts not done. ') : '') + (out.length ? 'Still out to review: ' + out.join(', ') + '.' : '');
+    var title = dayOpen ? 'Unvault: ' + day + ' not closed' : 'Unvault: items still out to review';
+    try { if (typeof MOD_PUSH !== 'undefined') MOD_PUSH._notify('Karan', [{ title: title, body: body, tag: 'uvb-night', url: 'unvault.html' }]); } catch (e) {}
     return body;
   }
 
