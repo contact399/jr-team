@@ -189,7 +189,8 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     ['decide', 'Unsold – decide', function (i) { return i.decide; }],
     ['sold', 'Sold', function (i) { return i.status === 'sold'; }],
     ['pass', 'Not selling', function (i) { return i.status === 'pass'; }],
-    ['photo', '📸 Photo requests', function (i) { return !!i.photoReq && i.status !== 'sold'; }]
+    ['photo', '📸 Photo requests', function (i) { return !!i.photoReq && i.status !== 'sold'; }],
+    ['order', '🛒 Orders', function (i) { return !!i.orderBy && i.status !== 'sold'; }]
   ];
   function upd(it) { D.items = D.items.map(function (x) { return x.id === it.id ? it : x; }); draw(); }
   function load(r) { if (r) { D = r; if (r.msg) note(r.msg); } draw(); }
@@ -239,6 +240,8 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     else if (i.status === 'sold') a = btn('undo', 'Undo', 'btn ghost sm');
     else if (i.status === 'pass') a = btn('unpick', 'Move back', 'btn ghost sm');
     if (TAB === 'photo') a = btn('shoot', '📷 Take photos' + (i.photos ? ' (' + i.photos + ')' : ''), 'btn gold') + btn('pdone', 'No photos needed', 'btn ghost sm');
+    if (TAB === 'order') a = btn('sold', 'Mark sold', 'btn') + btn('odone', 'Done – clear order', 'btn ghost sm');
+    if (i.orderBy) tag = '<span class="pill bad">🛒 Ordered by ' + esc(i.orderBy) + (i.orderAt ? ' · ' + esc(i.orderAt) : '') + (i.orderNote ? ' · “' + esc(i.orderNote) + '”' : '') + '</span>' + tag;
     if (i.photoReq) tag = '<span class="pill bad">📸 Photos asked by ' + esc(i.photoReq) + (i.photoReqAt ? ' · ' + esc(i.photoReqAt) : '') + '</span>' + tag;
     return '<div class="card"><div class="it">' + img(i) + '<div class="t"><div class="nm">' + esc(i.title || i.name) + '</div>' +
       '<div class="m">' + esc(meta) + '</div>' + (i.link ? '<div><a class="ph" href="' + esc(i.link) + '" target="_blank" rel="noopener">View Unvault photos ↗</a></div>' : '') + '<div class="m"><b>SKU ' + esc(i.slug || i.id) + '</b>' + (i.path ? ' · <b>' + esc(i.path) + '</b>' : '') + (i.order ? ' · Order <b>' + esc(i.order) + '</b>' : '') + (i.sortAt ? ' · Sort in progress ' + esc(i.sortAt) : '') + (i.po ? ' · PO ' + esc(i.po) : '') + ' · ' + esc(bagOf(i)) + (i.selPath ? ' · Path <b>' + esc(i.selPath) + '</b>' : '') + (i.note ? ' · ' + esc(i.note) : '') + '</div>' + (tag ? '<div style="margin-top:4px">' + tag + '</div>' : '') + '</div>' +
@@ -408,12 +411,13 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     else if (act === 'again') go(run('decide', [id, 'again']));
     else if (act === 'return') go(run('decide', [id, 'return']));
     else if (act === 'sold') {
-      var to = prompt_('Sold to (dealer name)'); if (to == null) return;
+      var to = prompt_('Sold to (dealer name)', it.orderBy ? it.orderBy.split('; ')[0] : ''); if (to == null) return;
       var p = prompt_('Sold price (USD)', String(it.price)); if (p == null) return;
       go(run('sold', [id, to, p]).then(function (r) { note('Marked sold. Next: buy ' + r.id + ' from Unvault and invoice the dealer.'); return r; }));
     }
     else if (act === 'shoot') open(it);
     else if (act === 'pdone') go(run('photoDone', [id]));
+    else if (act === 'odone') go(run('orderDone', [id]));
   });
   function prompt_(q, d) { return window.prompt(q, d || ''); }
 
