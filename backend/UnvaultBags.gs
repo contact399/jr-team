@@ -182,7 +182,10 @@ var MOD_UVB = (function () {
     var bags = read_('Bags').filter(function (b) { return b.day === day; }).map(function (b) { return { team: b.team, status: b.status, closedAt: b.closedAt, closedBy: b.closedBy, noOrders: b.noOrders === 'yes' }; });
     var d = dayRow_(day);
     var od = openDays_().map(function (x) { var bs = read_('Bags').filter(function (b) { return b.day === x; }); return { day: x, bags: bs.length, open: bs.filter(function (b) { return b.status !== 'closed'; }).length }; });
-    return { me: me_(), karan: karan_(), today: today, day: day, blocked: false, openDays: od, dayStatus: d ? d.status : 'open',
+    var allBags = read_('Bags'), days = read_('Days').filter(function (x) { return allBags.some(function (b) { return b.day === x.day; }); })
+      .map(function (x) { var bs = allBags.filter(function (b) { return b.day === x.day; }); return { day: x.day, status: x.status === 'closed' ? 'closed' : 'open', open: bs.filter(function (b) { return b.status !== 'closed'; }).length }; })
+      .sort(function (p, q) { return (p.status === q.status ? 0 : p.status === 'open' ? -1 : 1) || (p.day < q.day ? 1 : -1); }).slice(0, 30);
+    return { me: me_(), karan: karan_(), today: today, day: day, blocked: false, openDays: od, days: days, dayStatus: d ? d.status : 'open',
              dayClosedAt: d ? d.closedAt : '', bags: bags, orders: list, teams: TEAMS,
              night: nightRows_().map(function (r) { return { key: r.key, label: r.label }; }) };   // places to count tonight (no numbers: a blind count)
   }
