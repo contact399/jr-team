@@ -11,7 +11,8 @@
  *  3. Any order, or some of its items, can be pulled from any bag (any day, open or closed, team or NA bag) to review;
  *     it must be scanned back in. The 7 PM alert also lists anything still out.
  *  4. A team bag closes when nothing of it is out to review. Unopened boxes carry over to the next day.
- *  5. The day closes when every bag is closed and the unopened boxes and NA bags are counted and match.
+ *  5. The day closes when every team bag is closed, nothing is out, and the night check matches: every place a bag
+ *     should be (each date folder, NA folders, Saturday bin, unopened boxes...) across ALL days is counted blind.
  *     Until it is closed, the next day's sheets can't be uploaded. 7 PM: Karan gets a phone alert if it's still open.
  *  6. Customer decides: accepted / declined / partial. Returns go to the Saturday bin (urgent: ship today),
  *     only from a closed bag. Kept items must be scanned out of the folder before they can go to Sort.
@@ -129,7 +130,8 @@ var MOD_UVB = (function () {
     var bags = read_('Bags').filter(function (b) { return b.day === day; }).map(function (b) { return { team: b.team, status: b.status, closedAt: b.closedAt, closedBy: b.closedBy, noOrders: b.noOrders === 'yes' }; });
     var d = dayRow_(day);
     return { me: me_(), karan: karan_(), today: today, day: day, blocked: day !== today, dayStatus: d ? d.status : 'open',
-             dayClosedAt: d ? d.closedAt : '', bags: bags, orders: list, teams: TEAMS };
+             dayClosedAt: d ? d.closedAt : '', bags: bags, orders: list, teams: TEAMS,
+             night: nightRows_().map(function (r) { return { key: r.key, label: r.label }; }) };   // places to count tonight (no numbers: a blind count)
   }
   function find(id) {
     var k = norm_(id), o = k && find_(k);
@@ -320,25 +322,58 @@ var MOD_UVB = (function () {
     });
   }
   /** boxes / naBags: what the person counted on the shelf and in the NA folder. */
-  function closeDay(boxes, naBags) {
+  /** Items still in an order's team bag (safe): not yet scanned out to Sort or pulled for return. */
+  function inSafe_(o) {
+    if (o.status !== 'filed') return 0;
+    var left = base_(o);
+    if (o.sortState !== 'folder') left -= n_(o, 'keep');
+    if (o.retState) left -= n_(o, 'ret');
+    return Math.max(0, left);
+  }
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function md_(day) { var p = String(day).split('-'); return MON[num_(p[1], 1) - 1] + ' ' + num_(p[2], 0); }
+  /** Night check: every place a bag should be tonight, across ALL days, with the orders the tracker expects there. */
+  function nightRows_() {
+    var rows = {}, add = function (key, label, sortKey, o) { (rows[key] = rows[key] || { key: key, label: label, s: sortKey, ids: [] }).ids.push(o.id); };
+    rows.box = { key: 'box', label: 'Unopened boxes on the shelf', s: '0', ids: [] };
+    rows.bin = { key: 'bin', label: 'Saturday returns bin', s: '8', ids: [] };
+    read_('Orders').forEach(function (o) {
+      if (o.status === 'unopened') { rows.box.ids.push(o.id); return; }
+      if (o.status !== 'filed' || o.outWhy) return;                       // out to review blocks the close on its own
+      if (inSafe_(o) > 0) add('f:' + o.day + ':' + o.team, md_(o.day) + ' \u00b7 Team ' + o.team + ' folder (safe)', '1' + o.day + o.team, o);
+      if (n_(o, 'na') > 0 && !o.retState) add('na:' + o.day, md_(o.day) + ' \u00b7 NA folder (not in safe)', '2' + o.day, o);
+      if (o.sortState === 'out') add('sortout', 'Scanned out, waiting to go to Sort', '7', o);
+      if (o.retState === 'bin') rows.bin.ids.push(o.id);
+      if (o.retState === 'urgent') add('urg', 'Urgent returns pulled, not shipped yet', '9', o);
+    });
+    return Object.keys(rows).map(function (k) { return rows[k]; }).sort(function (a, b) { return a.s < b.s ? -1 : a.s > b.s ? 1 : 0; });
+  }
+  /** counts: { <row key>: number counted } for every row of the night check. */
+  function closeDay(counts) {
+    if (!counts || typeof counts !== 'object') throw new Error('Refresh the page: the night check changed.');
     return lock_(function () {
       var day = workDay_(), bags = read_('Bags').filter(function (b) { return b.day === day; });
       var dr = dayRow_(day); if (dr && dr.status === 'closed') throw new Error(day + ' is already closed.');
       if (!bags.length) throw new Error('No team sheets for ' + day + ' yet.');
       var open = bags.filter(function (b) { return b.status !== 'closed'; });
       if (open.length) throw new Error('Close these bags first: ' + open.map(function (b) { return 'Team ' + b.team; }).join(', ') + '.');
+      var out = read_('Orders').filter(function (o) { return o.outWhy; });
+      if (out.length) throw new Error('Every bag must be back before the night check. Still out: ' + out.map(function (o) { return o.id + ' (' + o.outBy + ')'; }).join(', ') + '.');
+      var rows = nightRows_(), bad = [], missing = [];
+      rows.forEach(function (r) {
+        var c = String(counts[r.key] == null ? '' : counts[r.key]).trim();
+        if (c === '') { missing.push(r.label); return; }
+        if (num_(c, -1) !== r.ids.length) bad.push(r.label + ': you counted ' + c + ', the tracker has ' + r.ids.length + (r.ids.length ? ' (' + r.ids.join(', ') + ')' : '') + '.');
+      });
+      if (missing.length) throw new Error('Count these first: ' + missing.join('; ') + '.');
+      if (bad.length) { log_('', 'Night count mismatch', day + ': ' + bad.join(' ')); throw new Error(bad.join('\n') + '\nFind the difference, then count again.'); }
       var mine = read_('Orders').filter(function (o) { return o.day === day; });
-      var out = mine.filter(function (o) { return o.outWhy; });
-      if (out.length) throw new Error('Scan back in first: ' + out.map(function (o) { return o.id; }).join(', ') + '.');
-      var box = mine.filter(function (o) { return o.status === 'unopened'; }), na = mine.filter(function (o) { return o.status === 'filed' && n_(o, 'na') > 0; });
-      var cb = num_(boxes, -1), cn = num_(naBags, -1), bad = [];
-      if (cb !== box.length) bad.push('Unopened boxes: you counted ' + cb + ', the tracker has ' + box.length + (box.length ? ' (' + box.map(function (o) { return o.id; }).join(', ') + ')' : '') + '.');
-      if (cn !== na.length) bad.push('NA bags: you counted ' + cn + ', the tracker has ' + na.length + (na.length ? ' (' + na.map(function (o) { return o.id; }).join(', ') + ')' : '') + '.');
-      if (bad.length) { log_('', 'Count mismatch', day + ': ' + bad.join(' ')); throw new Error(bad.join(' ') + ' Find the difference, then try again.'); }
-      var d = ensureDay_(day); d.status = 'closed'; d.closedAt = stamp_(); d.closedBy = me_(); d.boxes = box.length; d.naBags = na.length; put_('Days', d);
-      log_('', 'Day closed', day + ': ' + (mine.length - box.length) + ' filed, ' + box.length + ' unopened carried over, ' + na.length + ' NA bags');
-      try { if (typeof MOD_PUSH !== 'undefined' && me_() !== 'Karan') MOD_PUSH._notify('Karan', [{ title: 'Unvault: ' + day + ' closed', body: (mine.length - box.length) + ' filed · ' + box.length + ' unopened carried over · ' + na.length + ' NA bags. Closed by ' + me_() + '.', tag: 'uvb-day', url: 'unvault.html' }]); } catch (e) {}
-      return after_(day + ' is closed. ' + box.length + ' unopened box' + (box.length === 1 ? ' carries' : 'es carry') + ' over to the next day.');
+      var box = rows.filter(function (r) { return r.key === 'box'; })[0].ids.length, naB = mine.filter(function (o) { return o.status === 'filed' && n_(o, 'na') > 0; }).length;
+      var total = rows.reduce(function (t, r) { return t + r.ids.length; }, 0);
+      var d = ensureDay_(day); d.status = 'closed'; d.closedAt = stamp_(); d.closedBy = me_(); d.boxes = box; d.naBags = naB; put_('Days', d);
+      log_('', 'Day closed', day + ': night check matched ' + rows.length + ' places, ' + total + ' bags/boxes (' + rows.map(function (r) { return r.label + ' ' + r.ids.length; }).join('; ') + ')');
+      try { if (typeof MOD_PUSH !== 'undefined' && me_() !== 'Karan') MOD_PUSH._notify('Karan', [{ title: 'Unvault: ' + day + ' closed', body: 'Night check matched: ' + total + ' bags/boxes in ' + rows.length + ' places, nothing out. Closed by ' + me_() + '.', tag: 'uvb-day', url: 'unvault.html' }]); } catch (e) {}
+      return after_(day + ' is closed. Every bag is accounted for (' + total + ' in ' + rows.length + ' places).');
     });
   }
 
