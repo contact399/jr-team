@@ -83,6 +83,16 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 </dialog>
 
 
+<dialog id="dLink" aria-labelledby="dLinkH">
+  <div class="dh"><h2 id="dLinkH">Link this bag</h2><button class="btn ghost sm" type="button" id="bLkX">Cancel</button></div>
+  <div class="db">
+    <p class="hint">This bag’s barcode (<span id="lkCode" style="font-family:monospace"></span>) isn’t linked yet. Type or pick the order # printed on the bag. After this, scanning the bag finds the order.</p>
+    <div class="fld"><label for="lkId">Order # (or start typing the customer)</label><input id="lkId" list="lkList" autocomplete="off" autocapitalize="characters"><datalist id="lkList"></datalist></div>
+    <p class="hint" id="lkMsg" style="color:var(--bad)"></p>
+    <div class="row"><button class="btn" type="button" id="bLkGo">Link and continue</button></div>
+  </div>
+</dialog>
+
 <script>
 (function () {
   var RV = { id: '', why: '' }, LOG = null, D = null, TAB = (location.hash === '#review' ? 'review' : '') || sessionStorage.getItem('uvb_tab') || 'bags', TEAM = sessionStorage.getItem('uvb_team') || '', UP = { team: '', list: [], name: '' }, FOUND = null, PRINT_NA = '';
@@ -154,12 +164,38 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/></svg></button>' +
       (btnText ? '<button class="btn" type="button" data-go="' + id + '">' + esc(btnText) + '</button>' : '') + '</div></div>';
   }
+  function isCode(v) { var c = String(v || '').trim().toLowerCase().replace(/^.*[\/=]/, ''); return c.length >= 12 && /^[0-9a-f-]+$/.test(c) && /-/.test(c) ? c : ''; }
+  function byCode(c) { return (D.orders || []).filter(function (o) { return o.code === c; })[0] || null; }
+  /* A bag's barcode holds Unvault's long ID, not the order #: linked once, then every scan finds the order. */
+  function linkDialog(code, then) {
+    var dlg = $('dLink'), cands = (D.orders || []).filter(function (o) { return !o.code && !o.done; })
+      .sort(function (a, b) { return (a.day === D.day ? 0 : 1) - (b.day === D.day ? 0 : 1) || (a.team === TEAM ? 0 : 1) - (b.team === TEAM ? 0 : 1) || String(a.customer).localeCompare(String(b.customer)); });
+    $('lkCode').textContent = code;
+    $('lkList').innerHTML = cands.map(function (o) { return '<option value="' + esc(o.id) + '">' + esc(o.id + ' \u00b7 ' + (o.customer || '') + ' \u00b7 Team ' + o.team) + '</option>'; }).join('');
+    $('lkId').value = ''; dlg.showModal(); setTimeout(function () { $('lkId').focus(); }, 50);
+    $('bLkX').onclick = function () { dlg.close(); };
+    $('bLkGo').onclick = function () {
+      var id = norm($('lkId').value); if (!id) { $('lkMsg').textContent = 'Type or pick the order # on this bag.'; return; }
+      var b = this; b.disabled = true;
+      run('linkCode', [code, id]).then(function (r) { b.disabled = false; dlg.close(); D = r; note(r.msg); draw(); then(r.linked); },
+        function (e) { b.disabled = false; $('lkMsg').textContent = e.message; });
+    };
+  }
   function wireScan(id, fn) {
     var inp = $(id); if (!inp) return;
-    var go = function () { var v = norm(inp.value); if (!v) { note('Scan or type an order #.', 'bad'); return; } inp.value = v; fn(v, inp); };
+    var go = function () {
+      var raw = inp.value, c = isCode(raw);
+      if (c) {                                                  // scanned a bag barcode
+        var o = byCode(c);
+        if (o) { inp.value = o.id; fn(o.id, inp); return; }
+        linkDialog(c, function (oid) { var el = $(id) || inp; el.value = oid; fn(oid, el); });
+        return;
+      }
+      var v = norm(raw); if (!v) { note('Scan or type an order #.', 'bad'); return; } inp.value = v; fn(v, inp);
+    };
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(); } });
     var b = document.querySelector('[data-go="' + id + '"]'); if (b) b.onclick = go;
-    var c = document.querySelector('[data-cam="' + id + '"]'); if (c) c.onclick = function () { camera(function (v) { inp.value = norm(v) || v; go(); }); };
+    var c = document.querySelector('[data-cam="' + id + '"]'); if (c) c.onclick = function () { camera(function (v) { inp.value = isCode(v) ? v : (norm(v) || v); go(); }); };
   }
   var QR = null;
   function camera(done) {
@@ -189,9 +225,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function printFolder(team) {
     var b = bag(team), os = dayOrders().filter(function (o) { return o.team === team; }).sort(function (a, c) { return a.id < c.id ? -1 : 1; });
     var inF = os.filter(function (o) { return o.status === 'filed'; }), un = os.filter(function (o) { return o.status === 'unopened'; });
-    var i = 0, rows = inF.map(function (o) { return [String(++i), o.id, o.customer || '', String(base(o)), n(o.na) ? o.na + ' in NA folder' : '', o.outWhy ? 'OUT: ' + o.outWhy + ' (' + o.outBy + ')' : '']; });
+    var i = 0, rows = inF.map(function (o) { return [String(++i), o.id, o.customer || '', o.expItems === '' || o.expItems == null ? '0 declared' : String(o.expItems), String(base(o)), n(o.na) ? o.na + ' in NA folder' : '', o.outWhy ? 'OUT: ' + o.outWhy + ' (' + o.outBy + ')' : '']; });
     printSheet('Night folder \u00b7 Team ' + team + ' \u00b7 ' + nice(D.day), (b && b.status === 'closed' ? 'Closed ' + (b.closedAt || '').slice(11) + ' by ' + b.closedBy : 'Bag still open') + ' \u00b7 goes in the safe',
-      ['#', 'Order #', 'Customer', 'Items in this bag', 'NA', 'Note'], rows,
+      ['#', 'Order #', 'Customer', 'List', 'Items in this bag', 'NA', 'Note'], rows,
       inF.length + ' order bags in this folder.' + (un.length ? '\nNot in this folder (unopened boxes, carry over): ' + un.map(function (o) { return o.id; }).join(', ') : ''));
   }
   function printNaFolder() {
@@ -376,7 +412,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if (PRINT_NA) h += '<div class="msg na" style="background:var(--na-soft);color:var(--na)">' + esc(PRINT_NA) + ' has NA items: they go in their own order bag with the same order #, into the NA folder (not the safe).</div>';
     if (open) {
       h += '<div class="card"><div class="row">' + scanBox('fId', 'Finished order #', '') +
-        '<div class="fld small"><label for="fItems">Items</label><input id="fItems" inputmode="numeric"></div>' +
+        '<div class="fld small"><label for="fItems">Exact items</label><input id="fItems" inputmode="numeric"></div>' +
         '<div class="fld small"><label for="fNa">NA items</label><input id="fNa" inputmode="numeric" placeholder="0"></div></div>' +
         '<div class="row" style="margin-top:8px"><button class="btn" type="button" id="bFile">File order</button><button class="btn ghost" type="button" id="bFileNa">Whole order is NA</button></div>' +
         '<p class="hint" style="margin-top:8px">NA items go in their own identical order bag (same order #) in the NA folder, which stays out of the safe. The rest stay in the original bag in Team ' + esc(TEAM) + '\u2019s folder.</p></div>';
@@ -389,7 +425,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       if (o.status === 'unopened' && open) a = '<button class="btn ghost sm" type="button" data-pick="' + esc(o.id) + '">File…</button><button class="btn ghost sm" type="button" data-rm="' + esc(o.id) + '" aria-label="Take ' + esc(o.id) + ' off the sheet">Not ours</button>';
       else if (o.outWhy) a = '<button class="btn sm" type="button" data-back="' + esc(o.id) + '">Scan back in</button>';
       else if (o.status === 'filed' && !o.retState) a = '<button class="btn ghost sm" type="button" data-out="' + esc(o.id) + '">Take out</button>' + (open ? '<button class="btn ghost sm" type="button" data-unfile="' + esc(o.id) + '">Undo</button>' : '');
-      h += '<tr><td class="id">' + esc(o.id) + (o.kit === 'yes' ? ' ' + pill('Kit', 'info') : '') + cust(o) + '</td><td>' + (o.items ? esc(o.items) : (o.status === 'unopened' ? '<span class="cu">count at intake</span>' : '')) + (n(o.na) ? ' (' + o.na + ' NA)' : '') + '</td><td>' + pill(w[0], w[1]) + '</td><td><div class="acts">' + a + '</div></td></tr>';
+      h += '<tr><td class="id">' + esc(o.id) + (o.kit === 'yes' ? ' ' + pill('Kit', 'info') : '') + cust(o) + '</td><td>' + (o.items ? esc(o.items) : (o.status === 'unopened' ? '<span class="cu">count at intake</span>' : '')) + (o.status === 'filed' && n(o.expItems) > 0 && n(o.items) !== n(o.expItems) ? ' ' + pill((n(o.items) > n(o.expItems) ? '+' : '') + (n(o.items) - n(o.expItems)) + ' vs list', 'warn') : '') + (n(o.na) ? ' (' + o.na + ' NA)' : '') + '</td><td>' + pill(w[0], w[1]) + '</td><td><div class="acts">' + a + '</div></td></tr>';
     });
     if (!os.length) h += '<tr><td colspan="4" class="empty">No orders on Team ' + esc(TEAM) + '\u2019s sheet.</td></tr>';
     h += '</tbody></table></div>';
@@ -565,15 +601,22 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     /* bags */
     on('[data-team]', function (b) { TEAM = b.dataset.team; sessionStorage.setItem('uvb_team', TEAM); PRINT_NA = ''; note(''); draw(); });
     if ($('fId')) {
-      var pre = function (v) { var o = byId(v); $('fItems').value = o && o.items ? o.items : ''; if (o && !o.items) { note(o.id + (o.customer ? ' (' + o.customer + ')' : '') + ': 0 declared. Count the items at intake and type the number.', 'warn'); $('fItems').focus(); } else $('fNa').focus(); };
+      var pre = function (v) {                                   // exact count is typed at filing; the list number is only a hint
+        var o = byId(v), f = $('fItems'); f.value = ''; f.placeholder = o && n(o.expItems) ? 'list: ' + o.expItems : 'count';
+        if (o) note(o.id + (o.customer ? ' \u00b7 ' + o.customer : '') + ' \u00b7 ' + (n(o.expItems) ? 'Unvault list: ' + o.expItems + ' items' : '0 declared') + '. Count the items and type the exact number.', 'info');
+        f.focus();
+      };
       wireScan('fId', pre);
-      $('fId').addEventListener('change', function () { var o = byId(this.value); if (o && o.items && !$('fItems').value) $('fItems').value = o.items; });
-      var file = function (na) { var id = norm($('fId').value); if (!id) { note('Scan or type the order #.', 'bad'); return; } act(na === 'all' ? $('bFileNa') : $('bFile'), 'fileOrder', [id, TEAM, $('fItems').value, na === 'all' ? 'all' : $('fNa').value], function (r) { if (!r.printNa) PRINT_NA = ''; }); };
+      $('fId').addEventListener('change', function () { var o = byId(this.value); $('fItems').placeholder = o && n(o.expItems) ? 'list: ' + o.expItems : 'count'; });
+      var file = function (na) { var id = norm($('fId').value); if (!id) { note('Scan or type the order #.', 'bad'); return; }
+        var oo = byId(id), exp = oo ? n(oo.expItems) : 0, got = n($('fItems').value);
+        if (oo && exp > 0 && got > 0 && got !== exp && !confirm(id + ': Unvault\u2019s list says ' + exp + ' item' + (exp === 1 ? '' : 's') + ', you counted ' + got + '. File it with ' + got + '?')) return;
+        act(na === 'all' ? $('bFileNa') : $('bFile'), 'fileOrder', [id, TEAM, $('fItems').value, na === 'all' ? 'all' : $('fNa').value], function (r) { if (!r.printNa) PRINT_NA = ''; }); };
       $('bFile').onclick = function () { file(); }; $('bFileNa').onclick = function () { file('all'); };
       $('fNa').addEventListener('keydown', function (e) { if (e.key === 'Enter') file(); });
       setTimeout(function () { $('fId') && $('fId').focus(); }, 50);
     }
-    on('[data-pick]', function (b) { var o = byId(b.dataset.pick); $('fId').value = o.id; $('fItems').value = o.items || ''; $('fNa').value = ''; $('fItems').focus(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+    on('[data-pick]', function (b) { var o = byId(b.dataset.pick); $('fId').value = o.id; $('fItems').value = ''; $('fItems').placeholder = n(o.expItems) ? 'list: ' + o.expItems : 'count'; $('fNa').value = ''; $('fItems').focus(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
     on('[data-rm]', function (b) { if (confirm('Take ' + b.dataset.rm + ' off Team ' + TEAM + '\u2019s sheet?')) act(b, 'removeOrder', [b.dataset.rm]); });
     on('[data-unfile]', function (b) { act(b, 'unfile', [b.dataset.unfile]); });
     on('[data-back]', function (b) { act(b, 'backIn', [b.dataset.back], function () { if (TAB === 'find' && FOUND && FOUND.order) openOrder(FOUND.order.id); }); });
