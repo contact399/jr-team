@@ -106,11 +106,20 @@ var MOD_UVB = (function () {
   /* ---------- the day ---------- */
   function bag_(day, team) { return read_('Bags').filter(function (b) { return b.day === day && b.team === team; })[0] || null; }
   function dayRow_(day) { return read_('Days').filter(function (d) { return d.day === day; })[0] || null; }
-  /** The day being worked: the oldest day that has bags and isn't closed, else today. */
-  function workDay_() {
-    var open = read_('Days').filter(function (d) { return d.status !== 'closed'; }).map(function (d) { return d.day; }).sort();
-    return open.length ? open[0] : today_();
+  /** Days can stay open side by side (Karan, Dec 17: a new day's sheets can go up before the last day is closed).
+   *  The page says which open day it's working on (_pick); otherwise the newest open day that has bags, else today. */
+  var _pick = '';
+  function openDays_() {
+    var bags = read_('Bags');
+    return read_('Days').filter(function (d) { return d.status !== 'closed' && bags.some(function (b) { return b.day === d.day; }); })
+      .map(function (d) { return d.day; }).sort();
   }
+  function workDay_() {
+    var open = openDays_();
+    if (_pick && dayRow_(_pick)) return _pick;
+    return open.length ? open[open.length - 1] : today_();
+  }
+  function pickDay(day) { _pick = /^\d{4}-\d{2}-\d{2}$/.test(String(day || '')) ? String(day) : ''; }
   function ensureDay_(day) { var d = dayRow_(day); if (!d) d = put_('Days', { day: day, status: 'open' }); return d; }
   function bagClosed_(o) { var b = bag_(o.day, o.team); return !!(b && b.status === 'closed'); }
   function find_(id) { return read_('Orders').filter(function (o) { return o.id === id; })[0] || null; }
@@ -172,7 +181,8 @@ var MOD_UVB = (function () {
     var list = orders.filter(function (o) { return o.day === day || !done_(o); }).map(lite_);
     var bags = read_('Bags').filter(function (b) { return b.day === day; }).map(function (b) { return { team: b.team, status: b.status, closedAt: b.closedAt, closedBy: b.closedBy, noOrders: b.noOrders === 'yes' }; });
     var d = dayRow_(day);
-    return { me: me_(), karan: karan_(), today: today, day: day, blocked: false, dayStatus: d ? d.status : 'open',
+    var od = openDays_().map(function (x) { var bs = read_('Bags').filter(function (b) { return b.day === x; }); return { day: x, bags: bs.length, open: bs.filter(function (b) { return b.status !== 'closed'; }).length }; });
+    return { me: me_(), karan: karan_(), today: today, day: day, blocked: false, openDays: od, dayStatus: d ? d.status : 'open',
              dayClosedAt: d ? d.closedAt : '', bags: bags, orders: list, teams: TEAMS,
              night: nightRows_().map(function (r) { return { key: r.key, label: r.label }; }) };   // places to count tonight (no numbers: a blind count)
   }
@@ -249,9 +259,8 @@ var MOD_UVB = (function () {
     var today = today_(), d0 = String(day || '').trim() || today;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d0)) throw new Error('Pick the order date (the date on the bags).');
     if (d0 > today) throw new Error(md_(d0) + ' is in the future. Check the order date.');
-    var earlier = read_('Days').filter(function (r) { return r.status !== 'closed' && r.day < d0 && read_('Bags').some(function (b) { return b.day === r.day; }); });
-    if (earlier.length) throw new Error('Close out ' + md_(earlier[0].day) + ' first (Close the day tab). The ' + md_(d0) + ' list opens after that.');
     var d = ensureDay_(d0); if (d.status === 'closed') throw new Error(md_(d0) + ' is already closed.');
+    _pick = d0;                                          // show the day just loaded
     return d0;
   }
   function sumMsg_(r) { return 'Team ' + r.team + ': ' + r.added + ' order' + (r.added === 1 ? '' : 's') + ' added' + (r.carried ? ', ' + r.carried + ' carried over from earlier' : ''); }
@@ -298,7 +307,7 @@ var MOD_UVB = (function () {
     team = team_(team);
     return lock_(function () {
       var o = need_(id), day = workDay_();
-      if (o.day !== day || o.team !== team) throw new Error(o.id + (o.day === day ? ' belongs in Team ' + o.team + '\u2019s bag, not Team ' + team + '\u2019s. Hand it to Team ' + o.team + '.' : ' is on ' + o.day + ' Team ' + o.team + ', not today\u2019s Team ' + team + '. Check it in Find order.'));
+      if (o.day !== day || o.team !== team) throw new Error(o.id + (o.day === day ? ' belongs in Team ' + o.team + '\u2019s bag, not Team ' + team + '\u2019s. Hand it to Team ' + o.team + '.' : ' is on the ' + md_(o.day) + ' Team ' + o.team + ' sheet. Switch to ' + md_(o.day) + ' at the top of the page to file it.'));
       if (o.status === 'filed') throw new Error(o.id + ' is already filed.');
       if (bagClosed_(o)) throw new Error('Team ' + team + '\u2019s bag is closed.');
       var it = num_(items, 0), n = na === 'all' ? it : num_(na, 0);   // exact count, typed at filing (the list is only a guide)
@@ -633,21 +642,41 @@ var MOD_UVB = (function () {
     });
   }
 
+  /** Remove a trial day completely (its orders, bags, day row and review rows). Karan only; the page asks him to type the date. */
+  function clearDay(day) {
+    if (!karan_()) throw new Error('Only Karan can remove a day.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(day))) throw new Error('Date as YYYY-MM-DD.');
+    return lock_(function () {
+      var gone = 0;
+      [['Orders', 'day'], ['Bags', 'day'], ['Days', 'day'], ['Reviews', 'day']].forEach(function (t) {
+        var rows = read_(t[0]).filter(function (r) { return r[t[1]] === day; }).map(function (r) { return r._row; }).sort(function (a, b) { return b - a; });
+        if (t[0] === 'Orders') gone = rows.length;
+        rows.forEach(function (r) { sh_(t[0]).deleteRow(r); });
+      });
+      _cache = {}; _pick = '';
+      log_('', 'Trial day removed', md_(day) + ': ' + gone + ' orders removed by Karan');
+      return after_(md_(day) + ' removed (' + gone + ' orders). It was a trial.');
+    });
+  }
+
   /* ---------- 7 PM check ---------- */
   function nightCheck() {
-    _cache = {};
-    var day = workDay_(), d = dayRow_(day), bags = read_('Bags').filter(function (b) { return b.day === day; });
-    var dayOpen = !!(d && d.status !== 'closed' && bags.length);
+    _cache = {}; _pick = '';
+    var days = openDays_(), parts = [];
+    days.forEach(function (day) {
+      var open = read_('Bags').filter(function (b) { return b.day === day && b.status !== 'closed'; }).map(function (b) { return 'Team ' + b.team; });
+      parts.push(md_(day) + ': ' + (open.length ? 'open bags ' + open.join(', ') : 'all bags closed, counts not done'));
+    });
+    var dayOpen = days.length > 0;
     var out = read_('Orders').filter(function (o) { return o.outWhy; }).map(function (o) { return o.id + ' (' + o.outBy + ')'; });
     if (!dayOpen && !out.length) return null;
-    var open = bags.filter(function (b) { return b.status !== 'closed'; }).map(function (b) { return 'Team ' + b.team; });
-    var body = (dayOpen ? (open.length ? 'Open bags: ' + open.join(', ') + '. ' : 'All bags closed, counts not done. ') : '') + (out.length ? 'Still out to review: ' + out.join(', ') + '.' : '');
-    var title = dayOpen ? 'Unvault: ' + day + ' not closed' : 'Unvault: items still out to review';
+    var body = (dayOpen ? parts.join('. ') + '. ' : '') + (out.length ? 'Still out to review: ' + out.join(', ') + '.' : '');
+    var title = dayOpen ? 'Unvault: ' + days.map(md_).join(', ') + ' not closed' : 'Unvault: items still out to review';
     try { if (typeof MOD_PUSH !== 'undefined') MOD_PUSH._notify('Karan', [{ title: title, body: body, tag: 'uvb-night', url: 'unvault.html' }]); } catch (e) {}
     return body;
   }
 
-  return { boot: boot, find: find, linkCode: linkCode, importCodes: importCodes, takeFor: takeFor, undoTake: undoTake, moveDay: moveDay, shipAll: shipAll, folders: folders, folder: folder, outs: outs, reviewLog: reviewLog, upload: upload, uploadAll: uploadAll, removeOrder: removeOrder, assignCarry: assignCarry, fileOrder: fileOrder, unfile: unfile,
+  return { boot: boot, find: find, clearDay: clearDay, _pickDay: pickDay, linkCode: linkCode, importCodes: importCodes, takeFor: takeFor, undoTake: undoTake, moveDay: moveDay, shipAll: shipAll, folders: folders, folder: folder, outs: outs, reviewLog: reviewLog, upload: upload, uploadAll: uploadAll, removeOrder: removeOrder, assignCarry: assignCarry, fileOrder: fileOrder, unfile: unfile,
            takeOut: takeOut, backIn: backIn, closeBag: closeBag, noOrders: noOrders, reopenBag: reopenBag, closeDay: closeDay,
            decide: decide, setUrgent: setUrgent, pullReturn: pullReturn, shipped: shipped, scanOut: scanOut, toSort: toSort,
            _norm: norm_, _night: nightCheck, _ss: ss_, _who: WHO };
@@ -655,7 +684,7 @@ var MOD_UVB = (function () {
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_UVB_MOD_ = { who: MOD_UVB._who,
-  pub: ['boot', 'find', 'linkCode', 'importCodes', 'takeFor', 'undoTake', 'moveDay', 'shipAll', 'folders', 'folder', 'outs', 'reviewLog', 'upload', 'uploadAll', 'removeOrder', 'assignCarry', 'fileOrder', 'unfile', 'takeOut', 'backIn', 'closeBag', 'noOrders', 'reopenBag',
+  pub: ['boot', 'find', 'clearDay', 'linkCode', 'importCodes', 'takeFor', 'undoTake', 'moveDay', 'shipAll', 'folders', 'folder', 'outs', 'reviewLog', 'upload', 'uploadAll', 'removeOrder', 'assignCarry', 'fileOrder', 'unfile', 'takeOut', 'backIn', 'closeBag', 'noOrders', 'reopenBag',
         'closeDay', 'decide', 'setUrgent', 'pullReturn', 'shipped', 'scanOut', 'toSort'] };
 JR_MODS.uvbags = JR_UVB_MOD_;
 var JR_route_before_uvb_ = JR_route_;
@@ -663,6 +692,8 @@ JR_route_ = function (q) {
   JR_MODS.uvbags = JR_UVB_MOD_;
   if (q && String(q.m || '') === 'uvbags') {
     var f = String(q.f || ''), a = Array.isArray(q.a) ? q.a : [];
+    MOD_UVB._pickDay('');
+    if (f === 'withDay') { MOD_UVB._pickDay(a[0]); f = String(a[1] || ''); a = Array.isArray(a[2]) ? a[2] : []; }   // the open day the page is working on
     if (JR_UVB_MOD_.pub.indexOf(f) < 0) throw new Error('Unknown action.');
     var name = q.t ? MOD_TASKS._who(String(q.t)) : null;
     if (!name) return { __auth: true };

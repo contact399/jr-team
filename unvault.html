@@ -96,7 +96,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 <script>
 (function () {
   var FOLD = { list: null, open: '', orders: null }, RV = { id: '', why: '' }, LOG = null, D = null, TAB = (location.hash === '#review' ? 'review' : '') || sessionStorage.getItem('uvb_tab') || 'bags', TEAM = sessionStorage.getItem('uvb_team') || '', UP = { team: '', list: [], name: '' }, FOUND = null, PRINT_NA = '';
-  var run = function (f, a) { return JR.rpc('uvbags', f, a || []); };
+  var DAY = sessionStorage.getItem('uvb_day') || '';            // which open day this screen works on ('' = newest)
+  var run = function (f, a) { return JR.rpc('uvbags', 'withDay', [DAY, f, a || []]); };
   var $ = function (id) { return document.getElementById(id); };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function note(t, k) { $('note').innerHTML = t ? '<div class="msg ' + (k || 'ok') + '">' + esc(t) + '</div>' : ''; }
@@ -126,7 +127,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     }, function (e) { note(e.message, 'bad'); if (btn) { btn.disabled = false; btn.innerHTML = btn.dataset.t; } });
   }
   function boot() {
-    run('boot').then(function (r) { if (r && r.__auth) { JR.signOut(); return; } D = r; draw(); }, function (e) { $('sub').textContent = ''; note(e.message, 'bad'); });
+    run('boot').then(function (r) { if (r && r.__auth) { JR.signOut(); return; } D = r; keepDay(); draw(); }, function (e) { $('sub').textContent = ''; note(e.message, 'bad'); });
   }
 
   /* ---------- order helpers ---------- */
@@ -329,7 +330,11 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function draw() {
     if (!D) return;
     var c = counts();
-    $('sub').textContent = 'Working day: ' + nice(D.day) + (D.dayStatus === 'closed' ? ' · closed ' + (D.dayClosedAt || '').slice(11) : ' · open') + ' · ' + D.me;
+    keepDay();
+    var od = D.openDays || [];
+    $('sub').innerHTML = esc('Working day: ' + nice(D.day) + (D.dayStatus === 'closed' ? ' · closed ' + (D.dayClosedAt || '').slice(11) : ' · open') + ' · ' + D.me) +
+      (od.length > 1 || (od.length && od[0].day !== D.day) ? '<div class="row" style="gap:6px;margin-top:6px">' + od.map(function (x) {
+        return '<button class="btn ' + (x.day === D.day ? '' : 'ghost ') + 'sm" type="button" data-day="' + esc(x.day) + '">' + esc(nice(x.day)) + (x.open ? ' \u00b7 ' + x.open + ' bag' + (x.open === 1 ? '' : 's') + ' open' : ' \u00b7 count not done') + '</button>'; }).join('') + '</div>' : '');
     var tb = $('tabs'); tb.innerHTML = '';
     TABS.forEach(function (t) {
       var b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', TAB === t[0]);
@@ -342,6 +347,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     v.innerHTML = TAB === 'sheets' ? vSheets() : TAB === 'bags' ? vBags() : TAB === 'day' ? vDay() : TAB === 'review' ? vReview() : TAB === 'find' ? vFind() : vReturns();
     wire();
   }
+  function keepDay() { if (D && D.day) { DAY = D.day; sessionStorage.setItem('uvb_day', DAY); } }
   function blockedMsg() {
     return false ? '<div class="msg bad">' + esc(nice(D.day)) + ' isn\u2019t closed yet. Finish it on Close the day; today\u2019s sheets open after that.</div>' : '';
   }
@@ -540,6 +546,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   /* 3 · Close the day */
   function vDay() {
     var h = '', closed = D.dayStatus === 'closed';
+    if (D.karan && !closed) h += '<p class="hint" style="text-align:right;margin:0 0 6px"><button class="btn ghost sm" type="button" id="bClear">Remove ' + esc(nice(D.day)) + ' (trial day)</button></p>';
     h += '<div class="card"><h2>Close out ' + esc(nice(D.day)) + '</h2><p class="hint">The day closes when every team\u2019s bag is closed, nothing is out to review, and the night check matches. If it\u2019s still open at 7 PM, Karan gets an alert. The next day\u2019s sheets can\u2019t be uploaded until this day is closed.</p>';
     h += '<div class="tw"><table><thead><tr><th>Team</th><th>Filed</th><th>Unopened</th><th>Status</th></tr></thead><tbody>';
     D.teams.forEach(function (t) {
@@ -743,6 +750,12 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if ($('bPrF')) $('bPrF').onclick = function () { printFolder(TEAM); };
     if ($('bPrNa')) $('bPrNa').onclick = printNaFolder;
     on('[data-prf]', function (b) { printFolder(b.dataset.prf); });
+    on('[data-day]', function (b) { DAY = b.dataset.day; sessionStorage.setItem('uvb_day', DAY); UP.day = ''; TEAM = ''; boot(); });
+    if ($('bClear')) $('bClear').onclick = function () {
+      var t = prompt('This deletes every order, bag and count for ' + nice(D.day) + '. Type the date ' + D.day + ' to confirm.');
+      if (t === null) return; if (t.trim() !== D.day) { note('Not removed: the date didn\u2019t match.', 'bad'); return; }
+      var dd = D.day; DAY = ''; sessionStorage.removeItem('uvb_day'); act(this, 'clearDay', [dd]);
+    };
     /* day */
     on('[data-none]', function (b) { act(b, 'noOrders', [b.dataset.none]); });
     if ($('bDay')) $('bDay').onclick = function () {
