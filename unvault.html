@@ -60,6 +60,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .dh{display:flex;align-items:center;gap:8px;padding:14px 14px 4px}.dh h2{margin:0;font:600 21px "Cormorant Garamond",Georgia,serif;flex:1}
 .db{padding:0 14px 16px}
 #cam{width:100%;min-height:240px;background:#000;border-radius:10px;overflow:hidden}
+.cu{font-weight:400;font-size:12px;color:var(--muted);white-space:normal}
 .hist{font-size:13px;margin:0;padding-left:18px}.hist li{margin:2px 0}
 .sec{font:700 12px "Public Sans",sans-serif;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:16px 2px 6px}
 @media (prefers-reduced-motion:reduce){.spin{animation:none}}
@@ -139,6 +140,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if (!o.decision) return 'Waiting on customer';
     return o.decision === 'partial' ? 'Partial: keeps ' + o.keep + ', ' + o.ret + ' back' : o.decision === 'accepted' ? 'Accepted' : 'Declined';
   }
+  function cust(o) { return o && o.customer ? '<div class="cu">' + esc(o.customer) + '</div>' : ''; }
   function pill(t, k) { return '<span class="pill ' + k + '">' + esc(t) + '</span>'; }
   function byId(id) { id = norm(id); return (D.orders || []).filter(function (o) { return o.id === id; })[0] || null; }
   function dayOrders() { return D.orders.filter(function (o) { return o.day === D.day; }); }
@@ -187,16 +189,16 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function printFolder(team) {
     var b = bag(team), os = dayOrders().filter(function (o) { return o.team === team; }).sort(function (a, c) { return a.id < c.id ? -1 : 1; });
     var inF = os.filter(function (o) { return o.status === 'filed'; }), un = os.filter(function (o) { return o.status === 'unopened'; });
-    var i = 0, rows = inF.map(function (o) { return [String(++i), o.id, String(base(o)), n(o.na) ? o.na + ' in NA folder' : '', o.outWhy ? 'OUT: ' + o.outWhy + ' (' + o.outBy + ')' : '']; });
+    var i = 0, rows = inF.map(function (o) { return [String(++i), o.id, o.customer || '', String(base(o)), n(o.na) ? o.na + ' in NA folder' : '', o.outWhy ? 'OUT: ' + o.outWhy + ' (' + o.outBy + ')' : '']; });
     printSheet('Night folder \u00b7 Team ' + team + ' \u00b7 ' + nice(D.day), (b && b.status === 'closed' ? 'Closed ' + (b.closedAt || '').slice(11) + ' by ' + b.closedBy : 'Bag still open') + ' \u00b7 goes in the safe',
-      ['#', 'Order #', 'Items in this bag', 'NA', 'Note'], rows,
+      ['#', 'Order #', 'Customer', 'Items in this bag', 'NA', 'Note'], rows,
       inF.length + ' order bags in this folder.' + (un.length ? '\nNot in this folder (unopened boxes, carry over): ' + un.map(function (o) { return o.id; }).join(', ') : ''));
   }
   function printNaFolder() {
     var os = dayOrders().filter(function (o) { return o.status === 'filed' && n(o.na) > 0; }).sort(function (a, c) { return a.team + a.id < c.team + c.id ? -1 : 1; });
     var i = 0;
     printSheet('NA folder \u00b7 ' + nice(D.day), 'Stays out of the safe \u00b7 NA items always go back to the customer',
-      ['#', 'Order #', 'Team', 'NA items', 'Whole order NA?'], os.map(function (o) { return [String(++i), o.id, 'Team ' + o.team, String(o.na), n(o.na) === n(o.items) ? 'Yes' : 'No (' + base(o) + ' in team bag)']; }),
+      ['#', 'Order #', 'Customer', 'Team', 'NA items', 'Whole order NA?'], os.map(function (o) { return [String(++i), o.id, o.customer || '', 'Team ' + o.team, String(o.na), n(o.na) === n(o.items) ? 'Yes' : 'No (' + base(o) + ' in team bag)']; }),
       os.length + ' NA bags in this folder.');
   }
 
@@ -233,7 +235,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   /* 1 · Team sheets */
   function vSheets() {
     var h = blockedMsg(), today = !D.blocked && D.dayStatus !== 'closed';
-    h += '<div class="card"><h2>Upload a team\u2019s sheet</h2><p class="hint">Pick the team, then choose its PDF, Excel or CSV file, or paste the order numbers. Check the list it finds before adding. Its orders become that team\u2019s night bag for ' + esc(nice(D.day)) + '.</p>';
+    h += '<div class="card"><h2>Upload a team\u2019s sheet</h2><p class="hint">Choose Unvault\u2019s daily package list PDF: it splits into the team bags by itself. Or pick a team and choose an Excel/CSV file or paste order numbers. Check what it finds before adding. Its orders become that team\u2019s night bag for ' + esc(nice(D.day)) + '.</p>';
     if (!today) h += '<div class="msg warn">' + (D.dayStatus === 'closed' ? 'Today is closed. Tomorrow\u2019s sheets open tomorrow.' : 'Close the open day first.') + '</div>';
     else {
       h += '<div class="teams" role="group" aria-label="Team">' + D.teams.map(function (t) { return '<button type="button" data-upteam="' + t + '" aria-pressed="' + (UP.team === t) + '">Team ' + t + '</button>'; }).join('') + '</div>';
@@ -241,6 +243,14 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       h += '<div class="fld" style="margin-top:8px"><label for="upPaste">Or paste order numbers (one per line)</label><textarea id="upPaste" placeholder="NNCV3L&#10;…"></textarea></div>';
       h += '<p class="hint" id="upPrev">' + (UP.list.length ? esc(UP.list.length + ' orders found' + (UP.name ? ' in ' + UP.name : '') + '. Tap \u00d7 on anything that isn\u2019t an order #.') : '') + '</p>';
       if (UP.list.length) h += '<div class="row" style="gap:6px;margin-bottom:10px">' + UP.list.map(function (x, i) { return '<span class="pill info" style="font-size:13px;padding:4px 4px 4px 10px">' + esc(x.id) + (x.items ? ' \u00b7 ' + x.items : '') + ' <button type="button" data-upx="' + i + '" aria-label="Remove ' + esc(x.id) + '" style="border:0;background:none;font:inherit;font-weight:700;cursor:pointer;padding:0 6px;min-height:28px;color:inherit">\u00d7</button></span>'; }).join('') + '</div>';
+      if (UP.multi) {
+        h += '<div class="msg info">' + esc(UP.name) + ': Unvault daily package list. Each team\u2019s page goes to that team\u2019s bag.</div><div class="tw"><table><thead><tr><th>Team</th><th>Packages</th><th>Expected items</th><th>Count at intake</th><th>Kits</th></tr></thead><tbody>' +
+          UP.multi.map(function (t) {
+            var items = t.list.reduce(function (a, x) { return a + (n(x.items) || 0); }, 0), zero = t.list.filter(function (x) { return !n(x.items); });
+            return '<tr><td><b>Team ' + esc(t.team) + '</b></td><td>' + t.list.length + '</td><td>' + items + '</td><td>' + (zero.length ? esc(zero.map(function (x) { return x.id; }).join(', ')) : '\u2013') + '</td><td>' + t.list.filter(function (x) { return x.kit; }).length + '</td></tr>';
+          }).join('') + '</tbody></table></div>' +
+          '<div class="row" style="margin-top:10px"><button class="btn" type="button" id="bUpAll">Add all ' + UP.multi.length + ' teams (' + UP.multi.reduce(function (a, t) { return a + t.list.length; }, 0) + ' packages)</button><button class="btn ghost" type="button" id="bUpX">Cancel</button></div>';
+      } else
       h += '<div class="row"><button class="btn" type="button" id="bUp"' + (UP.team && UP.list.length ? '' : ' disabled') + '>Add to ' + (UP.team ? 'Team ' + UP.team : 'team') + '</button></div>';
     }
     h += '</div>';
@@ -259,10 +269,43 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if (carry.length) {
       h += '<div class="card"><h2>Carried-over boxes (' + carry.length + ')</h2><p class="hint">Unopened boxes from earlier days. They move over automatically when they\u2019re on a team\u2019s sheet, or put them on a team here.</p><div class="tw"><table><thead><tr><th>Order #</th><th>From</th><th>Move to</th></tr></thead><tbody>' +
         carry.map(function (o) {
-          return '<tr><td class="id">' + esc(o.id) + '</td><td>' + esc(nice(o.day)) + ' · Team ' + esc(o.team) + '</td><td>' + (today ? '<div class="acts">' + D.teams.map(function (t) { return '<button class="btn ghost sm" type="button" data-carry="' + esc(o.id) + '" data-t="' + t + '">Team ' + t + '</button>'; }).join('') + '</div>' : '') + '</td></tr>';
+          return '<tr><td class="id">' + esc(o.id) + cust(o) + '</td><td>' + esc(nice(o.day)) + ' · Team ' + esc(o.team) + '</td><td>' + (today ? '<div class="acts">' + D.teams.map(function (t) { return '<button class="btn ghost sm" type="button" data-carry="' + esc(o.id) + '" data-t="' + t + '">Team ' + t + '</button>'; }).join('') + '</div>' : '') + '</td></tr>';
         }).join('') + '</tbody></table></div></div>';
     }
     return h;
+  }
+  /* pages: [ [ {s, x, y}, ... ], ... ]  (pdf.js text items, y up the page).
+     Returns [{team, list:[{id, customer, items, kit, note}]}] or null when the page has no "# Order Customer" header. */
+  function parseTeamPdf(pages) {
+    var out = [], byTeam = {};
+    pages.forEach(function (items) {
+      items = items.filter(function (i) { return i.s && i.s.trim(); }).map(function (i) { return { s: i.s.trim(), x: i.x, y: i.y }; });
+      var tm = items.filter(function (i) { return /^Team\s+[A-D]\b/i.test(i.s); })[0];
+      var hOrder = items.filter(function (i) { return i.s === 'Order'; })[0];
+      if (!tm || !hOrder) return;
+      var team = /^Team\s+([A-D])/i.exec(tm.s)[1].toUpperCase();
+      var heads = items.filter(function (i) { return Math.abs(i.y - hOrder.y) < 3; }).sort(function (a, b) { return a.x - b.x; });
+      var col = function (x) { var c = null; heads.forEach(function (h) { if (h.x <= x + 3) c = h.s; }); return c; };
+      var body = items.filter(function (i) { return i.y < hOrder.y - 3; }).sort(function (a, b) { return b.y - a.y || a.x - b.x; });
+      var rows = [], cur = null;
+      body.forEach(function (i) {
+        if (/^Total actual items/i.test(i.s)) { cur = null; rows.push(null); return; }
+        if (!cur || cur.y - i.y > 6) { cur = { y: i.y, cells: {} }; rows.push(cur); }
+        var c = col(i.x); if (c) cur.cells[c] = (cur.cells[c] ? cur.cells[c] + ' ' : '') + i.s;
+      });
+      if (!byTeam[team]) { byTeam[team] = []; out.push({ team: team, list: byTeam[team] }); }
+      var last = null;
+      rows.forEach(function (r) {
+        if (!r) { last = null; return; }
+        var id = String(r.cells.Order || '').toUpperCase().replace(/\s+/g, '');
+        if (/^[A-Z0-9]{4,10}$/.test(id) && /^\d+$/.test(String(r.cells['#'] || '').trim())) {
+          last = { id: id, customer: (r.cells.Customer || '').trim(), items: parseInt(r.cells['Exp. items'], 10), kit: /kit/i.test(r.cells.Kit || '') ? 'yes' : '', note: (r.cells.Notes || '').trim() };
+          if (isNaN(last.items)) last.items = '';
+          byTeam[team].push(last);
+        } else if (last && r.cells.Notes && !r.cells.Order) last.note = (last.note + ' ' + r.cells.Notes).trim();   // wrapped note line
+      });
+    });
+    return out.length ? out : null;
   }
   function readPdf(file) {
     return load(LIB.pdf).then(function () {
@@ -272,6 +315,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       var pages = []; for (var i = 1; i <= pdf.numPages; i++) pages.push(pdf.getPage(i).then(function (pg) { return pg.getTextContent(); }));
       return Promise.all(pages);
     }).then(function (contents) {
+      var multi = parseTeamPdf(contents.map(function (tc) { return tc.items.map(function (it) { return { s: it.str, x: it.transform[4], y: it.transform[5] }; }); }));
+      if (multi) { UP.multi = multi; UP.list = []; return; }       // Unvault daily package list: every team at once
       var lines = [];
       contents.forEach(function (tc) {                       // rebuild lines by their height on the page
         var by = {}; tc.items.forEach(function (it) { var y = Math.round(it.transform[5]); (by[y] = by[y] || []).push(it); });
@@ -288,7 +333,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     });
   }
   function readSheet(file) {
-    UP.name = file.name; UP.list = [];
+    UP.name = file.name; UP.list = []; UP.multi = null;
     if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') return readPdf(file);
     return load(LIB.xlsx).then(function () { return file.arrayBuffer(); }).then(function (buf) {
       var wb = XLSX.read(buf, { type: 'array' }), ws = wb.Sheets[wb.SheetNames[0]];
@@ -338,13 +383,13 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     }
     h += '<div class="row" style="margin:0 0 8px"><button class="btn ghost sm" type="button" id="bPrF">Print Team ' + esc(TEAM) + '\u2019s folder sheet</button><button class="btn ghost sm" type="button" id="bPrNa">Print NA folder sheet</button></div>';
     h += '<div class="tw"><table><thead><tr><th>Order #</th><th>Items</th><th>Where</th><th>Action</th></tr></thead><tbody>';
-    os.sort(function (a, b) { return (a.status === 'unopened' ? 0 : 1) - (b.status === 'unopened' ? 0 : 1) || (a.id < b.id ? -1 : 1); });
+    os.sort(function (a, b) { var ca = String(a.customer || a.id).toLowerCase(), cb = String(b.customer || b.id).toLowerCase(); return (a.status === 'unopened' ? 0 : 1) - (b.status === 'unopened' ? 0 : 1) || (ca < cb ? -1 : ca > cb ? 1 : a.id < b.id ? -1 : 1); });   // like Unvault's list: A-Z by customer
     os.forEach(function (o) {
       var w = where(o), a = '';
       if (o.status === 'unopened' && open) a = '<button class="btn ghost sm" type="button" data-pick="' + esc(o.id) + '">File…</button><button class="btn ghost sm" type="button" data-rm="' + esc(o.id) + '" aria-label="Take ' + esc(o.id) + ' off the sheet">Not ours</button>';
       else if (o.outWhy) a = '<button class="btn sm" type="button" data-back="' + esc(o.id) + '">Scan back in</button>';
       else if (o.status === 'filed' && !o.retState) a = '<button class="btn ghost sm" type="button" data-out="' + esc(o.id) + '">Take out</button>' + (open ? '<button class="btn ghost sm" type="button" data-unfile="' + esc(o.id) + '">Undo</button>' : '');
-      h += '<tr><td class="id">' + esc(o.id) + '</td><td>' + esc(o.items || '') + (n(o.na) ? ' (' + o.na + ' NA)' : '') + '</td><td>' + pill(w[0], w[1]) + '</td><td><div class="acts">' + a + '</div></td></tr>';
+      h += '<tr><td class="id">' + esc(o.id) + (o.kit === 'yes' ? ' ' + pill('Kit', 'info') : '') + cust(o) + '</td><td>' + (o.items ? esc(o.items) : (o.status === 'unopened' ? '<span class="cu">count at intake</span>' : '')) + (n(o.na) ? ' (' + o.na + ' NA)' : '') + '</td><td>' + pill(w[0], w[1]) + '</td><td><div class="acts">' + a + '</div></td></tr>';
     });
     if (!os.length) h += '<tr><td colspan="4" class="empty">No orders on Team ' + esc(TEAM) + '\u2019s sheet.</td></tr>';
     h += '</tbody></table></div>';
@@ -389,7 +434,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if (RV.id && !o) h += '<div class="msg bad">' + esc(RV.id) + ' isn\u2019t in the tracker\u2019s open orders. Check it on Find order.</div>';
     if (o) {
       var w = where(o), na = n(o.na), safe = base(o);
-      h += '<p style="margin:10px 0 6px"><b>' + esc(o.id) + '</b> \u00b7 ' + esc(nice(o.day)) + ' \u00b7 Team ' + esc(o.team) + ' \u00b7 bag ' + (o.bagClosed ? 'closed' : 'open') + ' ' + pill(w[0], w[1]) + '</p>';
+      h += '<p style="margin:10px 0 6px"><b>' + esc(o.id) + '</b>' + (o.customer ? ' \u00b7 ' + esc(o.customer) : '') + ' \u00b7 ' + esc(nice(o.day)) + ' \u00b7 Team ' + esc(o.team) + ' \u00b7 bag ' + (o.bagClosed ? 'closed' : 'open') + ' ' + pill(w[0], w[1]) + '</p>';
       if (o.status !== 'filed') h += '<div class="msg warn">Still an unopened box, nothing to pull.</div>';
       else if (o.outWhy) h += '<div class="msg warn">Already out: ' + esc(o.outWhy) + ' \u00b7 ' + esc(o.outBy) + ' since ' + esc(o.outAt) + '.</div>';
       else {
@@ -405,7 +450,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     h += '</div>';
     var out = D.orders.filter(function (x) { return x.outWhy; }).sort(function (a, b) { return a.outAt < b.outAt ? -1 : 1; });
     h += '<div class="card"><h2>Out right now (' + out.length + ')</h2>' + (out.length ? '<div class="row" style="margin-bottom:10px">' + scanBox('bkId', 'Scan to put back in its bag', 'Back in') + '</div><div class="tw"><table><thead><tr><th>Order #</th><th>From</th><th>What / why</th><th>Who, since</th><th></th></tr></thead><tbody>' +
-      out.map(function (x) { return '<tr><td class="id">' + esc(x.id) + '</td><td>' + esc(nice(x.day)) + ' \u00b7 Team ' + esc(x.team) + '</td><td>' + esc(x.outWhy) + '</td><td>' + esc(x.outBy) + ' \u00b7 ' + esc(x.outAt.slice(5)) + '</td><td><button class="btn sm" type="button" data-back="' + esc(x.id) + '">Back in</button></td></tr>'; }).join('') +
+      out.map(function (x) { return '<tr><td class="id">' + esc(x.id) + cust(x) + '</td><td>' + esc(nice(x.day)) + ' \u00b7 Team ' + esc(x.team) + '</td><td>' + esc(x.outWhy) + '</td><td>' + esc(x.outBy) + ' \u00b7 ' + esc(x.outAt.slice(5)) + '</td><td><button class="btn sm" type="button" data-back="' + esc(x.id) + '">Back in</button></td></tr>'; }).join('') +
       '</tbody></table></div>' : '<p class="hint">Nothing is out. Everything is in its bag.</p>') + '</div>';
     h += '<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Review log</h2>' +
       '<button class="btn ghost sm" type="button" id="bLog">' + (LOG ? 'Refresh' : 'Show log') + '</button></div>';
@@ -414,7 +459,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       h += '<p class="hint" style="margin-top:6px">Every pull and return, newest first: who did it and which login it was done on.</p>' + (LOG.length ? '<div class="tw"><table><thead><tr><th>Order #</th><th>From</th><th>What / why</th><th>Pulled by</th><th>Back in by</th><th>Out for</th></tr></thead><tbody>' +
         LOG.map(function (r) {
           var mins = n(r.minutesOut), dur = !r.backAt ? pill('Still out', 'bad') : mins >= 60 ? Math.floor(mins / 60) + ' h ' + (mins % 60) + ' min' : mins + ' min';
-          return '<tr><td class="id">' + esc(r.order) + '</td><td>' + esc(nice(r.day)) + ' \u00b7 Team ' + esc(r.team) + '</td><td>' + esc(r.why) + ' \u00b7 ' + esc(r.what) + '</td>' +
+          return '<tr><td class="id">' + esc(r.order) + cust(r) + '</td><td>' + esc(nice(r.day)) + ' \u00b7 Team ' + esc(r.team) + '</td><td>' + esc(r.why) + ' \u00b7 ' + esc(r.what) + '</td>' +
             '<td>' + esc(who(r.pulledBy, r.pulledLogin)) + '<div class="hint" style="margin:0">' + esc(r.pulledAt) + '</div></td>' +
             '<td>' + (r.backAt ? esc(who(r.backBy, r.backLogin)) + '<div class="hint" style="margin:0">' + esc(r.backAt) + '</div>' : '') + '</td><td>' + dur + '</td></tr>';
         }).join('') + '</tbody></table></div>' : '<p class="hint">No pulls yet.</p>');
@@ -429,7 +474,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if (FOUND && FOUND.missing) h += '<div class="msg bad">' + esc(FOUND.id) + ' isn\u2019t on any team sheet.</div>';
     else if (FOUND && FOUND.order) {
       var o = byId(FOUND.order.id) || FOUND.order, w = where(o), dt = decisionText(o);
-      h += '<div class="card"><h2>' + esc(o.id) + '</h2><p style="margin:0 0 8px">' + pill(w[0], w[1]) + ' ' + (dt ? pill(dt, o.decision || base(o) === 0 ? 'info' : 'warn') : '') + (o.urgent === 'yes' ? ' ' + pill('Urgent', 'bad') : '') + '</p>' +
+      h += '<div class="card"><h2>' + esc(o.id) + (o.customer ? ' \u00b7 ' + esc(o.customer) : '') + '</h2><p style="margin:0 0 8px">' + pill(w[0], w[1]) + ' ' + (dt ? pill(dt, o.decision || base(o) === 0 ? 'info' : 'warn') : '') + (o.urgent === 'yes' ? ' ' + pill('Urgent', 'bad') : '') + '</p>' +
         '<p class="hint">' + esc(nice(o.day)) + ' · Team ' + esc(o.team) + ' · ' + esc(o.items || '?') + ' items' + (n(o.na) ? ' (' + o.na + ' NA)' : '') + ' · bag ' + (o.bagClosed ? 'closed' : 'open') + '</p>';
       var canDecide = o.status === 'filed' && base(o) > 0 && !o.retState && o.sortState === 'folder';
       if (canDecide) {
@@ -444,7 +489,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       h += '<div class="sec">History</div><ul class="hist">' + (FOUND.history || []).map(function (l) { return '<li>' + esc(l.at) + ' · ' + esc(l.who) + ' · <b>' + esc(l.action) + '</b>' + (l.detail ? ' · ' + esc(l.detail) : '') + '</li>'; }).join('') + '</ul></div>';
     }
     var wait = D.orders.filter(function (o) { return o.status === 'filed' && !decided(o); });
-    h += '<div class="sec">Waiting on customer (' + wait.length + ')</div>' + (wait.length ? '<div class="tw"><table><tbody>' + wait.slice(0, 200).map(function (o) { return '<tr><td class="id">' + esc(o.id) + '</td><td>' + esc(nice(o.day)) + ' · Team ' + esc(o.team) + '</td><td><button class="btn ghost sm" type="button" data-open="' + esc(o.id) + '">Open</button></td></tr>'; }).join('') + '</tbody></table></div>' : '<p class="hint">None.</p>');
+    h += '<div class="sec">Waiting on customer (' + wait.length + ')</div>' + (wait.length ? '<div class="tw"><table><tbody>' + wait.slice(0, 200).map(function (o) { return '<tr><td class="id">' + esc(o.id) + cust(o) + '</td><td>' + esc(nice(o.day)) + ' · Team ' + esc(o.team) + '</td><td><button class="btn ghost sm" type="button" data-open="' + esc(o.id) + '">Open</button></td></tr>'; }).join('') + '</tbody></table></div>' : '<p class="hint">None.</p>');
     return h;
   }
 
@@ -468,7 +513,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     var tbl = function (title, list, act) {
       if (!list.length) return '';
       return '<div class="sec">' + esc(title) + ' (' + list.length + ')</div><div class="tw"><table><thead><tr><th>Order #</th><th>Bag</th><th>Going back</th><th></th></tr></thead><tbody>' +
-        list.map(function (o) { return '<tr><td class="id">' + esc(o.id) + (o.urgent === 'yes' ? ' ' + pill('Urgent', 'bad') : '') + '</td><td>' + esc(nice(o.day)) + ' · Team ' + esc(o.team) + '</td><td>' + esc(what(o)) + '</td><td>' + act(o) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+        list.map(function (o) { return '<tr><td class="id">' + esc(o.id) + (o.urgent === 'yes' ? ' ' + pill('Urgent', 'bad') : '') + cust(o) + '</td><td>' + esc(nice(o.day)) + ' · Team ' + esc(o.team) + '</td><td>' + esc(what(o)) + '</td><td>' + act(o) + '</td></tr>'; }).join('') + '</tbody></table></div>';
     };
     h += tbl('Urgent: ship today', urg, function (o) { return '<div class="acts"><input aria-label="Tracking for ' + esc(o.id) + '" placeholder="Tracking #" data-trk="' + esc(o.id) + '" style="max-width:170px;min-height:36px;padding:6px 8px"><button class="btn sm" type="button" data-ship="' + esc(o.id) + '">Shipped</button></div>'; });
     h += tbl('Ready to pull', ready, function (o) { return '<button class="btn sm" type="button" data-pull="' + esc(o.id) + '">' + (o.urgent === 'yes' ? 'Pull: ship today' : 'Pull to Saturday bin') + '</button>'; });
@@ -491,7 +536,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     var tbl = function (title, list, act) {
       if (!list.length) return '';
       return '<div class="sec">' + esc(title) + ' (' + list.length + ')</div><div class="tw"><table><thead><tr><th>Order #</th><th>Bag</th><th>Kept items</th><th></th></tr></thead><tbody>' +
-        list.map(function (o) { return '<tr><td class="id">' + esc(o.id) + '</td><td>' + esc(nice(o.day)) + ' · Team ' + esc(o.team) + '</td><td>' + esc(o.keep + ' of ' + o.items) + '</td><td>' + act(o) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+        list.map(function (o) { return '<tr><td class="id">' + esc(o.id) + cust(o) + '</td><td>' + esc(nice(o.day)) + ' · Team ' + esc(o.team) + '</td><td>' + esc(o.keep + ' of ' + o.items) + '</td><td>' + act(o) + '</td></tr>'; }).join('') + '</tbody></table></div>';
     };
     h += tbl('Scanned out: send to Sort', outL, function (o) { return '<button class="btn sm" type="button" data-tosort="' + esc(o.id) + '">Send to Sort</button>'; });
     h += tbl('In the folder: scan out first', inF, function (o) { return '<button class="btn ghost sm" type="button" data-sout="' + esc(o.id) + '">Scan out</button>'; });
@@ -514,11 +559,13 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       $('upPrev').textContent = UP.list.length ? UP.list.length + ' orders pasted' : ''; $('bUp').disabled = !(UP.team && UP.list.length);
     };
     if ($('bUp')) $('bUp').onclick = function () { var b = this; act(b, 'upload', [UP.team, UP.list], function () { UP.list = []; UP.name = ''; }); };
+    if ($('bUpAll')) $('bUpAll').onclick = function () { var b = this; act(b, 'uploadAll', [UP.multi], function () { UP.multi = null; UP.name = ''; }); };
+    if ($('bUpX')) $('bUpX').onclick = function () { UP.multi = null; UP.name = ''; draw(); };
     on('[data-carry]', function (b) { act(b, 'assignCarry', [b.dataset.carry, b.dataset.t]); });
     /* bags */
     on('[data-team]', function (b) { TEAM = b.dataset.team; sessionStorage.setItem('uvb_team', TEAM); PRINT_NA = ''; note(''); draw(); });
     if ($('fId')) {
-      var pre = function (v) { var o = byId(v); if (o && o.items) $('fItems').value = o.items; $('fNa').focus(); };
+      var pre = function (v) { var o = byId(v); $('fItems').value = o && o.items ? o.items : ''; if (o && !o.items) { note(o.id + (o.customer ? ' (' + o.customer + ')' : '') + ': 0 declared. Count the items at intake and type the number.', 'warn'); $('fItems').focus(); } else $('fNa').focus(); };
       wireScan('fId', pre);
       $('fId').addEventListener('change', function () { var o = byId(this.value); if (o && o.items && !$('fItems').value) $('fItems').value = o.items; });
       var file = function (na) { var id = norm($('fId').value); if (!id) { note('Scan or type the order #.', 'bad'); return; } act(na === 'all' ? $('bFileNa') : $('bFile'), 'fileOrder', [id, TEAM, $('fItems').value, na === 'all' ? 'all' : $('fNa').value], function (r) { if (!r.printNa) PRINT_NA = ''; }); };

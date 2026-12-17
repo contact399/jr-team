@@ -20,10 +20,11 @@
  */
 var MOD_UVB = (function () {
   var TZ = 'America/New_York', P = PropertiesService.getScriptProperties();
-  var WHO = ['Karan', 'DD', 'Leo'], TEAMS = ['1', '2', '3', '4'];
+  var WHO = ['Karan', 'DD', 'Leo'], TEAMS = ['A', 'B', 'C', 'D'];
   var T = {
     Orders: ['id', 'day', 'team', 'status', 'items', 'na', 'outWhy', 'outBy', 'outAt', 'decision', 'keep', 'ret', 'urgent',
-             'retState', 'retAt', 'retBy', 'tracking', 'sortState', 'sortAt', 'sortBy', 'filedAt', 'filedBy', 'added', 'note'],
+             'retState', 'retAt', 'retBy', 'tracking', 'sortState', 'sortAt', 'sortBy', 'filedAt', 'filedBy', 'added', 'note',
+             'customer', 'kit', 'expItems', 'pkgNote'],   // from Unvault's daily package list (PDF)
     Bags: ['day', 'team', 'status', 'closedAt', 'closedBy', 'noOrders'],
     Days: ['day', 'status', 'closedAt', 'closedBy', 'boxes', 'naBags'],
     Log: ['at', 'who', 'order', 'action', 'detail'],
@@ -48,8 +49,13 @@ var MOD_UVB = (function () {
     }
     return _ss;
   }
+  var _headOk = {};
   function sh_(n) {
     var sh = ss_().getSheetByName(n);
+    if (sh && !_headOk[n]) {                           // columns added after the sheet was made: extend the header row
+      _headOk[n] = 1;
+      if (sh.getLastColumn() < T[n].length) { sh.getRange(1, 1, 1, T[n].length).setValues([T[n]]); sh.getRange(1, 1, sh.getMaxRows(), T[n].length).setNumberFormat('@'); }
+    }
     if (!sh) {                                         // tabs added after the sheet was first made (Reviews)
       sh = ss_().insertSheet(n); sh.getRange(1, 1, 1, T[n].length).setValues([T[n]]); sh.setFrozenRows(1);
       sh.getRange(1, 1, sh.getMaxRows(), T[n].length).setNumberFormat('@');
@@ -92,7 +98,7 @@ var MOD_UVB = (function () {
     var toks = s.split(/[\s,;|]+/).filter(function (t) { return /^[A-Z0-9][A-Z0-9-]{2,24}$/.test(t); });
     return toks.length ? toks[toks.length - 1] : '';
   }
-  function team_(t) { t = String(t || '').replace(/^TEAM\s*/i, '').trim(); if (TEAMS.indexOf(t) < 0) throw new Error('Pick a team (1-4).'); return t; }
+  function team_(t) { t = String(t || '').replace(/^TEAM\s*/i, '').trim().toUpperCase(); if (TEAMS.indexOf(t) < 0) throw new Error('Pick a team (A-D).'); return t; }
   function num_(v, d) { var n = parseInt(v, 10); return isNaN(n) ? d : n; }
 
   /* ---------- the day ---------- */
@@ -142,33 +148,53 @@ var MOD_UVB = (function () {
   function after_(msg, extra) { _cache = {}; var b = boot(); b.msg = msg; if (extra) Object.keys(extra).forEach(function (k) { b[k] = extra[k]; }); return b; }
 
   /* ---------- morning: team sheets ---------- */
-  /** list: [{id, items}] from the team's sheet (or pasted). */
+  /** One team's orders onto today's sheet. Called inside the lock. list: [{id, items, customer, kit, note}] */
+  function addTeam_(team, list, today) {
+    var b = bag_(today, team);
+    if (b && b.status === 'closed') throw new Error('Team ' + team + '\u2019s bag is already closed for today.');
+    if (!b) put_('Bags', { day: today, team: team, status: 'open' });
+    var added = 0, carried = [], conflicts = [], seen = {};
+    (list || []).forEach(function (r) {
+      var id = norm_(r && r.id), exp = num_(r && r.items, ''), cust = String(r && r.customer || '').trim().slice(0, 60);
+      var kit = r && r.kit ? 'yes' : '', pn = String(r && r.note || '').trim().slice(0, 120);
+      if (!id || seen[id]) return; seen[id] = 1;
+      var o = find_(id);
+      if (!o) {
+        put_('Orders', { id: id, day: today, team: team, status: 'unopened', items: exp > 0 ? exp : '', expItems: exp === '' ? '' : exp, na: 0, sortState: 'folder', added: stamp_(),
+                         customer: cust, kit: kit, pkgNote: pn });
+        added++; return;
+      }
+      if (o.day === today && o.team === team) return;
+      if (o.day === today) { conflicts.push(id + ' is already on Team ' + o.team + '\u2019s sheet'); return; }
+      if (o.status === 'unopened') {                                   // carried-over box
+        var from = o.day + ' Team ' + o.team; o.day = today; o.team = team;
+        if (exp > 0 && !o.items) o.items = exp; if (cust && !o.customer) o.customer = cust; if (kit) o.kit = kit; if (pn && !o.pkgNote) o.pkgNote = pn;
+        put_('Orders', o); log_(id, 'Carried over', 'From ' + from + ' to today, Team ' + team); carried.push(id); return;
+      }
+      conflicts.push(id + ' was already filed on ' + o.day + ' (Team ' + o.team + ')');
+    });
+    log_('', 'Sheet uploaded', 'Team ' + team + ': ' + added + ' new, ' + carried.length + ' carried over, ' + conflicts.length + ' not added');
+    return { team: team, added: added, carried: carried.length, conflicts: conflicts };
+  }
+  function openToday_() {
+    var day = workDay_(), today = today_();
+    if (day !== today) throw new Error('Close out ' + day + ' first (Close the day tab). Today\u2019s sheets open after that.');
+    var d = ensureDay_(today); if (d.status === 'closed') throw new Error('Today is already closed.');
+    return today;
+  }
+  function sumMsg_(r) { return 'Team ' + r.team + ': ' + r.added + ' order' + (r.added === 1 ? '' : 's') + ' added' + (r.carried ? ', ' + r.carried + ' carried over from earlier' : ''); }
+  /** list: [{id, items, customer, kit, note}] from the team's sheet (or pasted). */
   function upload(team, list) {
     team = team_(team);
+    return lock_(function () { var r = addTeam_(team, list, openToday_()); return after_(sumMsg_(r) + '.', { conflicts: r.conflicts }); });
+  }
+  /** The whole daily package-list PDF at once: [{team, list}] */
+  function uploadAll(teams) {
+    if (!Array.isArray(teams) || !teams.length) throw new Error('No teams found in the file.');
+    teams.forEach(function (t) { t.team = team_(t.team); });
     return lock_(function () {
-      var day = workDay_(), today = today_();
-      if (day !== today) throw new Error('Close out ' + day + ' first (Close the day tab). Today\u2019s sheets open after that.');
-      var d = ensureDay_(today); if (d.status === 'closed') throw new Error('Today is already closed.');
-      var b = bag_(today, team);
-      if (b && b.status === 'closed') throw new Error('Team ' + team + '\u2019s bag is already closed for today.');
-      if (!b) put_('Bags', { day: today, team: team, status: 'open' });
-      var added = 0, carried = [], conflicts = [], seen = {};
-      (list || []).forEach(function (r) {
-        var id = norm_(r && r.id), items = num_(r && r.items, '');
-        if (!id || seen[id]) return; seen[id] = 1;
-        var o = find_(id);
-        if (!o) { put_('Orders', { id: id, day: today, team: team, status: 'unopened', items: items, na: 0, sortState: 'folder', added: stamp_() }); added++; return; }
-        if (o.day === today && o.team === team) return;
-        if (o.day === today) { conflicts.push(id + ' is already on Team ' + o.team + '\u2019s sheet'); return; }
-        if (o.status === 'unopened') {                                   // carried-over box
-          var from = o.day + ' Team ' + o.team; o.day = today; o.team = team; if (items && !o.items) o.items = items; put_('Orders', o);
-          log_(id, 'Carried over', 'From ' + from + ' to today, Team ' + team); carried.push(id); return;
-        }
-        conflicts.push(id + ' was already filed on ' + o.day + ' (Team ' + o.team + ')');
-      });
-      log_('', 'Sheet uploaded', 'Team ' + team + ': ' + added + ' new, ' + carried.length + ' carried over, ' + conflicts.length + ' not added');
-      return after_('Team ' + team + ': ' + added + ' order' + (added === 1 ? '' : 's') + ' added' + (carried.length ? ', ' + carried.length + ' carried over from earlier' : '') + '.',
-        { conflicts: conflicts });
+      var today = openToday_(), res = teams.map(function (t) { return addTeam_(t.team, t.list, today); });
+      return after_(res.map(sumMsg_).join(' \u00b7 ') + '.', { conflicts: [].concat.apply([], res.map(function (r) { return r.conflicts; })) });
     });
   }
   function removeOrder(id) {
@@ -280,11 +306,12 @@ var MOD_UVB = (function () {
   /** Every pull to review and its return, newest first. */
   function reviewLog(limit) {
     var n = Math.min(Math.max(num_(limit, 200), 1), 2000);
-    return { me: me_(), rows: read_('Reviews').slice(-n).reverse().map(function (r) { var x = {}; T.Reviews.forEach(function (c) { x[c] = r[c]; }); return x; }) };
+    var cust = {}; read_('Orders').forEach(function (o) { cust[o.id] = o.customer; });
+    return { me: me_(), rows: read_('Reviews').slice(-n).reverse().map(function (r) { var x = { customer: cust[r.order] || '' }; T.Reviews.forEach(function (c) { x[c] = r[c]; }); return x; }) };
   }
   /** Everything out of a bag right now (for the banner on every page). */
   function outs() {
-    return { me: me_(), out: read_('Orders').filter(function (o) { return o.outWhy; }).map(function (o) { return { id: o.id, team: o.team, day: o.day, why: o.outWhy, by: o.outBy, at: o.outAt }; }) };
+    return { me: me_(), out: read_('Orders').filter(function (o) { return o.outWhy; }).map(function (o) { return { id: o.id, customer: o.customer, team: o.team, day: o.day, why: o.outWhy, by: o.outBy, at: o.outAt }; }) };
   }
   function closeBag(team) {
     team = team_(team);
@@ -458,7 +485,7 @@ var MOD_UVB = (function () {
     return body;
   }
 
-  return { boot: boot, find: find, outs: outs, reviewLog: reviewLog, upload: upload, removeOrder: removeOrder, assignCarry: assignCarry, fileOrder: fileOrder, unfile: unfile,
+  return { boot: boot, find: find, outs: outs, reviewLog: reviewLog, upload: upload, uploadAll: uploadAll, removeOrder: removeOrder, assignCarry: assignCarry, fileOrder: fileOrder, unfile: unfile,
            takeOut: takeOut, backIn: backIn, closeBag: closeBag, noOrders: noOrders, reopenBag: reopenBag, closeDay: closeDay,
            decide: decide, setUrgent: setUrgent, pullReturn: pullReturn, shipped: shipped, scanOut: scanOut, toSort: toSort,
            _norm: norm_, _night: nightCheck, _ss: ss_, _who: WHO };
@@ -466,7 +493,7 @@ var MOD_UVB = (function () {
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_UVB_MOD_ = { who: MOD_UVB._who,
-  pub: ['boot', 'find', 'outs', 'reviewLog', 'upload', 'removeOrder', 'assignCarry', 'fileOrder', 'unfile', 'takeOut', 'backIn', 'closeBag', 'noOrders', 'reopenBag',
+  pub: ['boot', 'find', 'outs', 'reviewLog', 'upload', 'uploadAll', 'removeOrder', 'assignCarry', 'fileOrder', 'unfile', 'takeOut', 'backIn', 'closeBag', 'noOrders', 'reopenBag',
         'closeDay', 'decide', 'setUrgent', 'pullReturn', 'shipped', 'scanOut', 'toSort'] };
 JR_MODS.uvbags = JR_UVB_MOD_;
 var JR_route_before_uvb_ = JR_route_;
