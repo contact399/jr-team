@@ -119,6 +119,10 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
 .add.act[aria-pressed="true"]{background:#B7862C;color:#fff;border-color:#B7862C}
 .shared{background:#F1E9D6;color:var(--ink,#1C2420);text-align:center;font-size:14px;padding:10px 14px;border-bottom:1px solid var(--line)}
 .shared b{font-weight:600}
+.lswbox{display:flex;gap:6px;justify-content:center;align-items:center;flex-wrap:wrap;margin-top:8px}
+.lswbox button{font:inherit;font-size:13px;font-weight:600;padding:6px 14px;border-radius:999px;border:1px solid #B7862C;background:#fff;color:#1C2420;cursor:pointer}
+.lswbox button[aria-pressed="true"]{background:#1C2420;color:#fff;border-color:#1C2420}
+.lswbox .lst{font-size:13px;color:var(--muted,#6b6b6b);flex-basis:100%;text-align:center}
 #sitems .si{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line);font-size:13px}
 #sitems .si:last-child{border-bottom:0}
 #sitems .si small{display:block;color:var(--muted)}
@@ -196,6 +200,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     <div class="fine" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">Change all by <input id="spct" type="number" step="1" placeholder="%" style="width:70px;font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px"> % <button type="button" id="spctgo" style="font:inherit;font-size:12px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer">Apply</button> <span id="scostbox" class="hide">· Our cost + <input id="scostpct" type="number" step="1" value="10" style="width:56px;font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px"> % <button type="button" id="scostgo" style="font:inherit;font-size:12px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer">Fill</button></span> <button type="button" id="sclear" style="font:inherit;font-size:12px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer">Use catalog prices</button></div>
     <div id="sitems" style="max-height:38vh;overflow:auto;border:1px solid var(--line);border-radius:10px"></div>
     <div id="spartner" class="hide" style="display:flex;flex-direction:column;gap:6px;border:1px solid var(--line);border-radius:10px;padding:10px">
+      <label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="sbrowse"> Client can browse all pieces and add to this list</label>
       <label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="spask"> Show “Become a partner” button on this link</label>
       <div id="spstat" class="fine"></div>
     </div>
@@ -316,7 +321,13 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
       kstat('Saving…'); clearTimeout(KT);
       var a = ACT, ids = Object.keys(REQ);   // this list's pieces as of now (a later switch to another list can't mix them up)
       KT = setTimeout(function () {
-        rpcT('shareUpdate', [a.sid, a.label, a.prices, ids, null]).then(function (r) { if (ACT === a) { a.pin = r.pin; kstat('Saved ✓'); } }, function (e) { kstat('Not saved: ' + e.message); });
+        var rm = Object.keys(a.removed || {});
+        rpcT('shareUpdate', [a.sid, a.label, a.prices, ids, null, { removed: rm }]).then(function (r) {
+          if (ACT !== a) return;
+          a.pin = r.pin; a.byClient = r.byClient || []; rm.forEach(function (x) { delete a.removed[x]; });
+          (r.ids || []).forEach(function (x) { REQ[x] = 1; });   // pieces the client added meanwhile
+          drawTray(); kstat('Saved ✓');
+        }, function (e) { kstat('Not saved: ' + e.message); });
       }, 700);
       return;
     }
@@ -463,10 +474,12 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     if (PH[i.i]) return '<img src="' + esc(PH[i.i]) + '" alt="" loading="lazy" referrerpolicy="no-referrer">';
     return i.h ? '<span class="none" data-ph="' + esc(i.i) + '"></span>' : '<span class="none">Photo on request</span>';
   }
+  var BROWSE = false, LISTN = 0;   // shared link: browsing every piece to add to the client's own list
   function cardHtml(i) {
     var sub = [metalLine(i), i.g ? i.g + ' g' : ''].filter(String).join(' · ');
     return '<article class="pc" data-id="' + esc(i.i) + '"><div class="ph">' + photoHtml(i) + (isNew(i) ? '<span class="nw">New</span>' : '') +
-      '<button type="button" class="add" data-add="' + esc(i.i) + '" aria-pressed="' + !!REQ[i.i] + '" aria-label="Add SKU ' + esc(i.s) + ' to cart">' + (REQ[i.i] ? '✓' : '+') + '</button></div>' +
+      (BROWSE ? '<button type="button" class="add" data-ladd="' + esc(i.i) + '" aria-pressed="' + !!i.l + '" aria-label="' + (i.l ? 'On your list: SKU ' : 'Add to your list: SKU ') + esc(i.s) + '">' + (i.l ? '✓' : '+') + '</button></div>' :
+      '<button type="button" class="add" data-add="' + esc(i.i) + '" aria-pressed="' + !!REQ[i.i] + '" aria-label="Add SKU ' + esc(i.s) + ' to cart">' + (REQ[i.i] ? '✓' : '+') + '</button></div>') +
       '<div class="bd"><span class="sku">SKU ' + esc(i.s) + '</span><span class="nm">' + esc(i.n) + '</span>' + (sub ? '<span class="dt">' + esc(sub) + '</span>' : '') +
       (i.st ? '<span class="dt">' + esc(i.st) + '</span>' : '') +
       '<span class="pr">' + (PRICES && i.p ? money(i.p) + (ratio(i) ? '<span class="gx">' + rLabel(i) + '</span>' : '') : '<small>Price on request</small>') + '</span></div></article>';
@@ -497,7 +510,10 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
 
   /* ---------- request list ---------- */
   function byId(id) { for (var n = 0; n < ALL.length; n++) if (ALL[n].i === id) return ALL[n]; return null; }
-  function toggleReq(id) { if (REQ[id]) delete REQ[id]; else REQ[id] = 1; saveReq(); drawTray(); }
+  function toggleReq(id) {
+    if (REQ[id]) { delete REQ[id]; if (ACT) ACT.removed[id] = 1; } else { REQ[id] = 1; if (ACT) delete ACT.removed[id]; }
+    saveReq(); drawTray();
+  }
   function drawTray() {
     if (!ACT) Object.keys(REQ).forEach(function (id) { if (!byId(id)) delete REQ[id]; });
     var n = Object.keys(REQ).length; $('tn').textContent = n; $('tray').classList.toggle('hide', !n && !ACT);
@@ -537,7 +553,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     $('lform').classList.toggle('hide', !!ACT || !ids.length); $('lwa').classList.toggle('hide', !!ACT || !ids.length);
     $('litems').innerHTML = ids.length ? ids.map(function (id) {
       var i = byId(id); if (!i) return '';
-      return '<div class="li"><span>SKU ' + esc(i.s) + ' – ' + esc(String(i.n).slice(0, 70)) + '<small>' + (PRICES && i.p ? money(i.p) : '') + '</small></span><button type="button" data-lrm="' + esc(id) + '" aria-label="Remove SKU ' + esc(i.s) + '">Remove</button></div>';
+      return '<div class="li"><span>SKU ' + esc(i.s) + ' – ' + esc(String(i.n).slice(0, 70)) + '<small>' + (PRICES && i.p ? money(i.p) : '') + (ACT && (ACT.byClient || []).indexOf(id) >= 0 ? ' · added by the client' : '') + '</small></span><button type="button" data-lrm="' + esc(id) + '" aria-label="Remove SKU ' + esc(i.s) + '">Remove</button></div>';
     }).join('') : '<div class="li"><span>Your cart is empty.</span></div>';
   }
   function openCart(focus) {
@@ -561,7 +577,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
       $('lsum').innerHTML = ''; $('lform').classList.add('hide'); $('lwa').classList.add('hide'); $('lmsg').textContent = '';
     }, function (x) { $('lgo').disabled = false; $('lmsg').textContent = x.message; });
   });
-  $('litems').onclick = function (e) { var b = e.target.closest('[data-lrm]'); if (!b) return; delete REQ[b.dataset.lrm]; saveReq(); drawTray(); drawList(); };
+  $('litems').onclick = function (e) { var b = e.target.closest('[data-lrm]'); if (!b) return; delete REQ[b.dataset.lrm]; if (ACT) ACT.removed[b.dataset.lrm] = 1; saveReq(); drawTray(); drawList(); };
   $('lclear').onclick = function () { REQ = {}; saveReq(); drawTray(); $('ldlg').close(); };
   $('ldone').onclick = function () { $('ldlg').close(); };
   $('ldlg').addEventListener('click', function (e) { if (e.target === $('ldlg')) $('ldlg').close(); });
@@ -589,10 +605,10 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     }).join('');
   }
   function readPrices() { var o = {}; [].forEach.call(document.querySelectorAll('[data-sp]'), function (x) { var v = Math.round(Number(x.value)); if (v > 0) o[x.dataset.sp] = v; }); return o; }
-  var SAPPROVE = false;
+  var SAPPROVE = false, SREMOVED = [];
   function drawPartner(g) {
     $('spartner').classList.toggle('hide', !SEDIT); $('scostbox').classList.toggle('hide', !SEDIT);
-    $('spask').checked = !!(g && g.partnerAsk); SAPPROVE = false;
+    $('spask').checked = !!(g && g.partnerAsk); $('sbrowse').checked = !g || g.browse !== false; SAPPROVE = false;
     var pt = g && g.partner;
     $('spstat').innerHTML = !pt ? 'No partner request yet.' : pt.status === 'approved' ? '<b>Partner ✓</b> – ' + esc(pt.who) + ' · ' + esc(pt.contact) + (pt.approvedAt ? ' · since ' + esc(pt.approvedAt) : '') :
       '<b>🤝 Partner request</b> from ' + esc(pt.who) + ' · ' + esc(pt.contact) + ' · ' + esc(pt.at) + (pt.note ? ' · “' + esc(pt.note) + '”' : '') + ' <button type="button" id="spapprove" style="font:inherit;font-size:12px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer">Approve as partner</button>';
@@ -606,7 +622,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     }, function (e) { $('smsg').textContent = e.message; });
   };
   function openShare(ids, label, prices, sid, pin, g) {
-    SEDIT = sid || null;
+    SEDIT = sid || null; SREMOVED = [];
     $('sdt').textContent = sid ? 'Edit shared link' : 'Share these pieces';
     $('slabel').value = label || ''; $('spct').value = ''; $('spin').value = pin || ''; drawItems(ids, prices); drawPartner(g);
     $('sgo').textContent = sid ? 'Save changes' : 'Make link'; $('sgo').disabled = false;
@@ -624,7 +640,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   $('tshare').onclick = function () { openShare(Object.keys(REQ), '', {}, null, ''); };
   $('sitems').addEventListener('click', function (e) {
     var b = e.target.closest('[data-srm]'); if (!b) return;
-    var id = b.dataset.srm, pr = readPrices();
+    var id = b.dataset.srm, pr = readPrices(); if (SEDIT) SREMOVED.push(id);
     if (!SEDIT) { delete REQ[id]; saveReq(); drawTray(); }   // new link: same as unticking the piece
     drawItems(SIDS.filter(function (x) { return x !== id; }), pr);
     if (!SIDS.length && !SEDIT) $('sdlg').close();
@@ -642,7 +658,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     if (!SIDS.length) { $('smsg').textContent = 'Add at least one piece.'; return; }
     if (pin && (pin.length < 4 || pin.length > 8)) { $('smsg').textContent = 'Use a PIN of 4 to 8 digits.'; return; }
     $('sgo').disabled = true; $('smsg').textContent = SEDIT ? 'Saving…' : 'Making the link…';
-    var call = SEDIT ? rpcT('shareUpdate', [SEDIT, label, prices, SIDS, pin || null, { partnerAsk: $('spask').checked, approve: SAPPROVE }]) : rpcT('shareCreate', [SIDS, label, prices]);
+    var call = SEDIT ? rpcT('shareUpdate', [SEDIT, label, prices, SIDS, pin || null, { partnerAsk: $('spask').checked, browse: $('sbrowse').checked, approve: SAPPROVE, removed: SREMOVED }]) : rpcT('shareCreate', [SIDS, label, prices]);
     call.then(function (r) {
       var fresh = !SEDIT;
       SEDIT = r.sid; $('sgo').textContent = 'Save changes'; $('sgo').disabled = false; $('sdt').textContent = 'Edit shared link';
@@ -672,18 +688,18 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   }
   function kopen(sid) {
     if (!sid) { kclose(); return; }
-    if (ACT) { clearTimeout(KT); rpcT('shareUpdate', [ACT.sid, ACT.label, ACT.prices, Object.keys(REQ), null]).catch(function () {}); }
+    if (ACT) { clearTimeout(KT); rpcT('shareUpdate', [ACT.sid, ACT.label, ACT.prices, Object.keys(REQ), null, { removed: Object.keys(ACT.removed || {}) }]).catch(function () {}); }
     kstat('Opening…');
     rpcT('shareGet', [sid]).then(function (g) {
       if (!ACT) SAVEDREQ = REQ;
-      ACT = { sid: g.sid, label: g.label, pin: g.pin, prices: g.prices || {} };
+      ACT = { sid: g.sid, label: g.label, pin: g.pin, prices: g.prices || {}, byClient: g.byClient || [], removed: {} };
       REQ = {}; g.ids.forEach(function (id) { REQ[id] = 1; });
       try { localStorage.setItem('ww_active_list', g.sid); } catch (e) {}
       $('ksel').value = g.sid; drawTray(); kstat('Tap + on pieces to add them. Saves by itself.');
     }, function (e) { kstat(e.message); $('ksel').value = ACT ? ACT.sid : ''; });
   }
   function kclose() {
-    if (ACT) { clearTimeout(KT); var a = ACT; rpcT('shareUpdate', [a.sid, a.label, a.prices, Object.keys(REQ), null]).catch(function () {}); }
+    if (ACT) { clearTimeout(KT); var a = ACT; rpcT('shareUpdate', [a.sid, a.label, a.prices, Object.keys(REQ), null, { removed: Object.keys(a.removed || {}) }]).catch(function () {}); }
     ACT = null; REQ = SAVEDREQ || {}; SAVEDREQ = null;
     try { localStorage.removeItem('ww_active_list'); } catch (e) {}
     $('ksel').value = ''; kstat(''); drawTray();
@@ -781,6 +797,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   $('dadd').onclick = function () { if (CUR) toggleReq(CUR.i); };
 
   $('grid').addEventListener('click', function (e) {
+    var la = e.target.closest('[data-ladd]'); if (la) { e.stopPropagation(); listToggle(la); return; }
     var a = e.target.closest('[data-add]'); if (a) { e.stopPropagation(); toggleReq(a.dataset.add); return; }
     var c = e.target.closest('.pc'); if (c) { var i = byId(c.dataset.id); if (i) openPiece(i); }
   });
@@ -819,15 +836,44 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
       setTimeout(function () { $('xdlg').close(); }, 1800);
     }, function (x) { $('xgo').disabled = false; $('xmsg').textContent = x.message; });
   });
+  function listToggle(btn) {
+    var i = byId(btn.dataset.ladd); if (!i) return; var add = !i.l;
+    btn.disabled = true;
+    rpc('catListAdd', [KEY, PASS, i.i, add]).then(function (r) {
+      btn.disabled = false; i.l = r.inList ? 1 : 0; LISTN = r.n;
+      btn.setAttribute('aria-pressed', !!i.l); btn.textContent = i.l ? '✓' : '+';
+      lstat((r.inList ? 'Added SKU ' : 'Removed SKU ') + i.s + ' · ' + r.n + ' on your list');
+      drawSwitch();
+    }, function (e) { btn.disabled = false; lstat(e.message); });
+  }
+  function lstat(t) { var e = $('lstat'); if (e) e.textContent = t; }
+  function drawSwitch() {
+    var b = $('lsw'); if (!b) return;
+    $('lsw').setAttribute('aria-pressed', !BROWSE); $('bsw').setAttribute('aria-pressed', BROWSE);
+    $('lsw').textContent = 'Your list (' + LISTN + ')';
+  }
+  function setBrowse(on) {
+    if (on === BROWSE) return;
+    lstat(on ? 'Loading every piece…' : 'Loading your list…');
+    rpc('catalog', [KEY, PASS, on ? 'all' : '']).then(function (r) {
+      BROWSE = on && !!r.all; SHOW = 48; show(r); lstat(BROWSE ? 'Tap + on any piece to add it to your list.' : '');
+    }, function (e) { lstat(e.message); });
+  }
+  document.addEventListener('click', function (e) {
+    if (e.target && e.target.id === 'lsw') setBrowse(false);
+    if (e.target && e.target.id === 'bsw') setBrowse(true);
+  });
   function show(r) {
     ALL = (r.items || []).map(prep); PRICES = !!r.prices; RATES = r.rates || {}; ratesBar(); WA = r.wa || WA; TODAY = r.today || '';
     NEWOK = true; var fresh = ALL.filter(isNew).length; NEWOK = fresh > 0 && fresh < ALL.length * 0.5;
     $('gate').classList.add('hide'); $('app').classList.remove('hide');
     if (r.shared) {
-      var gone = (r.asked || 0) - ALL.length;
-      $('shared').innerHTML = '<b>Selected for you by Jupiter Rain</b>' + (r.label ? ' · ' + esc(r.label) : '') + ' · ' + ALL.length + ' piece' + (ALL.length === 1 ? '' : 's') + (gone > 0 ? ' · ' + gone + ' already sold' : '') +
-        (r.partner === 'approved' ? ' · <b>Partner pricing</b>' : r.partner === 'requested' ? ' · Partner request received' : r.partnerAsk ? ' <button type="button" id="xopen" style="margin-left:8px;font:inherit;font-size:13px;font-weight:600;padding:6px 12px;border-radius:999px;border:1px solid #B7862C;background:#fff;color:#1C2420;cursor:pointer">🤝 Become a partner</button>' : '');
+      var gone = r.all ? 0 : (r.asked || 0) - ALL.length;
+      $('shared').innerHTML = '<b>Selected for you by Jupiter Rain</b>' + (r.label ? ' · ' + esc(r.label) : '') + (r.all ? '' : ' · ' + ALL.length + ' piece' + (ALL.length === 1 ? '' : 's')) + (gone > 0 ? ' · ' + gone + ' already sold' : '') +
+        (r.partner === 'approved' ? ' · <b>Partner pricing</b>' : r.partner === 'requested' ? ' · Partner request received' : r.partnerAsk ? ' <button type="button" id="xopen" style="margin-left:8px;font:inherit;font-size:13px;font-weight:600;padding:6px 12px;border-radius:999px;border:1px solid #B7862C;background:#fff;color:#1C2420;cursor:pointer">🤝 Become a partner</button>' : '') +
+        (r.browse ? '<div class="lswbox"><button type="button" id="lsw" aria-pressed="true"></button><button type="button" id="bsw" aria-pressed="false">Browse all pieces</button><span id="lstat" class="lst" role="status"></span></div>' : '');
       $('shared').classList.remove('hide');
+      LISTN = r.all ? ALL.filter(function (x) { return x.l; }).length : ALL.length; if (!r.all) BROWSE = false; drawSwitch();
     }
     drawFilters(); draw(); drawTray(); SHOWN = true;
   }
