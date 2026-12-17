@@ -331,10 +331,15 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if (!D) return;
     var c = counts();
     keepDay();
-    var od = D.openDays || [];
-    $('sub').innerHTML = esc('Working day: ' + nice(D.day) + (D.dayStatus === 'closed' ? ' · closed ' + (D.dayClosedAt || '').slice(11) : ' · open') + ' · ' + D.me) +
-      (od.length > 1 || (od.length && od[0].day !== D.day) ? '<div class="row" style="gap:6px;margin-top:6px">' + od.map(function (x) {
-        return '<button class="btn ' + (x.day === D.day ? '' : 'ghost ') + 'sm" type="button" data-day="' + esc(x.day) + '">' + esc(nice(x.day)) + (x.open ? ' \u00b7 ' + x.open + ' bag' + (x.open === 1 ? '' : 's') + ' open' : ' \u00b7 count not done') + '</button>'; }).join('') + '</div>' : '');
+    var days = (D.days || []).slice(); if (!days.some(function (x) { return x.day === D.day; })) days.unshift({ day: D.day, status: D.dayStatus === 'closed' ? 'closed' : 'open', open: 0, none: true });
+    var tms = (D.bags || []).filter(function (b) { return !b.noOrders; }).map(function (b) { return b.team; }).sort();
+    if (tms.length && tms.indexOf(TEAM) < 0) TEAM = tms[0];
+    var dOpt = days.map(function (x) { return '<option value="' + esc(x.day) + '"' + (x.day === D.day ? ' selected' : '') + '>' + esc(nice(x.day) + ' \u00b7 ' + (x.none ? 'no sheets yet' : x.status === 'closed' ? 'closed' : x.open ? x.open + ' bag' + (x.open === 1 ? '' : 's') + ' open' : 'bags closed, count not done')) + '</option>'; }).join('');
+    var bOpt = tms.length ? tms.map(function (t) { var b = bag(t), os = dayOrders().filter(function (o) { return o.team === t; }), f = os.filter(function (o) { return o.status === 'filed'; }).length;
+      return '<option value="' + t + '"' + (t === TEAM ? ' selected' : '') + '>' + esc('Team ' + t + ' \u00b7 ' + (b.status === 'closed' ? 'closed' : 'open \u00b7 ' + f + ' of ' + os.length + ' filed')) + '</option>'; }).join('') : '<option value="">No sheets for this date yet</option>';
+    $('sub').innerHTML = '<div class="row" style="gap:12px;margin-top:6px;align-items:flex-end"><div class="fld" style="flex:1 1 220px"><label for="selDay">Date</label><select id="selDay">' + dOpt + '</select></div>' +
+      '<div class="fld" style="flex:1 1 220px"><label for="selBag">Bag</label><select id="selBag"' + (tms.length ? '' : ' disabled') + '>' + bOpt + '</select></div>' +
+      '<div class="cu" style="flex:0 0 auto;padding-bottom:10px">' + esc(D.me) + '</div></div>';
     var tb = $('tabs'); tb.innerHTML = '';
     TABS.forEach(function (t) {
       var b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', TAB === t[0]);
@@ -501,9 +506,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     var h = '', teams = D.bags.filter(function (b) { return !b.noOrders; }).map(function (b) { return b.team; }).sort();
     if (!teams.length) return blockedMsg() + '<div class="card"><p class="empty">No team sheets for ' + esc(nice(D.day)) + ' yet. Upload them on Team sheets.</p></div>';
     if (teams.indexOf(TEAM) < 0) TEAM = teams[0];
-    h += '<div class="teams" role="group" aria-label="Team bag">' + teams.map(function (t) {
-      var b = bag(t); return '<button type="button" data-team="' + t + '" aria-pressed="' + (t === TEAM) + '">Team ' + t + ' · ' + (b.status === 'closed' ? 'closed' : 'open') + '</button>';
-    }).join('') + '</div>';
+    h += '<h2 style="margin:0 0 10px">' + esc(nice(D.day)) + ' \u00b7 Team ' + esc(TEAM) + ' bag</h2>';
     var b = bag(TEAM), open = b.status !== 'closed' && D.dayStatus !== 'closed';
     var os = dayOrders().filter(function (o) { return o.team === TEAM; });
     var k = { all: os.length, filed: os.filter(function (o) { return o.status === 'filed'; }).length, un: os.filter(function (o) { return o.status === 'unopened'; }).length,
@@ -750,6 +753,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if ($('bPrNa')) $('bPrNa').onclick = printNaFolder;
     on('[data-prf]', function (b) { printFolder(b.dataset.prf); });
     on('[data-day]', function (b) { DAY = b.dataset.day; sessionStorage.setItem('uvb_day', DAY); UP.day = ''; TEAM = ''; boot(); });
+    if ($('selDay')) $('selDay').onchange = function () { DAY = this.value; sessionStorage.setItem('uvb_day', DAY); UP.day = ''; boot(); };
+    if ($('selBag')) $('selBag').onchange = function () { TEAM = this.value; sessionStorage.setItem('uvb_team', TEAM); PRINT_NA = ''; note(''); draw(); };
     if ($('bClear')) $('bClear').onclick = function () {
       var t = prompt('This deletes every order, bag and count for ' + nice(D.day) + '. Type the date ' + D.day + ' to confirm.');
       if (t === null) return; if (t.trim() !== D.day) { note('Not removed: the date didn\u2019t match.', 'bad'); return; }
@@ -788,7 +793,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 
   window.addEventListener('hashchange', function () { if (location.hash === '#review') { TAB = 'review'; draw(); } });
   boot();
-  setInterval(function () { if (!document.hidden && !document.querySelector('dialog[open]') && !(document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName))) boot(); }, 60000);
+  setInterval(function () { if (!document.hidden && !document.querySelector('dialog[open]') && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) boot(); }, 60000);
 })();
 </script>
 </body>
