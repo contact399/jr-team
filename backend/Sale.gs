@@ -653,22 +653,25 @@ var MOD_SALE = (function () {
   function shareGet(sid) {
     if (!karan_()) throw new Error('Only Karan can edit shared links.');
     var o = share_(sid); if (!o) throw new Error('That link was removed.');
-    return { sid: String(sid), ids: o.ids || [], label: o.label || '', prices: o.prices || {}, pin: o.pin || '' };
+    return { sid: String(sid), ids: o.ids || [], label: o.label || '', prices: o.prices || {}, pin: o.pin || '', partnerAsk: !!o.partnerAsk, partner: o.partner || null };
   }
   /** Edit a link: name, prices, which pieces (add or remove), PIN. The link itself stays the same. */
-  function shareUpdate(sid, label, prices, ids, pin) {
+  function shareUpdate(sid, label, prices, ids, pin, opts) {
     if (!karan_()) throw new Error('Only Karan can edit shared links.');
     var o = share_(sid); if (!o) throw new Error('That link was removed.');
+    opts = opts || {};
+    if (opts.partnerAsk != null) o.partnerAsk = !!opts.partnerAsk;
+    if (opts.approve && o.partner) { o.partner.status = 'approved'; o.partner.approvedAt = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm'); }
     if (Array.isArray(ids)) o.ids = shareIds_(ids);
     if (pin != null) o.pin = sharePin_(pin);
     o.label = txt_(label, 60); o.prices = sharePrices_(o.ids || [], prices);
     P.setProperty('sale.share.' + String(sid).replace(/[^A-Za-z0-9]/g, ''), JSON.stringify(o));
-    return { sid: String(sid), n: (o.ids || []).length, pin: o.pin || '', list: shareList() };
+    return { sid: String(sid), n: (o.ids || []).length, pin: o.pin || '', partnerAsk: !!o.partnerAsk, partner: o.partner || null, list: shareList() };
   }
   function shareList() {
     if (!karan_()) throw new Error('Only Karan can see shared links.');
     return P.getKeys().filter(function (k) { return k.indexOf('sale.share.') === 0; }).map(function (k) {
-      var o = share_(k.slice(11)) || {}; return { sid: k.slice(11), label: o.label || '', n: (o.ids || []).length, priced: Object.keys(o.prices || {}).length, pin: o.pin || '', at: o.at || '' };
+      var o = share_(k.slice(11)) || {}; return { sid: k.slice(11), label: o.label || '', n: (o.ids || []).length, priced: Object.keys(o.prices || {}).length, pin: o.pin || '', partner: o.partner ? o.partner.status : '', at: o.at || '' };
     }).sort(function (a, b) { return a.at < b.at ? 1 : -1; }).slice(0, 50);
   }
   function shareDelete(sid) { if (!karan_()) throw new Error('Only Karan can remove shared links.'); P.deleteProperty('sale.share.' + String(sid || '').replace(/[^A-Za-z0-9]/g, '')); return shareList(); }
@@ -704,7 +707,10 @@ var MOD_SALE = (function () {
     });
     var R = {}; try { R = rates_(); } catch (e) {}
     var out = { items: items, prices: prices, rates: R, today: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), wa: '12127544966' };
-    if (sh) { if (sh.prices && Object.keys(sh.prices).length) out.prices = true; out.shared = 1; out.label = sh.label || ''; out.asked = (sh.ids || []).length; }
+    if (sh) {
+      if (sh.prices && Object.keys(sh.prices).length) out.prices = true; out.shared = 1;
+      out.partner = sh.partner ? sh.partner.status : ''; out.partnerAsk = !!sh.partnerAsk && !sh.partner; out.label = sh.label || ''; out.asked = (sh.ids || []).length;
+    }
     return out;
   }
   function catPhotos(key, pass, ids) {
@@ -759,6 +765,37 @@ var MOD_SALE = (function () {
       try { if (typeof MOD_PUSH !== 'undefined') MOD_PUSH._notify('Karan', [{ title: '🛒 New order: ' + who, body: n + ' piece' + (n === 1 ? '' : 's') + (total ? ' · ' + money_(total) : '') + ' · ' + contact, tag: 'sale-order', url: 'sale.html' }]); } catch (e) {}
       return { n: n, total: total, gone: gone, lines: lines };
     });
+  }
+  /** Client on a shared link Karan switched it on for: asks to become a partner. Karan gets an email and a phone alert. */
+  function catPartnerRequest(key, pass, who, contact, note) {
+    key = String(key || ''); if (!/^s:/.test(key)) throw new Error('Not available here.');
+    catAuth_(key, pass);
+    var sid = key.slice(2).replace(/[^A-Za-z0-9]/g, ''), o = share_(sid);
+    if (!o || !o.partnerAsk) throw new Error('Not available here.');
+    if (o.partner) return { status: o.partner.status };
+    who = txt_(who, 80); contact = txt_(contact, 80); note = txt_(note, 500);
+    if (!who) throw new Error('Please enter your name and company.');
+    if (!contact) throw new Error('Please enter a phone number or email.');
+    o.partner = { status: 'requested', who: who, contact: contact, note: note, at: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm') };
+    P.setProperty('sale.share.' + sid, JSON.stringify(o));
+    var url = 'https://app.jupiterrain.com/catalog.html?k=' + catKey_();
+    try {
+      MailApp.sendEmail('karan@jupiterrain.com', 'Partner request: ' + who,
+        'A client asked to become a partner.\n\nName / company: ' + who + '\nPhone / email: ' + contact + (note ? '\nNote: ' + note : '') +
+        '\nTheir list: ' + (o.label || 'No name') + ' (' + (o.ids || []).length + ' pieces)\nRequested: ' + o.partner.at +
+        '\n\nTo approve and set their prices: open the catalog signed in as Karan, choose "' + (o.label || 'this client') + '" in the Client list bar, then tap Prices / PIN.\n' + url,
+        { name: 'Jupiter Rain · Worth and Weight' });
+    } catch (e) { o.partner.mailError = String(e.message || e).slice(0, 120); P.setProperty('sale.share.' + sid, JSON.stringify(o)); }
+    try { if (typeof MOD_PUSH !== 'undefined') MOD_PUSH._notify('Karan', [{ title: '🤝 Partner request: ' + who, body: contact + (o.label ? ' · list ' + o.label : ''), tag: 'sale-partner', url: 'catalog.html?k=' + catKey_() }]); } catch (e) {}
+    return { status: 'requested' };
+  }
+  /** Karan: our cost for each piece on a link (Unvault offer, or item value), to price a partner from cost. Never sent to clients. */
+  function shareCosts(sid) {
+    if (!karan_()) throw new Error('Only Karan can see costs.');
+    var o = share_(sid); if (!o) throw new Error('That link was removed.');
+    var want = {}, out = {}; (o.ids || []).forEach(function (i) { want[String(i)] = 1; });
+    rows_().forEach(function (r) { var id = String(r.id); if (want[id]) { var c = num_(r.offer) || num_(r.itemValue); if (c) out[id] = Math.round(c); } });
+    return out;
   }
   /** Team: the client's order has been dealt with (sold or not). */
   function orderDone(id) { return lock_(function () { var x = find_(id); x.orderBy = ''; x.orderAt = ''; x.orderNote = ''; write_(x); return pub_(x); }); }
@@ -843,14 +880,14 @@ var MOD_SALE = (function () {
 
   return { boot: boot, rates: rates, item: item, photoUrls: photoUrls, importGmail: importGmail, importCsv: importCsv, pick: pick, pickMany: pickMany, save: save, addPhotos: addPhotos, describe: describe,
            post: post, sold: sold, undo: undo, decide: decide, photo: photo, removePhoto: removePhoto, clearPhotos: clearPhotos, startVideo: startVideo, videoChunk: videoChunk, video: video, setDealers: setDealers, sendEmail: sendEmail, testEmail: testEmail,
-           catalog: catalog, catPhotos: catPhotos, catShot: catShot, catRequestPhotos: catRequestPhotos, catOrder: catOrder, orderDone: orderDone, photoDone: photoDone, setPath: setPath, setPathMany: setPathMany, catalogInfo: catalogInfo, catalogSet: catalogSet, shareCreate: shareCreate, shareList: shareList, shareDelete: shareDelete, shareGet: shareGet, shareUpdate: shareUpdate,
+           catalog: catalog, catPhotos: catPhotos, catShot: catShot, catRequestPhotos: catRequestPhotos, catOrder: catOrder, orderDone: orderDone, catPartnerRequest: catPartnerRequest, shareCosts: shareCosts, photoDone: photoDone, setPath: setPath, setPathMany: setPathMany, catalogInfo: catalogInfo, catalogSet: catalogSet, shareCreate: shareCreate, shareList: shareList, shareDelete: shareDelete, shareGet: shareGet, shareUpdate: shareUpdate,
            _auto: function () { JR__name = 'Karan'; return sendEmail(true); }, _ss: ss_ };
 })();
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_SALE_MOD_ = { who: ['Karan', 'Leo'],
-  pub: ['boot', 'rates', 'item', 'photoUrls', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'removePhoto', 'clearPhotos', 'photoDone', 'orderDone', 'setPath', 'setPathMany', 'startVideo', 'videoChunk', 'video', 'setDealers', 'sendEmail', 'testEmail', 'catalogInfo', 'catalogSet', 'shareCreate', 'shareList', 'shareDelete', 'shareGet', 'shareUpdate'],
-  open: ['catalog', 'catPhotos', 'catShot', 'catRequestPhotos', 'catOrder'] };   // client catalog: no sign-in, checked against the private link key instead
+  pub: ['boot', 'rates', 'item', 'photoUrls', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'removePhoto', 'clearPhotos', 'photoDone', 'orderDone', 'setPath', 'setPathMany', 'startVideo', 'videoChunk', 'video', 'setDealers', 'sendEmail', 'testEmail', 'catalogInfo', 'catalogSet', 'shareCreate', 'shareList', 'shareDelete', 'shareGet', 'shareUpdate', 'shareCosts'],
+  open: ['catalog', 'catPhotos', 'catShot', 'catRequestPhotos', 'catOrder', 'catPartnerRequest'] };   // client catalog: no sign-in, checked against the private link key instead
 JR_MODS.sale = JR_SALE_MOD_;
 var JR_route_before_sale_ = JR_route_;
 JR_route_ = function (q) {
