@@ -526,6 +526,46 @@ var MOD_UVB = (function () {
   }
 
   /** Saturday: every order in the bin marked shipped at once. */
+  /** Take a bag out of its closed folder and record where it went (Karan, Dec 17: no customer-decision tracking here).
+   *  dest: 'return' (all back), 'sort' (all to Sort) or 'split' (nBack go back, the rest to Sort). NA items always go back. */
+  function takeOut2_(o, dest, nBack, urgent) {
+    if (o.status !== 'filed') throw new Error(o.id + ' isn\u2019t filed in a folder yet.');
+    if (!bagClosed_(o)) throw new Error('Locked: Team ' + o.team + '\u2019s ' + md_(o.day) + ' bag isn\u2019t closed yet. Close the bag first.');
+    if (o.outWhy) throw new Error(o.id + ' is out for ' + o.outWhy + '. Scan it back in first (Pull to review).');
+    if (o.retState || o.sortState !== 'folder') throw new Error(o.id + ' was already taken out: ' + (o.retState === 'shipped' ? 'returned' : o.retState ? 'in the return bin' : 'at Sort') + '.');
+    var b = base_(o), back;
+    if (dest === 'return') back = b; else if (dest === 'sort') back = 0;
+    else if (dest === 'split') { back = num_(nBack, -1); if (back < 1 || back >= b) throw new Error('How many of the ' + b + ' items go back to the customer? (1 to ' + (b - 1) + ')'); }
+    else throw new Error('Pick Return, Sort or Split.');
+    if (dest === 'sort' && b === 0) throw new Error(o.id + ' is all NA: it can only go back to the customer.');
+    var keep = b - back, na = n_(o, 'na'), now = stamp_();
+    o.decision = back === 0 ? 'accepted' : keep === 0 ? 'declined' : 'partial'; o.keep = keep; o.ret = back;
+    o.urgent = urgent ? 'yes' : '';
+    if (keep > 0) { o.sortState = 'sorted'; o.sortAt = now; o.sortBy = me_(); }
+    if (back + na > 0) { o.retState = urgent ? 'urgent' : 'bin'; o.retAt = now; o.retBy = me_(); }
+    put_('Orders', o);
+    var parts = []; if (back) parts.push(back + ' to return'); if (keep) parts.push(keep + ' to Sort'); if (na) parts.push(na + ' NA to return');
+    log_(o.id, 'Taken out of folder', parts.join(', ') + (urgent && back + na ? ' \u00b7 URGENT' : ''));
+    return parts;
+  }
+  function takeFor(id, dest, nBack, urgent) {
+    return lock_(function () {
+      var o = need_(id), parts = takeOut2_(o, String(dest || ''), nBack, !!urgent), na = n_(o, 'na');
+      var where = o.retState === 'urgent' ? ' Return: ship it today.' : o.retState === 'bin' ? (n_(o, 'keep') ? ' Return part' : ' It') + ' goes in the Saturday bin.' : '';
+      return after_(o.id + (o.customer ? ' (' + o.customer + ')' : '') + ' taken out: ' + parts.join(', ') + '.' + where + (na ? ' Take its NA bag from the NA folder too.' : ''), { took: o.id });
+    });
+  }
+  /** Undo a take-out that hasn't shipped (wrong button). */
+  function undoTake(id) {
+    return lock_(function () {
+      var o = need_(id);
+      if (o.retState === 'shipped') throw new Error(o.id + ' already shipped back. Karan can fix it in the sheet.');
+      if (!o.retState && o.sortState === 'folder') throw new Error(o.id + ' is still in its folder.');
+      o.retState = ''; o.retAt = ''; o.retBy = ''; o.sortState = 'folder'; o.sortAt = ''; o.sortBy = ''; o.decision = ''; o.keep = ''; o.ret = ''; o.urgent = '';
+      put_('Orders', o); log_(o.id, 'Take-out undone', 'Back in its folder');
+      return after_(o.id + ' is back in its ' + md_(o.day) + ' Team ' + o.team + ' folder.');
+    });
+  }
   function shipAll() {
     return lock_(function () {
       var list = read_('Orders').filter(function (o) { return o.retState === 'bin'; });
@@ -607,7 +647,7 @@ var MOD_UVB = (function () {
     return body;
   }
 
-  return { boot: boot, find: find, linkCode: linkCode, importCodes: importCodes, moveDay: moveDay, shipAll: shipAll, folders: folders, folder: folder, outs: outs, reviewLog: reviewLog, upload: upload, uploadAll: uploadAll, removeOrder: removeOrder, assignCarry: assignCarry, fileOrder: fileOrder, unfile: unfile,
+  return { boot: boot, find: find, linkCode: linkCode, importCodes: importCodes, takeFor: takeFor, undoTake: undoTake, moveDay: moveDay, shipAll: shipAll, folders: folders, folder: folder, outs: outs, reviewLog: reviewLog, upload: upload, uploadAll: uploadAll, removeOrder: removeOrder, assignCarry: assignCarry, fileOrder: fileOrder, unfile: unfile,
            takeOut: takeOut, backIn: backIn, closeBag: closeBag, noOrders: noOrders, reopenBag: reopenBag, closeDay: closeDay,
            decide: decide, setUrgent: setUrgent, pullReturn: pullReturn, shipped: shipped, scanOut: scanOut, toSort: toSort,
            _norm: norm_, _night: nightCheck, _ss: ss_, _who: WHO };
@@ -615,7 +655,7 @@ var MOD_UVB = (function () {
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_UVB_MOD_ = { who: MOD_UVB._who,
-  pub: ['boot', 'find', 'linkCode', 'importCodes', 'moveDay', 'shipAll', 'folders', 'folder', 'outs', 'reviewLog', 'upload', 'uploadAll', 'removeOrder', 'assignCarry', 'fileOrder', 'unfile', 'takeOut', 'backIn', 'closeBag', 'noOrders', 'reopenBag',
+  pub: ['boot', 'find', 'linkCode', 'importCodes', 'takeFor', 'undoTake', 'moveDay', 'shipAll', 'folders', 'folder', 'outs', 'reviewLog', 'upload', 'uploadAll', 'removeOrder', 'assignCarry', 'fileOrder', 'unfile', 'takeOut', 'backIn', 'closeBag', 'noOrders', 'reopenBag',
         'closeDay', 'decide', 'setUrgent', 'pullReturn', 'shipped', 'scanOut', 'toSort'] };
 JR_MODS.uvbags = JR_UVB_MOD_;
 var JR_route_before_uvb_ = JR_route_;
