@@ -95,7 +95,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 
 <script>
 (function () {
-  var RV = { id: '', why: '' }, LOG = null, D = null, TAB = (location.hash === '#review' ? 'review' : '') || sessionStorage.getItem('uvb_tab') || 'bags', TEAM = sessionStorage.getItem('uvb_team') || '', UP = { team: '', list: [], name: '' }, FOUND = null, PRINT_NA = '';
+  var FOLD = { list: null, open: '', orders: null }, RV = { id: '', why: '' }, LOG = null, D = null, TAB = (location.hash === '#review' ? 'review' : '') || sessionStorage.getItem('uvb_tab') || 'bags', TEAM = sessionStorage.getItem('uvb_team') || '', UP = { team: '', list: [], name: '' }, FOUND = null, PRINT_NA = '';
   var run = function (f, a) { return JR.rpc('uvbags', f, a || []); };
   var $ = function (id) { return document.getElementById(id); };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -120,6 +120,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       if (r.printNa) PRINT_NA = r.printNa;
       if ((f === 'takeOut' || f === 'backIn') && JR.uvbBanner) JR.uvbBanner();
       if (f === 'backIn' && LOG) setTimeout(loadLog, 0);
+      if ((f === 'takeOut' || f === 'backIn') && TAB === 'review') setTimeout(function () { $('rvId') && $('rvId').focus(); }, 50);   // ready for the next scan
       if (after) after(r);
       draw();
     }, function (e) { note(e.message, 'bad'); if (btn) { btn.disabled = false; btn.innerHTML = btn.dataset.t; } });
@@ -165,6 +166,66 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       (btnText ? '<button class="btn" type="button" data-go="' + id + '">' + esc(btnText) + '</button>' : '') + '</div></div>';
   }
   function isCode(v) { var c = String(v || '').trim().toLowerCase().replace(/^.*[\/=]/, ''); return c.length >= 12 && /^[0-9a-f-]+$/.test(c) && /-/.test(c) ? c : ''; }
+  /* ---------- Unvault export -> long ID / order # pairs ---------- */
+  var CD = { msg: '' };
+  function csvRows(t, each) {                              // quoted fields, commas and newlines inside quotes
+    var row = [], f = '', q = false, i = 0, L = t.length, ch;
+    for (; i < L; i++) {
+      ch = t.charCodeAt(i);
+      if (q) { if (ch === 34) { if (t.charCodeAt(i + 1) === 34) { f += '"'; i++; } else q = false; } else f += t[i]; continue; }
+      if (ch === 34) q = true; else if (ch === 44) { row.push(f); f = ''; }
+      else if (ch === 10 || ch === 13) { if (ch === 13 && t.charCodeAt(i + 1) === 10) i++; row.push(f); f = ''; each(row); row = []; }
+      else f += t[i];
+    }
+    if (f || row.length) { row.push(f); each(row); }
+  }
+  var FOLDER_ID = /(?:images|orders?)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/ig;
+  function codePairs(texts, sinceDay) {
+    var map = {}, bad = {}, orders = {}, rows = 0;
+    texts.forEach(function (t) {
+      var h = null, oc = -1, dc = -1;
+      csvRows(t, function (r) {
+        if (!h) { h = r.map(function (x) { return String(x).trim().toLowerCase(); });
+          oc = h.indexOf('order short id'); if (oc < 0) oc = h.indexOf('order number'); if (oc < 0) oc = h.indexOf('order #');
+          dc = h.indexOf('order created'); if (dc < 0) dc = h.indexOf('order date'); return; }
+        if (oc < 0) return;
+        var id = norm(r[oc]); if (!id) return; rows++;
+        if (sinceDay && dc >= 0 && r[dc] && String(r[dc]).slice(0, 10) < sinceDay) return;
+        orders[id] = 1;
+        r.forEach(function (cell, j) {
+          if (j === oc || !cell || cell.indexOf('-') < 0) return;
+          var v = String(cell).trim(), m;
+          if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)) m = [v];       // a column holding the ID itself
+          else m = (v.match(FOLDER_ID) || []).map(function (x) { return x.slice(-36); });                  // images/<order ID>/photo.jpg
+          m.forEach(function (u) { u = u.toLowerCase(); if (map[u] && map[u] !== id) bad[u] = 1; else map[u] = id; });
+        });
+      });
+    });
+    var pairs = Object.keys(map).filter(function (u) { return !bad[u]; }).map(function (u) { return [u, map[u]]; });
+    return { pairs: pairs, rows: rows, orders: Object.keys(orders).length };
+  }
+  function loadCodes(files) {
+    if (!files.length) return;
+    var say = function (t) { CD.msg = t; if ($('cdMsg')) $('cdMsg').textContent = t; };
+    say('Reading ' + files.length + ' file' + (files.length === 1 ? '' : 's') + '\u2026');
+    var since = new Date(Date.now() - 120 * 864e5).toISOString().slice(0, 10);   // last ~4 months of orders
+    Promise.all(files.map(function (f) { return f.text(); })).then(function (texts) {
+      var r = codePairs(texts, since);
+      if (!r.pairs.length) { say('No order IDs found. Use Unvault\u2019s master export (it has an "Order Short ID" column).'); return; }
+      var chunks = [], i, tot = { added: 0, filled: 0, ok: 0, bad: [] };
+      for (i = 0; i < r.pairs.length; i += 4000) chunks.push(r.pairs.slice(i, i + 4000));
+      var src = files.map(function (f) { return f.name; }).join(', ').slice(0, 80);
+      return chunks.reduce(function (p, ch, k) {
+        return p.then(function () { say('Saving IDs ' + (k * 4000 + 1) + '\u2013' + (k * 4000 + ch.length) + ' of ' + r.pairs.length + '\u2026');
+          return run('importCodes', [ch, src]).then(function (x) { tot.added += x.added; tot.filled += x.filled; tot.ok = x.checkedOk; tot.bad = x.checkedBad; }); });
+      }, Promise.resolve()).then(function () {
+        say(r.orders + ' order' + (r.orders === 1 ? '' : 's') + ' read. ' + tot.added + ' new IDs saved; ' + tot.filled + ' bags on the sheets decoded.' +
+          (tot.ok ? ' ' + tot.ok + ' hand-linked bag' + (tot.ok === 1 ? '' : 's') + ' match the export.' : '') +
+          (tot.bad.length ? ' Check these, their hand-linked barcode differs from the export: ' + tot.bad.join(', ') + '.' : ''));
+        return run('boot').then(function (b) { D = b; draw(); });
+      });
+    }).catch(function (e) { say('Couldn\u2019t load it: ' + (e && e.message || e)); });
+  }
   function byCode(c) { return (D.orders || []).filter(function (o) { return o.code === c; })[0] || null; }
   /* A bag's barcode holds Unvault's long ID, not the order #: linked once, then every scan finds the order. */
   function linkDialog(code, then) {
@@ -188,7 +249,13 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       if (c) {                                                  // scanned a bag barcode
         var o = byCode(c);
         if (o) { inp.value = o.id; fn(o.id, inp); return; }
-        linkDialog(c, function (oid) { var el = $(id) || inp; el.value = oid; fn(oid, el); });
+        inp.value = 'Decoding\u2026';                           // look it up in Unvault's export (Codes tab)
+        run('find', [c]).then(function (r) {
+          if (r && r.order) { inp.value = r.order.id; fn(r.order.id, inp); return; }
+          inp.value = c;
+          note('Can\u2019t decode this barcode yet: it isn\u2019t in the Unvault export loaded on Team sheets. Load a newer export, or link it by hand.', 'bad');
+          linkDialog(c, function (oid) { var el = $(id) || inp; el.value = oid; fn(oid, el); });
+        }, function (e) { inp.value = c; note(e.message, 'bad'); });
         return;
       }
       var v = norm(raw); if (!v) { note('Scan or type an order #.', 'bad'); return; } inp.value = v; fn(v, inp);
@@ -211,8 +278,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   }
 
   /* ---------- folder sheets (print) ---------- */
-  function printSheet(title, sub, cols, rows, foot) {
-    var w = window.open('', '_blank'); if (!w) { note('Allow pop-ups for this site to print.', 'bad'); return; }
+  function printSheet(title, sub, cols, rows, foot, win) {
+    var w = win || window.open('', '_blank'); if (!w) { note('Allow pop-ups for this site to print.', 'bad'); return; }
     var head = '<tr>' + cols.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr>';
     var body = rows.length ? rows.map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>'; }).join('') : '<tr><td colspan="' + cols.length + '">None</td></tr>';
     w.document.write('<!doctype html><html><head><title>' + esc(title) + '</title><style>body{font:12pt system-ui,sans-serif;margin:14mm;color:#111}' +
@@ -222,13 +289,24 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       '<div class="sig"><div>Filed by</div><div>Checked by</div><div>Date / time</div></div><script>setTimeout(function(){print()},300)<\/script></body></html>');
     w.document.close();
   }
+  /* Folder sheet with each order's state NOW (in folder / out / return bin / returned with date / at Sort). */
+  function nowText(o) {
+    var w = where(o)[0];
+    if (o.retState === 'shipped') w = 'Returned ' + String(o.retAt || '').slice(5, 10) + (o.tracking ? ' \u00b7 ' + o.tracking : '') + (n(o.keep) ? ' \u00b7 kept ' + o.keep + ' at Sort' : '');
+    return w;
+  }
+  function printFolderData(day, team, os, closedTxt, win) {
+    os = os.slice().sort(function (a, c) { return String(a.customer || a.id).localeCompare(String(c.customer || c.id)); });
+    var still = os.filter(function (o) { return !o.outWhy && inSafe(o) > 0; }).length, i = 0;
+    printSheet('Night folder \u00b7 Team ' + team + ' \u00b7 ' + nice(day), (closedTxt || '') + ' \u00b7 printed ' + new Date().toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
+      ['#', 'Order #', 'Customer', 'List', 'Items', 'NA', 'Now'],
+      os.map(function (o) { return [String(++i), o.id, o.customer || '', o.expItems === '' || o.expItems == null ? '0 decl.' : String(o.expItems), String(o.items || ''), n(o.na) ? String(o.na) : '', nowText(o)]; }),
+      os.length + ' orders filed in this folder \u00b7 ' + still + ' still in it now.', win);
+  }
+  function inSafe(o) { if (o.status !== 'filed') return 0; var l = base(o); if (o.sortState !== 'folder') l -= n(o.keep); if (o.retState) l -= n(o.ret); return Math.max(0, l); }
   function printFolder(team) {
-    var b = bag(team), os = dayOrders().filter(function (o) { return o.team === team; }).sort(function (a, c) { return a.id < c.id ? -1 : 1; });
-    var inF = os.filter(function (o) { return o.status === 'filed'; }), un = os.filter(function (o) { return o.status === 'unopened'; });
-    var i = 0, rows = inF.map(function (o) { return [String(++i), o.id, o.customer || '', o.expItems === '' || o.expItems == null ? '0 declared' : String(o.expItems), String(base(o)), n(o.na) ? o.na + ' in NA folder' : '', o.outWhy ? 'OUT: ' + o.outWhy + ' (' + o.outBy + ')' : '']; });
-    printSheet('Night folder \u00b7 Team ' + team + ' \u00b7 ' + nice(D.day), (b && b.status === 'closed' ? 'Closed ' + (b.closedAt || '').slice(11) + ' by ' + b.closedBy : 'Bag still open') + ' \u00b7 goes in the safe',
-      ['#', 'Order #', 'Customer', 'List', 'Items in this bag', 'NA', 'Note'], rows,
-      inF.length + ' order bags in this folder.' + (un.length ? '\nNot in this folder (unopened boxes, carry over): ' + un.map(function (o) { return o.id; }).join(', ') : ''));
+    var b = bag(team);
+    printFolderData(D.day, team, dayOrders().filter(function (o) { return o.team === team && o.status === 'filed'; }), b && b.status === 'closed' ? 'Closed ' + (b.closedAt || '').slice(11) + ' by ' + b.closedBy : 'Bag still open');
   }
   function printNaFolder() {
     var os = dayOrders().filter(function (o) { return o.status === 'filed' && n(o.na) > 0; }).sort(function (a, c) { return a.team + a.id < c.team + c.id ? -1 : 1; });
@@ -257,7 +335,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       var b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', TAB === t[0]);
       var k = t[0] === 'returns' ? c.returns : t[0] === 'sort' ? c.sort : t[0] === 'review' ? c.out : null;
       b.innerHTML = esc(t[1]) + (k ? '<span class="n">' + k + '</span>' : '');
-      b.onclick = function () { TAB = t[0]; sessionStorage.setItem('uvb_tab', TAB); note(''); draw(); if (TAB === 'day' || TAB === 'review') boot(); };   // fresh numbers for the checks
+      b.onclick = function () { TAB = t[0]; sessionStorage.setItem('uvb_tab', TAB); note(''); draw(); if (TAB !== 'bags' && TAB !== 'find') boot(); };   // fresh numbers for the checks
       tb.appendChild(b);
     });
     var v = $('view');
@@ -265,15 +343,17 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     wire();
   }
   function blockedMsg() {
-    return D.blocked ? '<div class="msg bad">' + esc(nice(D.day)) + ' isn\u2019t closed yet. Finish it on Close the day; today\u2019s sheets open after that.</div>' : '';
+    return false ? '<div class="msg bad">' + esc(nice(D.day)) + ' isn\u2019t closed yet. Finish it on Close the day; today\u2019s sheets open after that.</div>' : '';
   }
 
   /* 1 · Team sheets */
   function vSheets() {
-    var h = blockedMsg(), today = !D.blocked && D.dayStatus !== 'closed';
+    var h = '', today = true;   // the server checks dates (order date on the bags; earlier open days first)
+    if (!UP.day) UP.day = D.dayStatus !== 'closed' ? D.day : D.today;
     h += '<div class="card"><h2>Upload a team\u2019s sheet</h2><p class="hint">Choose Unvault\u2019s daily package list PDF: it splits into the team bags by itself. Or pick a team and choose an Excel/CSV file or paste order numbers. Check what it finds before adding. Its orders become that team\u2019s night bag for ' + esc(nice(D.day)) + '.</p>';
-    if (!today) h += '<div class="msg warn">' + (D.dayStatus === 'closed' ? 'Today is closed. Tomorrow\u2019s sheets open tomorrow.' : 'Close the open day first.') + '</div>';
-    else {
+    {
+      h += '<div class="row" style="margin-bottom:10px"><div class="fld" style="flex:0 0 220px"><label for="upDay">Order date (the date on the bags)</label><input type="date" id="upDay" value="' + esc(UP.day) + '" max="' + esc(D.today) + '"></div>' +
+        '<p class="hint" style="margin:0 0 8px;flex:1 1 240px">' + (UP.multi && UP.multi.day ? 'Read from the PDF: ' + esc(nice(UP.multi.day)) + '. ' : '') + 'The night folders are dated by this, not by the upload day.</p></div>';
       h += '<div class="teams" role="group" aria-label="Team">' + D.teams.map(function (t) { return '<button type="button" data-upteam="' + t + '" aria-pressed="' + (UP.team === t) + '">Team ' + t + '</button>'; }).join('') + '</div>';
       h += '<div class="row"><div class="fld"><label for="upFile">Team sheet (PDF, Excel or CSV)</label><input type="file" id="upFile" accept=".pdf,application/pdf,.xlsx,.xls,.csv,text/csv"></div></div>';
       h += '<div class="fld" style="margin-top:8px"><label for="upPaste">Or paste order numbers (one per line)</label><textarea id="upPaste" placeholder="NNCV3L&#10;…"></textarea></div>';
@@ -285,7 +365,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
             var items = t.list.reduce(function (a, x) { return a + (n(x.items) || 0); }, 0), zero = t.list.filter(function (x) { return !n(x.items); });
             return '<tr><td><b>Team ' + esc(t.team) + '</b></td><td>' + t.list.length + '</td><td>' + items + '</td><td>' + (zero.length ? esc(zero.map(function (x) { return x.id; }).join(', ')) : '\u2013') + '</td><td>' + t.list.filter(function (x) { return x.kit; }).length + '</td></tr>';
           }).join('') + '</tbody></table></div>' +
-          '<div class="row" style="margin-top:10px"><button class="btn" type="button" id="bUpAll">Add all ' + UP.multi.length + ' teams (' + UP.multi.reduce(function (a, t) { return a + t.list.length; }, 0) + ' packages)</button><button class="btn ghost" type="button" id="bUpX">Cancel</button></div>';
+          '<div class="row" style="margin-top:10px"><button class="btn" type="button" id="bUpAll">Add all ' + UP.multi.length + ' teams (' + UP.multi.reduce(function (a, t) { return a + t.list.length; }, 0) + ' packages) to ' + esc(nice(UP.day)) + '</button><button class="btn ghost" type="button" id="bUpX">Cancel</button></div>';
       } else
       h += '<div class="row"><button class="btn" type="button" id="bUp"' + (UP.team && UP.list.length ? '' : ' disabled') + '>Add to ' + (UP.team ? 'Team ' + UP.team : 'team') + '</button></div>';
     }
@@ -301,6 +381,17 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         '</div>';
     });
     h += '</div>';
+    h += '<div class="card"><h2>Barcode decoding</h2><p class="hint">Bag barcodes hold Unvault\u2019s long order ID. The app decodes them from Unvault\u2019s master export (the unvault-master CSV files, all parts at once). Load a fresh export when new orders come in: every bag on the sheets is then decoded automatically.</p>' +
+      '<div class="row"><div class="fld"><label for="cdFile">Unvault export (CSV, choose all parts)</label><input type="file" id="cdFile" multiple accept=".csv,text/csv"></div></div><p class="hint" id="cdMsg" style="margin-top:6px">' + esc(CD.msg || '') + '</p></div>';
+    h += '<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Folders, kept up to date</h2><button class="btn ghost sm" type="button" id="bFolders">' + (FOLD.list ? 'Refresh' : 'Show folders') + '</button></div>';
+    if (FOLD.list) {
+      h += '<p class="hint" style="margin-top:6px">Every date\u2019s team folder and where its orders are now, as returns and Sort happen.</p>' + (FOLD.list.length ? '<div class="tw"><table><thead><tr><th>Folder</th><th>Filed</th><th>Still in folder</th><th>Out</th><th>Return bin</th><th>Returned</th><th>At Sort</th><th>NA bags</th><th></th></tr></thead><tbody>' +
+        FOLD.list.map(function (f) { var k = f.day + '|' + f.team; return '<tr><td><b>' + esc(nice(f.day)) + ' \u00b7 Team ' + esc(f.team) + '</b></td><td>' + f.total + '</td><td>' + (f.inFolder ? '<b>' + f.inFolder + '</b>' : pill('Empty', 'ok')) + '</td><td>' + (f.out || '') + '</td><td>' + (f.bin || '') + '</td><td>' + (f.returned || '') + '</td><td>' + (f.sort || '') + '</td><td>' + (f.naIn || '') + '</td>' +
+          '<td><div class="acts"><button class="btn ghost sm" type="button" data-fview="' + esc(k) + '">' + (FOLD.open === k ? 'Hide' : 'View') + '</button><button class="btn ghost sm" type="button" data-fprint="' + esc(k) + '">Print</button></div></td></tr>' +
+          (FOLD.open === k && FOLD.orders ? '<tr><td colspan="9"><div class="tw"><table><tbody>' + FOLD.orders.map(function (o) { var w = where(o); return '<tr><td class="id">' + esc(o.id) + cust(o) + '</td><td>' + esc(o.items || '') + (n(o.na) ? ' (' + o.na + ' NA)' : '') + '</td><td>' + pill(nowText(o), o.retState === 'shipped' ? 'ok' : w[1]) + '</td></tr>'; }).join('') + '</tbody></table></div></td></tr>' : ''); }).join('') +
+        '</tbody></table></div>' : '<p class="hint">No folders yet.</p>');
+    }
+    h += '</div>';
     var carry = D.orders.filter(function (o) { return o.status === 'unopened' && o.day < D.day; });
     if (carry.length) {
       h += '<div class="card"><h2>Carried-over boxes (' + carry.length + ')</h2><p class="hint">Unopened boxes from earlier days. They move over automatically when they\u2019re on a team\u2019s sheet, or put them on a team here.</p><div class="tw"><table><thead><tr><th>Order #</th><th>From</th><th>Move to</th></tr></thead><tbody>' +
@@ -312,14 +403,23 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   }
   /* pages: [ [ {s, x, y}, ... ], ... ]  (pdf.js text items, y up the page).
      Returns [{team, list:[{id, customer, items, kit, note}]}] or null when the page has no "# Order Customer" header. */
+  function listDate(items) {   // "Daily list Wed Dec 16, 12:18 PM ET" -> 2026-12-16 (year: the one that isn't in the future)
+    var MO = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 }, m = null;
+    items.some(function (i) { m = /Daily list\s+(?:[A-Za-z]{3},?\s+)?([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2})(?:,?\s+(\d{4}))?/i.exec(i.s); return !!m; });
+    if (!m || !MO[m[1].toLowerCase()]) return '';
+    var now = new Date(), y = m[3] ? +m[3] : now.getFullYear(), mo = MO[m[1].toLowerCase()], d = +m[2];
+    if (!m[3] && new Date(y, mo - 1, d) > new Date(now.getTime() + 864e5)) y--;
+    return y + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+  }
   function parseTeamPdf(pages) {
-    var out = [], byTeam = {};
+    var out = [], byTeam = {}, day = '';
     pages.forEach(function (items) {
       items = items.filter(function (i) { return i.s && i.s.trim(); }).map(function (i) { return { s: i.s.trim(), x: i.x, y: i.y }; });
       var tm = items.filter(function (i) { return /^Team\s+[A-D]\b/i.test(i.s); })[0];
       var hOrder = items.filter(function (i) { return i.s === 'Order'; })[0];
       if (!tm || !hOrder) return;
       var team = /^Team\s+([A-D])/i.exec(tm.s)[1].toUpperCase();
+    day = day || listDate(items);
       var heads = items.filter(function (i) { return Math.abs(i.y - hOrder.y) < 3; }).sort(function (a, b) { return a.x - b.x; });
       var col = function (x) { var c = null; heads.forEach(function (h) { if (h.x <= x + 3) c = h.s; }); return c; };
       var body = items.filter(function (i) { return i.y < hOrder.y - 3; }).sort(function (a, b) { return b.y - a.y || a.x - b.x; });
@@ -341,6 +441,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         } else if (last && r.cells.Notes && !r.cells.Order) last.note = (last.note + ' ' + r.cells.Notes).trim();   // wrapped note line
       });
     });
+    if (out.length) out.day = day;
     return out.length ? out : null;
   }
   function readPdf(file) {
@@ -352,7 +453,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       return Promise.all(pages);
     }).then(function (contents) {
       var multi = parseTeamPdf(contents.map(function (tc) { return tc.items.map(function (it) { return { s: it.str, x: it.transform[4], y: it.transform[5] }; }); }));
-      if (multi) { UP.multi = multi; UP.list = []; return; }       // Unvault daily package list: every team at once
+      if (multi) { UP.multi = multi; UP.list = []; if (multi.day) UP.day = multi.day; return; }       // Unvault daily package list: every team at once
       var lines = [];
       contents.forEach(function (tc) {                       // rebuild lines by their height on the page
         var by = {}; tc.items.forEach(function (it) { var y = Math.round(it.transform[5]); (by[y] = by[y] || []).push(it); });
@@ -463,31 +564,36 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     return h + '</div>';
   }
 
-  /* Pull to review: any order, any bag, any day */
+  /* Pull to review: scan a bag. In its folder -> pick why, it comes out. Out -> scanning it puts it back. */
+  var WHYS = ['Review items', 'Issue', 'Photos', 'Customer question'];
   function vReview() {
-    var o = RV.id ? byId(RV.id) : null, h = '<div class="card"><h2>Pull from a bag to review</h2><p class="hint">Any order from any team\u2019s bag, any day, open or closed, team bag or NA bag. Pull the whole bag or just some items. It stays on the list below until it\u2019s scanned back in.</p>';
-    h += '<div class="row">' + scanBox('rvId', 'Order #', 'Look up') + '</div>';
+    var o = RV.id ? byId(RV.id) : null;
+    var h = '<div class="card"><h2>Pull or put back a bag</h2><p class="hint">Scan any bag (any team, any day). If it\u2019s in its folder, tap why it\u2019s coming out. If it\u2019s out, scanning it puts it back.</p>';
+    h += '<div class="row">' + scanBox('rvId', 'Scan the bag', 'Go') + '</div>';
     if (RV.id && !o) h += '<div class="msg bad">' + esc(RV.id) + ' isn\u2019t in the tracker\u2019s open orders. Check it on Find order.</div>';
     if (o) {
       var w = where(o), na = n(o.na), safe = base(o);
-      h += '<p style="margin:10px 0 6px"><b>' + esc(o.id) + '</b>' + (o.customer ? ' \u00b7 ' + esc(o.customer) : '') + ' \u00b7 ' + esc(nice(o.day)) + ' \u00b7 Team ' + esc(o.team) + ' \u00b7 bag ' + (o.bagClosed ? 'closed' : 'open') + ' ' + pill(w[0], w[1]) + '</p>';
-      if (o.status !== 'filed') h += '<div class="msg warn">Still an unopened box, nothing to pull.</div>';
-      else if (o.outWhy) h += '<div class="msg warn">Already out: ' + esc(o.outWhy) + ' \u00b7 ' + esc(o.outBy) + ' since ' + esc(o.outAt) + '.</div>';
+      h += '<div style="margin:12px 0 8px"><b style="font-size:18px">' + esc(o.id) + '</b>' + (o.customer ? ' \u00b7 ' + esc(o.customer) : '') + '<div class="hint" style="margin:2px 0 0">' + esc(nice(o.day)) + ' \u00b7 Team ' + esc(o.team) + ' \u00b7 ' + pill(w[0], w[1]) + '</div></div>';
+      if (o.status !== 'filed') h += '<div class="msg warn">Still an unopened box: nothing to pull yet.</div>';
+      else if (o.outWhy) h += '<div class="msg warn">Out: ' + esc(o.outWhy) + ' \u00b7 ' + esc(o.outBy) + ' since ' + esc(o.outAt.slice(11)) + '</div><button class="btn" type="button" id="bRvBack" style="width:100%;min-height:56px;font-size:17px">Put it back in its bag</button>';
       else {
+        h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px">' + WHYS.map(function (x) {
+          return '<button class="btn" type="button" data-rvpull="' + esc(x.toLowerCase()) + '" style="min-height:56px;font-size:16px">' + esc(x) + '</button>'; }).join('') + '</div>' +
+          '<p class="hint" style="margin:8px 0 0">One tap takes out the whole ' + (safe ? 'team bag' : 'NA bag') + ' as ' + esc(D.me) + '.</p>';
+        h += '<details style="margin-top:10px"' + (RV.more ? ' open' : '') + '><summary style="cursor:pointer;font-weight:600;min-height:36px;padding:6px 0">More options (some items, NA bag, someone else, other reason)</summary><div style="padding-top:8px">';
         if (na && safe) h += '<div class="teams" role="group" aria-label="Which bag">' + ['safe', 'na'].map(function (b) { return '<button type="button" data-rvbag="' + b + '" aria-pressed="' + ((RV.bag || 'safe') === b) + '">' + (b === 'na' ? 'NA bag (' + na + ' items)' : 'Team bag (' + safe + ' items)') + '</button>'; }).join('') + '</div>';
         var inBag = (na && safe ? (RV.bag === 'na' ? na : safe) : (safe || na));
-        h += '<div class="row" style="margin-bottom:8px">' + ['review items', 'issue', 'photos', 'customer question'].map(function (x) { return '<button class="btn ghost sm" type="button" data-rvwhy="' + x + '">' + esc(x.charAt(0).toUpperCase() + x.slice(1)) + '</button>'; }).join('') + '</div>' +
-          '<div class="row"><div class="fld"><label for="rvWhy">Why</label><input id="rvWhy" value="' + esc(RV.why) + '" placeholder="e.g. review items"></div>' +
+        h += '<div class="row"><div class="fld"><label for="rvWhy">Reason</label><input id="rvWhy" value="' + esc(RV.why || '') + '" placeholder="e.g. weigh again"></div>' +
           '<div class="fld small"><label for="rvCnt">Items (of ' + inBag + ')</label><input id="rvCnt" inputmode="numeric" placeholder="all"></div>' +
           '<div class="fld small" style="flex-basis:150px"><label for="rvWho">Who\u2019s taking it</label><input id="rvWho" value="' + esc(D.me) + '"></div>' +
-          '<button class="btn" type="button" id="bRvGo">Pull to review</button></div>';
+          '<button class="btn" type="button" id="bRvGo">Take out</button></div></div></details>';
       }
     }
     h += '</div>';
     var out = D.orders.filter(function (x) { return x.outWhy; }).sort(function (a, b) { return a.outAt < b.outAt ? -1 : 1; });
-    h += '<div class="card"><h2>Out right now (' + out.length + ')</h2>' + (out.length ? '<div class="row" style="margin-bottom:10px">' + scanBox('bkId', 'Scan to put back in its bag', 'Back in') + '</div><div class="tw"><table><thead><tr><th>Order #</th><th>From</th><th>What / why</th><th>Who, since</th><th></th></tr></thead><tbody>' +
-      out.map(function (x) { return '<tr><td class="id">' + esc(x.id) + cust(x) + '</td><td>' + esc(nice(x.day)) + ' \u00b7 Team ' + esc(x.team) + '</td><td>' + esc(x.outWhy) + '</td><td>' + esc(x.outBy) + ' \u00b7 ' + esc(x.outAt.slice(5)) + '</td><td><button class="btn sm" type="button" data-back="' + esc(x.id) + '">Back in</button></td></tr>'; }).join('') +
-      '</tbody></table></div>' : '<p class="hint">Nothing is out. Everything is in its bag.</p>') + '</div>';
+    h += '<div class="card"><h2>Out right now (' + out.length + ')</h2>' + (out.length ? '<div class="tw"><table><thead><tr><th>Order #</th><th>From</th><th>Why</th><th>Who, since</th><th></th></tr></thead><tbody>' +
+      out.map(function (x) { return '<tr><td class="id">' + esc(x.id) + cust(x) + '</td><td>' + esc(nice(x.day)) + ' \u00b7 Team ' + esc(x.team) + '</td><td>' + esc(x.outWhy) + '</td><td>' + esc(x.outBy) + ' \u00b7 ' + esc(x.outAt.slice(5)) + '</td><td><button class="btn sm" type="button" data-back="' + esc(x.id) + '">Put back</button></td></tr>'; }).join('') +
+      '</tbody></table></div>' : '<p class="hint">Nothing is out. Every bag is in its folder.</p>') + '</div>';
     h += '<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Review log</h2>' +
       '<button class="btn ghost sm" type="button" id="bLog">' + (LOG ? 'Refresh' : 'Show log') + '</button></div>';
     if (LOG) {
@@ -529,11 +635,11 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     return h;
   }
 
-  /* Returns */
+  /* Returns: one scan box. Ready -> pulled to the bin (urgent: ship today). In the bin -> shipped. Grouped by folder. */
   function retBlock(o) {
     if (!decided(o)) return 'Waiting on customer';
     if (!o.bagClosed) return 'Locked: Team ' + o.team + '\u2019s ' + nice(o.day) + ' bag not closed';
-    if (o.outWhy) return 'Out for ' + o.outWhy + ': scan back in first';
+    if (o.outWhy) return 'Out for ' + o.outWhy + ': put it back first';
     if (n(o.keep) > 0 && o.sortState === 'folder') return 'Scan kept items out to Sort first';
     return '';
   }
@@ -541,21 +647,34 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     var p = []; if (n(o.ret)) p.push(o.ret + ' declined'); if (n(o.na)) p.push(o.na + ' NA');
     return p.join(' + ') + ' of ' + o.items;
   }
+  var RT = { id: '' };
   function vReturns() {
     var all = D.orders.filter(function (o) { return o.status === 'filed' && retNeed(o) && o.retState !== 'shipped'; });
     var ready = all.filter(function (o) { return !o.retState && !retBlock(o); }), wait = all.filter(function (o) { return !o.retState && retBlock(o) && decided(o); });
     var urg = all.filter(function (o) { return o.retState === 'urgent'; }), bin = all.filter(function (o) { return o.retState === 'bin'; });
-    var h = '<div class="card"><div class="row">' + scanBox('rId', 'Scan an order to pull it for return', 'Pull') + '</div><p class="hint" style="margin-top:8px">Pulled orders go in the Saturday bin. Urgent ones ship today. NA bags come from the NA folder.</p></div>';
-    var tbl = function (title, list, act) {
-      if (!list.length) return '';
-      return '<div class="sec">' + esc(title) + ' (' + list.length + ')</div><div class="tw"><table><thead><tr><th>Order #</th><th>Bag</th><th>Going back</th><th></th></tr></thead><tbody>' +
-        list.map(function (o) { return '<tr><td class="id">' + esc(o.id) + (o.urgent === 'yes' ? ' ' + pill('Urgent', 'bad') : '') + cust(o) + '</td><td>' + esc(nice(o.day)) + ' · Team ' + esc(o.team) + '</td><td>' + esc(what(o)) + '</td><td>' + act(o) + '</td></tr>'; }).join('') + '</tbody></table></div>';
-    };
-    h += tbl('Urgent: ship today', urg, function (o) { return '<div class="acts"><input aria-label="Tracking for ' + esc(o.id) + '" placeholder="Tracking #" data-trk="' + esc(o.id) + '" style="max-width:170px;min-height:36px;padding:6px 8px"><button class="btn sm" type="button" data-ship="' + esc(o.id) + '">Shipped</button></div>'; });
-    h += tbl('Ready to pull', ready, function (o) { return '<button class="btn sm" type="button" data-pull="' + esc(o.id) + '">' + (o.urgent === 'yes' ? 'Pull: ship today' : 'Pull to Saturday bin') + '</button>'; });
-    h += tbl('In the Saturday bin', bin, function (o) { return '<div class="acts"><input aria-label="Tracking for ' + esc(o.id) + '" placeholder="Tracking #" data-trk="' + esc(o.id) + '" style="max-width:170px;min-height:36px;padding:6px 8px"><button class="btn ghost sm" type="button" data-ship="' + esc(o.id) + '">Shipped</button></div>'; });
-    h += tbl('Not ready yet', wait, function (o) { return pill(retBlock(o), 'warn'); });
-    if (!all.filter(decided).length) h += '<p class="empty">No returns right now.</p>';
+    var h = '<div class="card"><h2>Returns</h2><p class="hint">Scan a bag: if it\u2019s ready it goes into the Saturday bin (urgent: ship today). Scan it again when it ships.</p><div class="row">' + scanBox('rId', 'Scan the bag', 'Go') + '</div>';
+    var o = RT.id ? byId(RT.id) : null;
+    if (o && (o.retState === 'bin' || o.retState === 'urgent')) h += '<div style="margin-top:10px"><b>' + esc(o.id) + '</b>' + (o.customer ? ' \u00b7 ' + esc(o.customer) : '') + ' is ' + (o.retState === 'urgent' ? 'pulled for urgent shipping' : 'in the Saturday bin') + '.' +
+      '<div class="row" style="margin-top:8px"><div class="fld"><label for="rTrk">Tracking # (optional)</label><input id="rTrk"></div><button class="btn" type="button" id="bRtShip" style="min-height:48px">Mark shipped</button></div></div>';
+    h += '</div>';
+    h += '<div class="tiles"><div class="tile"><div class="k">To pull</div><div class="v">' + ready.length + '</div></div><div class="tile"><div class="k">Urgent: ship today</div><div class="v" style="color:var(--bad)">' + urg.length + '</div></div>' +
+      '<div class="tile"><div class="k">In Saturday bin</div><div class="v" style="color:var(--ok)">' + bin.length + '</div></div><div class="tile"><div class="k">Not ready</div><div class="v" style="color:var(--warn)">' + wait.length + '</div></div></div>';
+    var row = function (x, act2) { return '<tr><td class="id">' + esc(x.id) + (x.urgent === 'yes' ? ' ' + pill('Urgent', 'bad') : '') + cust(x) + '</td><td>' + esc(what(x)) + (n(x.na) ? '<div class="cu">+ NA bag from the NA folder</div>' : '') + '</td><td>' + act2(x) + '</td></tr>'; };
+    if (urg.length) h += '<div class="sec">Urgent: ship today (' + urg.length + ')</div><div class="tw"><table><tbody>' + urg.map(function (x) { return row(x, function (y) { return '<button class="btn sm" type="button" data-shipq="' + esc(y.id) + '">Shipped\u2026</button>'; }); }).join('') + '</tbody></table></div>';
+    if (ready.length) {
+      var groups = {}; ready.forEach(function (x) { var k = x.day + '|' + x.team; (groups[k] = groups[k] || []).push(x); });
+      h += '<div class="sec">To pull, by folder (' + ready.length + ')</div>';
+      Object.keys(groups).sort().forEach(function (k) {
+        var g = groups[k];
+        h += '<div class="card" style="padding:10px"><b>' + esc(nice(g[0].day)) + ' \u00b7 Team ' + esc(g[0].team) + ' folder</b> <span class="cu">(' + g.length + ')</span><div class="tw" style="margin-top:6px"><table><tbody>' +
+          g.map(function (x) { return row(x, function (y) { return '<button class="btn sm" type="button" data-pull="' + esc(y.id) + '">' + (y.urgent === 'yes' ? 'Pull: ship today' : 'Pull to bin') + '</button>'; }); }).join('') + '</tbody></table></div></div>';
+      });
+    }
+    if (bin.length) h += '<div class="sec" style="display:flex;justify-content:space-between;align-items:center">In the Saturday bin (' + bin.length + ')<button class="btn sm" type="button" id="bShipAll">Saturday: mark all shipped</button></div><div class="tw"><table><tbody>' +
+      bin.map(function (x) { return row(x, function (y) { return '<button class="btn ghost sm" type="button" data-shipq="' + esc(y.id) + '">Shipped\u2026</button>'; }); }).join('') + '</tbody></table></div>';
+    if (wait.length) h += '<details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600;min-height:36px">Not ready yet (' + wait.length + ')</summary><div class="tw" style="margin-top:6px"><table><tbody>' +
+      wait.map(function (x) { return row(x, function (y) { return pill(retBlock(y), 'warn'); }); }).join('') + '</tbody></table></div></details>';
+    if (!ready.length && !urg.length && !bin.length && !wait.length) h += '<p class="empty">No returns right now.</p>';
     return h;
   }
 
@@ -588,14 +707,26 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function wire() {
     /* sheets */
     on('[data-upteam]', function (b) { UP.team = b.dataset.upteam; draw(); });
+    if ($('upDay')) $('upDay').onchange = function () { UP.day = this.value; };
+    if ($('bFolders')) $('bFolders').onclick = function () { this.disabled = true; run('folders', []).then(function (r) { FOLD.list = r.folders; draw(); }, function (e) { note(e.message, 'bad'); }); };
+    on('[data-fview]', function (b) {
+      var k = b.dataset.fview; if (FOLD.open === k) { FOLD.open = ''; draw(); return; }
+      var p = k.split('|'); run('folder', [p[0], p[1]]).then(function (r) { FOLD.open = k; FOLD.orders = r.orders; draw(); }, function (e) { note(e.message, 'bad'); });
+    });
+    on('[data-fprint]', function (b) {
+      var p = b.dataset.fprint.split('|'), w = window.open('', '_blank');   // open now (pop-up rules), fill when the data arrives
+      if (w) w.document.write('Loading the folder\u2026');
+      run('folder', [p[0], p[1]]).then(function (r) { w.document.open(); printFolderData(p[0], p[1], r.orders, '', w); }, function (e) { if (w) w.close(); note(e.message, 'bad'); });
+    });
     on('[data-upx]', function (b) { UP.list.splice(n(b.dataset.upx), 1); draw(); });
+    if ($('cdFile')) $('cdFile').onchange = function (e) { loadCodes([].slice.call(e.target.files || [])); };
     if ($('upFile')) $('upFile').onchange = function (e) { var f = e.target.files[0]; if (!f) return; $('upPrev').textContent = 'Reading ' + f.name + '…'; readSheet(f).then(draw, function (er) { note(er.message, 'bad'); }); };
     if ($('upPaste')) $('upPaste').oninput = function (e) {
       var seen = {}; UP.name = ''; UP.list = e.target.value.split(/\n/).map(norm).filter(function (x) { if (!x || seen[x]) return false; seen[x] = 1; return true; }).map(function (x) { return { id: x, items: '' }; });
       $('upPrev').textContent = UP.list.length ? UP.list.length + ' orders pasted' : ''; $('bUp').disabled = !(UP.team && UP.list.length);
     };
-    if ($('bUp')) $('bUp').onclick = function () { var b = this; act(b, 'upload', [UP.team, UP.list], function () { UP.list = []; UP.name = ''; }); };
-    if ($('bUpAll')) $('bUpAll').onclick = function () { var b = this; act(b, 'uploadAll', [UP.multi], function () { UP.multi = null; UP.name = ''; }); };
+    if ($('bUp')) $('bUp').onclick = function () { var b = this; act(b, 'upload', [UP.team, UP.list, UP.day], function () { UP.list = []; UP.name = ''; }); };
+    if ($('bUpAll')) $('bUpAll').onclick = function () { var b = this; act(b, 'uploadAll', [UP.multi, UP.day], function () { UP.multi = null; UP.name = ''; UP.day = ''; }); };
     if ($('bUpX')) $('bUpX').onclick = function () { UP.multi = null; UP.name = ''; draw(); };
     on('[data-carry]', function (b) { act(b, 'assignCarry', [b.dataset.carry, b.dataset.t]); });
     /* bags */
@@ -621,13 +752,20 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     on('[data-unfile]', function (b) { act(b, 'unfile', [b.dataset.unfile]); });
     on('[data-back]', function (b) { act(b, 'backIn', [b.dataset.back], function () { if (TAB === 'find' && FOUND && FOUND.order) openOrder(FOUND.order.id); }); });
     on('[data-out]', function (b) { RV = { id: b.dataset.out, why: '', bag: '' }; TAB = 'review'; sessionStorage.setItem('uvb_tab', TAB); note(''); draw(); });
-    /* pull to review */
-    if ($('rvId')) { if (RV.id) $('rvId').value = RV.id; wireScan('rvId', function (v) { RV = { id: v, why: '', bag: '' }; note(byId(v) ? '' : ''); draw(); }); }
-    on('[data-rvbag]', function (b) { RV.bag = b.dataset.rvbag; RV.why = $('rvWhy') ? $('rvWhy').value : RV.why; draw(); });
-    on('[data-rvwhy]', function (b) { $('rvWhy').value = b.dataset.rvwhy; });
-    if ($('bRvGo')) $('bRvGo').onclick = function () { var id = RV.id; act(this, 'takeOut', [id, $('rvWhy').value || 'review', $('rvCnt').value, RV.bag || '', $('rvWho').value], function () { RV = { id: '', why: '', bag: '' }; if (LOG) loadLog(); }); };
+    /* pull to review: scan -> in its folder: tap a reason; out: goes straight back */
+    if ($('rvId')) {
+      if (RV.id) $('rvId').value = RV.id; else setTimeout(function () { $('rvId') && $('rvId').focus(); }, 50);
+      wireScan('rvId', function (v, inp) {
+        var o = byId(v);
+        if (o && o.outWhy) { act(null, 'backIn', [o.id], function () { RV = { id: '' }; }); return; }   // scanning an out bag puts it back
+        RV = { id: v }; note(''); draw();
+      });
+    }
+    on('[data-rvpull]', function (b) { var id = RV.id, why = b.dataset.rvpull; act(b, 'takeOut', [id, why, '', '', D.me], function () { RV = { id: '' }; if (LOG) loadLog(); }); });
+    if ($('bRvBack')) $('bRvBack').onclick = function () { act(this, 'backIn', [RV.id], function () { RV = { id: '' }; if (LOG) loadLog(); }); };
+    on('[data-rvbag]', function (b) { RV.bag = b.dataset.rvbag; RV.why = $('rvWhy') ? $('rvWhy').value : RV.why; RV.more = true; draw(); });
+    if ($('bRvGo')) $('bRvGo').onclick = function () { var id = RV.id; act(this, 'takeOut', [id, $('rvWhy').value || 'review', $('rvCnt').value, RV.bag || '', $('rvWho').value], function () { RV = { id: '' }; if (LOG) loadLog(); }); };
     if ($('bLog')) $('bLog').onclick = function () { this.disabled = true; loadLog(); };
-    if ($('bkId')) wireScan('bkId', function (v, inp) { act(null, 'backIn', [v], function () { inp.value = ''; }); });
     if ($('bClose')) $('bClose').onclick = function () { if (confirm('Close Team ' + TEAM + '\u2019s bag? It goes in the safe.')) act(this, 'closeBag', [TEAM]); };
     if ($('bReopen')) $('bReopen').onclick = function () { act(this, 'reopenBag', [TEAM]); };
     if ($('bPrF')) $('bPrF').onclick = function () { printFolder(TEAM); };
@@ -647,9 +785,19 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     on('[data-dec]', function (b) { var id = FOUND.order.id; act(b, 'decide', [id, b.dataset.dec, $('dKeep') ? $('dKeep').value : '', $('dUrg') && $('dUrg').checked], function () { openOrder(id); }); });
     if ($('dUrg2')) $('dUrg2').onchange = function () { var id = FOUND.order.id; act(null, 'setUrgent', [id, this.checked], function () { openOrder(id); }); };
     /* returns */
-    if ($('rId')) wireScan('rId', function (v, inp) { act(null, 'pullReturn', [v], function () { inp.value = ''; }); });
+    if ($('rId')) {
+      if (!RT.id) setTimeout(function () { $('rId') && $('rId').focus(); }, 50);
+      wireScan('rId', function (v, inp) {
+        var o = byId(v);
+        if (o && (o.retState === 'bin' || o.retState === 'urgent')) { RT = { id: o.id }; note(''); draw(); setTimeout(function () { $('rTrk') && $('rTrk').focus(); }, 50); return; }   // second scan: ship it
+        RT = { id: '' }; act(null, 'pullReturn', [v], function () { inp.value = ''; });
+      });
+    }
     on('[data-pull]', function (b) { act(b, 'pullReturn', [b.dataset.pull]); });
-    on('[data-ship]', function (b) { var t = document.querySelector('[data-trk="' + b.dataset.ship + '"]'); act(b, 'shipped', [b.dataset.ship, t ? t.value : '']); });
+    on('[data-shipq]', function (b) { RT = { id: b.dataset.shipq }; draw(); window.scrollTo({ top: 0, behavior: 'smooth' }); setTimeout(function () { $('rTrk') && $('rTrk').focus(); }, 50); });
+    if ($('bRtShip')) $('bRtShip').onclick = function () { var id = RT.id; act(this, 'shipped', [id, $('rTrk').value], function () { RT = { id: '' }; }); };
+    if ($('rTrk')) $('rTrk').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('bRtShip').click(); });
+    if ($('bShipAll')) $('bShipAll').onclick = function () { var nB = D.orders.filter(function (o) { return o.retState === 'bin'; }).length; if (confirm('Mark all ' + nB + ' returns in the Saturday bin as shipped?')) act(this, 'shipAll', []); };
     /* sort */
     if ($('sId')) wireScan('sId', function (v, inp) { act(null, 'scanOut', [v], function () { inp.value = ''; }); });
     on('[data-sout]', function (b) { act(b, 'scanOut', [b.dataset.sout]); });
