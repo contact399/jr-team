@@ -81,19 +81,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   <div class="db"><div id="cam"></div><p class="hint" id="camMsg">Point the camera at the barcode or QR code on the order bag.</p></div>
 </dialog>
 
-<dialog id="dOut" aria-labelledby="dOutH">
-  <div class="dh"><h2 id="dOutH">Take out of the folder</h2><button class="btn ghost sm" type="button" id="bOutX">Cancel</button></div>
-  <div class="db">
-    <p class="hint" id="outFor"></p>
-    <div class="row" style="margin-bottom:8px"><button class="btn ghost sm" type="button" data-why="review items">Review items</button><button class="btn ghost sm" type="button" data-why="issue">Issue</button><button class="btn ghost sm" type="button" data-why="photos">Photos</button></div>
-    <div class="fld"><label for="outWhy">Why is it coming out?</label><input id="outWhy" placeholder="e.g. review items"></div>
-    <div class="row" style="margin-top:10px"><button class="btn" type="button" id="bOutGo">Take out</button></div>
-  </div>
-</dialog>
 
 <script>
 (function () {
-  var D = null, TAB = sessionStorage.getItem('uvb_tab') || 'bags', TEAM = sessionStorage.getItem('uvb_team') || '', UP = { team: '', list: [], name: '' }, FOUND = null, PRINT_NA = '';
+  var RV = { id: '', why: '' }, D = null, TAB = sessionStorage.getItem('uvb_tab') || 'bags', TEAM = sessionStorage.getItem('uvb_team') || '', UP = { team: '', list: [], name: '' }, FOUND = null, PRINT_NA = '';
   var run = function (f, a) { return JR.rpc('uvbags', f, a || []); };
   var $ = function (id) { return document.getElementById(id); };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -208,12 +199,13 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   }
 
   /* ---------- drawing ---------- */
-  var TABS = [['sheets', '1 · Team sheets'], ['bags', '2 · Night bags'], ['day', '3 · Close the day'], ['find', 'Find order'], ['returns', 'Returns'], ['sort', 'Sort']];
+  var TABS = [['sheets', '1 · Team sheets'], ['bags', '2 · Night bags'], ['day', '3 · Close the day'], ['review', 'Pull to review'], ['find', 'Find order'], ['returns', 'Returns'], ['sort', 'Sort']];
   function counts() {
     var o = D.orders;
     return {
       returns: o.filter(function (x) { return x.status === 'filed' && retNeed(x) && decided(x) && (!x.retState || x.retState === 'bin' || x.retState === 'urgent'); }).length,
-      sort: o.filter(function (x) { return n(x.keep) > 0 && x.sortState !== 'sorted'; }).length
+      sort: o.filter(function (x) { return n(x.keep) > 0 && x.sortState !== 'sorted'; }).length,
+      out: o.filter(function (x) { return x.outWhy; }).length
     };
   }
   function draw() {
@@ -223,13 +215,13 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     var tb = $('tabs'); tb.innerHTML = '';
     TABS.forEach(function (t) {
       var b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', TAB === t[0]);
-      var k = t[0] === 'returns' ? c.returns : t[0] === 'sort' ? c.sort : null;
+      var k = t[0] === 'returns' ? c.returns : t[0] === 'sort' ? c.sort : t[0] === 'review' ? c.out : null;
       b.innerHTML = esc(t[1]) + (k ? '<span class="n">' + k + '</span>' : '');
       b.onclick = function () { TAB = t[0]; sessionStorage.setItem('uvb_tab', TAB); note(''); draw(); };
       tb.appendChild(b);
     });
     var v = $('view');
-    v.innerHTML = TAB === 'sheets' ? vSheets() : TAB === 'bags' ? vBags() : TAB === 'day' ? vDay() : TAB === 'find' ? vFind() : TAB === 'returns' ? vReturns() : vSort();
+    v.innerHTML = TAB === 'sheets' ? vSheets() : TAB === 'bags' ? vBags() : TAB === 'day' ? vDay() : TAB === 'review' ? vReview() : TAB === 'find' ? vFind() : TAB === 'returns' ? vReturns() : vSort();
     wire();
   }
   function blockedMsg() {
@@ -386,6 +378,33 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     return h + '</div>';
   }
 
+  /* Pull to review: any order, any bag, any day */
+  function vReview() {
+    var o = RV.id ? byId(RV.id) : null, h = '<div class="card"><h2>Pull from a bag to review</h2><p class="hint">Any order from any team\u2019s bag, any day, open or closed, team bag or NA bag. Pull the whole bag or just some items. It stays on the list below until it\u2019s scanned back in.</p>';
+    h += '<div class="row">' + scanBox('rvId', 'Order #', 'Look up') + '</div>';
+    if (RV.id && !o) h += '<div class="msg bad">' + esc(RV.id) + ' isn\u2019t in the tracker\u2019s open orders. Check it on Find order.</div>';
+    if (o) {
+      var w = where(o), na = n(o.na), safe = base(o);
+      h += '<p style="margin:10px 0 6px"><b>' + esc(o.id) + '</b> \u00b7 ' + esc(nice(o.day)) + ' \u00b7 Team ' + esc(o.team) + ' \u00b7 bag ' + (o.bagClosed ? 'closed' : 'open') + ' ' + pill(w[0], w[1]) + '</p>';
+      if (o.status !== 'filed') h += '<div class="msg warn">Still an unopened box, nothing to pull.</div>';
+      else if (o.outWhy) h += '<div class="msg warn">Already out: ' + esc(o.outWhy) + ' \u00b7 ' + esc(o.outBy) + ' since ' + esc(o.outAt) + '.</div>';
+      else {
+        if (na && safe) h += '<div class="teams" role="group" aria-label="Which bag">' + ['safe', 'na'].map(function (b) { return '<button type="button" data-rvbag="' + b + '" aria-pressed="' + ((RV.bag || 'safe') === b) + '">' + (b === 'na' ? 'NA bag (' + na + ' items)' : 'Team bag (' + safe + ' items)') + '</button>'; }).join('') + '</div>';
+        var inBag = (na && safe ? (RV.bag === 'na' ? na : safe) : (safe || na));
+        h += '<div class="row" style="margin-bottom:8px">' + ['review items', 'issue', 'photos', 'customer question'].map(function (x) { return '<button class="btn ghost sm" type="button" data-rvwhy="' + x + '">' + esc(x.charAt(0).toUpperCase() + x.slice(1)) + '</button>'; }).join('') + '</div>' +
+          '<div class="row"><div class="fld"><label for="rvWhy">Why</label><input id="rvWhy" value="' + esc(RV.why) + '" placeholder="e.g. review items"></div>' +
+          '<div class="fld small"><label for="rvCnt">Items (of ' + inBag + ')</label><input id="rvCnt" inputmode="numeric" placeholder="all"></div>' +
+          '<button class="btn" type="button" id="bRvGo">Pull to review</button></div>';
+      }
+    }
+    h += '</div>';
+    var out = D.orders.filter(function (x) { return x.outWhy; }).sort(function (a, b) { return a.outAt < b.outAt ? -1 : 1; });
+    h += '<div class="card"><h2>Out right now (' + out.length + ')</h2>' + (out.length ? '<div class="row" style="margin-bottom:10px">' + scanBox('bkId', 'Scan to put back in its bag', 'Back in') + '</div><div class="tw"><table><thead><tr><th>Order #</th><th>From</th><th>What / why</th><th>Who, since</th><th></th></tr></thead><tbody>' +
+      out.map(function (x) { return '<tr><td class="id">' + esc(x.id) + '</td><td>' + esc(nice(x.day)) + ' \u00b7 Team ' + esc(x.team) + '</td><td>' + esc(x.outWhy) + '</td><td>' + esc(x.outBy) + ' \u00b7 ' + esc(x.outAt.slice(5)) + '</td><td><button class="btn sm" type="button" data-back="' + esc(x.id) + '">Back in</button></td></tr>'; }).join('') +
+      '</tbody></table></div>' : '<p class="hint">Nothing is out. Everything is in its bag.</p>') + '</div>';
+    return h;
+  }
+
   /* Find order + customer decision */
   function vFind() {
     var h = '<div class="card"><div class="row">' + scanBox('qId', 'Order #', 'Find') + '</div></div>';
@@ -402,10 +421,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       } else if (o.status === 'filed' && !o.retState && retNeed(o)) {
         h += '<label style="display:flex;gap:8px;align-items:center;margin-top:6px;font-size:14px;color:var(--ink)"><input type="checkbox" id="dUrg2" style="width:22px;min-height:22px"' + (o.urgent === 'yes' ? ' checked' : '') + '> Urgent return</label>';
       }
+      if (o.status === 'filed' && !o.outWhy && !o.retState) h += '<p style="margin-top:10px"><button class="btn ghost sm" type="button" data-out="' + esc(o.id) + '">Pull to review</button></p>';
+      else if (o.outWhy) h += '<p style="margin-top:10px"><button class="btn sm" type="button" data-back="' + esc(o.id) + '">Back in its bag</button></p>';
       h += '<div class="sec">History</div><ul class="hist">' + (FOUND.history || []).map(function (l) { return '<li>' + esc(l.at) + ' · ' + esc(l.who) + ' · <b>' + esc(l.action) + '</b>' + (l.detail ? ' · ' + esc(l.detail) : '') + '</li>'; }).join('') + '</ul></div>';
     }
-    var out = D.orders.filter(function (o) { return o.outWhy; });
-    if (out.length) h += '<div class="sec">Out of the folder now</div><div class="tw"><table><tbody>' + out.map(function (o) { return '<tr><td class="id">' + esc(o.id) + '</td><td>' + esc(o.outWhy) + ' · ' + esc(o.outBy) + ' since ' + esc(o.outAt.slice(5)) + '</td><td><button class="btn sm" type="button" data-back="' + esc(o.id) + '">Scan back in</button></td></tr>'; }).join('') + '</tbody></table></div>';
     var wait = D.orders.filter(function (o) { return o.status === 'filed' && !decided(o); });
     h += '<div class="sec">Waiting on customer (' + wait.length + ')</div>' + (wait.length ? '<div class="tw"><table><tbody>' + wait.slice(0, 200).map(function (o) { return '<tr><td class="id">' + esc(o.id) + '</td><td>' + esc(nice(o.day)) + ' · Team ' + esc(o.team) + '</td><td><button class="btn ghost sm" type="button" data-open="' + esc(o.id) + '">Open</button></td></tr>'; }).join('') + '</tbody></table></div>' : '<p class="hint">None.</p>');
     return h;
@@ -491,13 +510,14 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     on('[data-pick]', function (b) { var o = byId(b.dataset.pick); $('fId').value = o.id; $('fItems').value = o.items || ''; $('fNa').value = ''; $('fItems').focus(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
     on('[data-rm]', function (b) { if (confirm('Take ' + b.dataset.rm + ' off Team ' + TEAM + '\u2019s sheet?')) act(b, 'removeOrder', [b.dataset.rm]); });
     on('[data-unfile]', function (b) { act(b, 'unfile', [b.dataset.unfile]); });
-    on('[data-back]', function (b) { act(b, 'backIn', [b.dataset.back], function () { if (FOUND && FOUND.order) openOrder(FOUND.order.id); }); });
-    on('[data-out]', function (b) {
-      var id = b.dataset.out, dlg = $('dOut'); $('outFor').textContent = id + ' comes out of its folder until someone scans it back in.'; $('outWhy').value = ''; dlg.showModal();
-      on('#dOut [data-why]', function (x) { $('outWhy').value = x.dataset.why; });
-      $('bOutX').onclick = function () { dlg.close(); };
-      $('bOutGo').onclick = function () { dlg.close(); act(b, 'takeOut', [id, $('outWhy').value || 'review']); };
-    });
+    on('[data-back]', function (b) { act(b, 'backIn', [b.dataset.back], function () { if (TAB === 'find' && FOUND && FOUND.order) openOrder(FOUND.order.id); }); });
+    on('[data-out]', function (b) { RV = { id: b.dataset.out, why: '', bag: '' }; TAB = 'review'; sessionStorage.setItem('uvb_tab', TAB); note(''); draw(); });
+    /* pull to review */
+    if ($('rvId')) { if (RV.id) $('rvId').value = RV.id; wireScan('rvId', function (v) { RV = { id: v, why: '', bag: '' }; note(byId(v) ? '' : ''); draw(); }); }
+    on('[data-rvbag]', function (b) { RV.bag = b.dataset.rvbag; RV.why = $('rvWhy') ? $('rvWhy').value : RV.why; draw(); });
+    on('[data-rvwhy]', function (b) { $('rvWhy').value = b.dataset.rvwhy; });
+    if ($('bRvGo')) $('bRvGo').onclick = function () { var id = RV.id; act(this, 'takeOut', [id, $('rvWhy').value || 'review', $('rvCnt').value, RV.bag || ''], function () { RV = { id: '', why: '', bag: '' }; }); };
+    if ($('bkId')) wireScan('bkId', function (v, inp) { act(null, 'backIn', [v], function () { inp.value = ''; }); });
     if ($('bClose')) $('bClose').onclick = function () { if (confirm('Close Team ' + TEAM + '\u2019s bag? It goes in the safe.')) act(this, 'closeBag', [TEAM]); };
     if ($('bReopen')) $('bReopen').onclick = function () { act(this, 'reopenBag', [TEAM]); };
     if ($('bPrF')) $('bPrF').onclick = function () { printFolder(TEAM); };
