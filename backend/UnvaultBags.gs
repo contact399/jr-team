@@ -213,12 +213,8 @@ var MOD_UVB = (function () {
       }
       if (o.day === today && o.team === team) return;
       if (o.day === today) { conflicts.push(id + ' is already on Team ' + o.team + '\u2019s sheet'); return; }
-      if (o.status === 'unopened') {                                   // carried-over box
-        var from = o.day + ' Team ' + o.team; o.day = today; o.team = team;
-        if (exp > 0 && !o.items) o.items = exp; if (cust && !o.customer) o.customer = cust; if (kit) o.kit = kit; if (pn && !o.pkgNote) o.pkgNote = pn;
-        put_('Orders', o); log_(id, 'Carried over', 'From ' + from + ' to today, Team ' + team); carried.push(id); return;
-      }
-      conflicts.push(id + ' was already filed on ' + o.day + ' (Team ' + o.team + ')');
+      // The day/team split is final (Karan, Dec 17): an order never moves to another day or team.
+      conflicts.push(id + ' is already on the ' + md_(o.day) + ' Team ' + o.team + ' list' + (o.status === 'unopened' ? ' (unopened): it stays there' : ' (filed)'));
     });
     log_('', 'Sheet uploaded', 'Team ' + team + ': ' + added + ' new, ' + carried.length + ' carried over, ' + conflicts.length + ' not added');
     return { team: team, added: added, carried: carried.length, conflicts: conflicts };
@@ -282,14 +278,14 @@ var MOD_UVB = (function () {
     return lock_(function () {
       var o = need_(id);
       if (o.status !== 'unopened') throw new Error(o.id + ' is already filed. Only unopened orders can be taken off a sheet.');
-      if (bagClosed_(o) && o.day === workDay_()) throw new Error('Team ' + o.team + '\u2019s bag is closed.');
+      if (bagClosed_(o)) throw new Error('Team ' + o.team + '\u2019s bag is closed.');
       sh_('Orders').deleteRow(o._row); log_(o.id, 'Removed from sheet', o.day + ' Team ' + o.team);
       return after_(o.id + ' taken off Team ' + o.team + '\u2019s sheet.');
     });
   }
   /** Put a carried-over unopened box on a team for today. */
   function assignCarry(id, team) {
-    team = team_(team);
+    throw new Error('The day split is final: orders stay on their own day and team.');
     return lock_(function () {
       var o = need_(id), today = workDay_();                          // the open folder date
       var dd = dayRow_(today); if (dd && dd.status === 'closed') throw new Error(md_(today) + ' is already closed.');
@@ -406,9 +402,11 @@ var MOD_UVB = (function () {
       var out = mine.filter(function (o) { return o.outWhy; });
       if (out.length) throw new Error('Scan back in first: ' + out.map(function (o) { return o.id; }).join(', ') + '.');
       var filed = mine.filter(function (o) { return o.status === 'filed'; }).length, boxes = mine.length - filed;
+      if (boxes) { var un = mine.filter(function (o) { return o.status !== 'filed'; }).map(function (o) { return o.id; });
+        throw new Error('Team ' + team + '\u2019s ' + md_(day) + ' bag stays open until every order on its list is filed. Still unopened (' + boxes + '): ' + un.join(', ') + '. If a box never came, take it off the sheet.'); }
       b.status = 'closed'; b.closedAt = stamp_(); b.closedBy = me_(); put_('Bags', b);
       log_('', 'Bag closed', day + ' Team ' + team + ': ' + filed + ' filed, ' + boxes + ' unopened');
-      return after_('Team ' + team + '\u2019s bag closed: ' + filed + ' filed' + (boxes ? ', ' + boxes + ' unopened box' + (boxes === 1 ? ' carries' : 'es carry') + ' over' : '') + '.');
+      return after_('Team ' + team + '\u2019s ' + md_(day) + ' bag closed: all ' + filed + ' orders filed.');
     });
   }
   function noOrders(team) {

@@ -400,9 +400,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     h += '</div>';
     var carry = D.orders.filter(function (o) { return o.status === 'unopened' && o.day < D.day; });
     if (carry.length) {
-      h += '<div class="card"><h2>Carried-over boxes (' + carry.length + ')</h2><p class="hint">Unopened boxes from earlier days. They move over automatically when they\u2019re on a team\u2019s sheet, or put them on a team here.</p><div class="tw"><table><thead><tr><th>Order #</th><th>From</th><th>Move to</th></tr></thead><tbody>' +
+      h += '<div class="card"><h2>Still unopened from earlier days (' + carry.length + ')</h2><p class="hint">The day split is final: these stay on their own day and team. Switch to that day at the top to file them.</p><div class="tw"><table><thead><tr><th>Order #</th><th>Day \u00b7 team</th><th></th></tr></thead><tbody>' +
         carry.map(function (o) {
-          return '<tr><td class="id">' + esc(o.id) + cust(o) + '</td><td>' + esc(nice(o.day)) + ' · Team ' + esc(o.team) + '</td><td>' + (today ? '<div class="acts">' + D.teams.map(function (t) { return '<button class="btn ghost sm" type="button" data-carry="' + esc(o.id) + '" data-t="' + t + '">Team ' + t + '</button>'; }).join('') + '</div>' : '') + '</td></tr>';
+          return '<tr><td class="id">' + esc(o.id) + cust(o) + '</td><td>' + esc(nice(o.day)) + ' \u00b7 Team ' + esc(o.team) + '</td><td><button class="btn ghost sm" type="button" data-day="' + esc(o.day) + '">Go to ' + esc(nice(o.day)) + '</button></td></tr>';
         }).join('') + '</tbody></table></div></div>';
     }
     return h;
@@ -513,7 +513,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       '<div class="tile"><div class="k">Out to review</div><div class="v" style="color:var(--bad)">' + k.out + '</div></div></div>';
     var nx = !open ? ['Team ' + TEAM + '\u2019s bag is closed' + (b.closedAt ? ' (' + b.closedAt.slice(11) + ', ' + b.closedBy + ')' : '') + '. It goes in the safe.', 'ok']
       : k.out ? ['Next: scan back in the ' + k.out + ' order' + (k.out === 1 ? '' : 's') + ' taken out.', 'bad']
-      : k.un ? ['Next: file each order as you finish it. Stop only after an order is done. Unopened boxes carry over.', 'warn']
+      : k.un ? ['Next: file each order as you finish it. Stop only after an order is done. Unopened boxes stay on this day and team: the split is final.', 'warn']
       : ['Next: every order is filed. Close the bag.', 'info'];
     h += '<div class="msg ' + nx[1] + ' next">' + esc(nx[0]) + '</div>';
     if (PRINT_NA) h += '<div class="msg na" style="background:var(--na-soft);color:var(--na)">' + esc(PRINT_NA) + ' has NA items: they go in their own order bag with the same order #, into the NA folder (not the safe).</div>';
@@ -537,8 +537,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if (!os.length) h += '<tr><td colspan="4" class="empty">No orders on Team ' + esc(TEAM) + '\u2019s sheet.</td></tr>';
     h += '</tbody></table></div>';
     if (open) h += '<div class="card" style="margin-top:12px"><div class="row" style="justify-content:space-between;align-items:center"><div class="hint" style="margin:0;flex:1 1 280px">' +
-      esc(k.out ? 'Scan back in what\u2019s out before closing.' : k.un ? k.un + ' unopened box' + (k.un === 1 ? '' : 'es') + ' will carry over to the next day.' : 'Everything is filed.') +
-      '</div><button class="btn" type="button" id="bClose"' + (k.out ? ' disabled' : '') + '>Close Team ' + esc(TEAM) + '\u2019s bag</button></div></div>';
+      esc(k.out ? 'Scan back in what\u2019s out before closing.' : k.un ? k.un + ' unopened box' + (k.un === 1 ? '' : 'es') + ' still on this list: the bag closes once every order is filed. The folder can go in the safe tonight as it is; finish them on this day (switch days at the top).' : 'Everything is filed.') +
+      '</div><button class="btn" type="button" id="bClose"' + (k.out || k.un ? ' disabled' : '') + '>Close Team ' + esc(TEAM) + '\u2019s bag</button></div></div>';
     else if (D.karan && D.dayStatus !== 'closed') h += '<p style="margin-top:12px"><button class="btn ghost sm" type="button" id="bReopen">Reopen Team ' + esc(TEAM) + '\u2019s bag (Karan)</button></p>';
     return blockedMsg() + h;
   }
@@ -707,7 +707,6 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if ($('bUp')) $('bUp').onclick = function () { var b = this; act(b, 'upload', [UP.team, UP.list, UP.day], function () { UP.list = []; UP.name = ''; }); };
     if ($('bUpAll')) $('bUpAll').onclick = function () { var b = this; act(b, 'uploadAll', [UP.multi, UP.day], function () { UP.multi = null; UP.name = ''; UP.day = ''; }); };
     if ($('bUpX')) $('bUpX').onclick = function () { UP.multi = null; UP.name = ''; draw(); };
-    on('[data-carry]', function (b) { act(b, 'assignCarry', [b.dataset.carry, b.dataset.t]); });
     /* bags */
     on('[data-team]', function (b) { TEAM = b.dataset.team; sessionStorage.setItem('uvb_team', TEAM); PRINT_NA = ''; note(''); draw(); });
     if ($('fId')) {
