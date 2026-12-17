@@ -156,7 +156,7 @@ var MOD_UVB = (function () {
     var list = orders.filter(function (o) { return o.day === day || !done_(o); }).map(lite_);
     var bags = read_('Bags').filter(function (b) { return b.day === day; }).map(function (b) { return { team: b.team, status: b.status, closedAt: b.closedAt, closedBy: b.closedBy, noOrders: b.noOrders === 'yes' }; });
     var d = dayRow_(day);
-    return { me: me_(), karan: karan_(), today: today, day: day, blocked: day !== today, dayStatus: d ? d.status : 'open',
+    return { me: me_(), karan: karan_(), today: today, day: day, blocked: false, dayStatus: d ? d.status : 'open',
              dayClosedAt: d ? d.closedAt : '', bags: bags, orders: list, teams: TEAMS,
              night: nightRows_().map(function (r) { return { key: r.key, label: r.label }; }) };   // places to count tonight (no numbers: a blind count)
   }
@@ -197,25 +197,29 @@ var MOD_UVB = (function () {
     log_('', 'Sheet uploaded', 'Team ' + team + ': ' + added + ' new, ' + carried.length + ' carried over, ' + conflicts.length + ' not added');
     return { team: team, added: added, carried: carried.length, conflicts: conflicts };
   }
-  function openToday_() {
-    var day = workDay_(), today = today_();
-    if (day !== today) throw new Error('Close out ' + day + ' first (Close the day tab). Today\u2019s sheets open after that.');
-    var d = ensureDay_(today); if (d.status === 'closed') throw new Error('Today is already closed.');
-    return today;
+  /** The folder date is the ORDER date on the bag / Unvault's daily list (Karan, Dec 17), not the upload day. */
+  function openDay_(day) {
+    var today = today_(), d0 = String(day || '').trim() || today;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d0)) throw new Error('Pick the order date (the date on the bags).');
+    if (d0 > today) throw new Error(md_(d0) + ' is in the future. Check the order date.');
+    var earlier = read_('Days').filter(function (r) { return r.status !== 'closed' && r.day < d0 && read_('Bags').some(function (b) { return b.day === r.day; }); });
+    if (earlier.length) throw new Error('Close out ' + md_(earlier[0].day) + ' first (Close the day tab). The ' + md_(d0) + ' list opens after that.');
+    var d = ensureDay_(d0); if (d.status === 'closed') throw new Error(md_(d0) + ' is already closed.');
+    return d0;
   }
   function sumMsg_(r) { return 'Team ' + r.team + ': ' + r.added + ' order' + (r.added === 1 ? '' : 's') + ' added' + (r.carried ? ', ' + r.carried + ' carried over from earlier' : ''); }
   /** list: [{id, items, customer, kit, note}] from the team's sheet (or pasted). */
-  function upload(team, list) {
+  function upload(team, list, day) {
     team = team_(team);
-    return lock_(function () { var r = addTeam_(team, list, openToday_()); return after_(sumMsg_(r) + '.', { conflicts: r.conflicts }); });
+    return lock_(function () { var d = openDay_(day), r = addTeam_(team, list, d); return after_(md_(d) + ' \u00b7 ' + sumMsg_(r) + '.', { conflicts: r.conflicts }); });
   }
   /** The whole daily package-list PDF at once: [{team, list}] */
-  function uploadAll(teams) {
+  function uploadAll(teams, day) {
     if (!Array.isArray(teams) || !teams.length) throw new Error('No teams found in the file.');
     teams.forEach(function (t) { t.team = team_(t.team); });
     return lock_(function () {
-      var today = openToday_(), res = teams.map(function (t) { return addTeam_(t.team, t.list, today); });
-      return after_(res.map(sumMsg_).join(' \u00b7 ') + '.', { conflicts: [].concat.apply([], res.map(function (r) { return r.conflicts; })) });
+      var d = openDay_(day), res = teams.map(function (t) { return addTeam_(t.team, t.list, d); });
+      return after_(md_(d) + ' \u00b7 ' + res.map(sumMsg_).join(' \u00b7 ') + '.', { conflicts: [].concat.apply([], res.map(function (r) { return r.conflicts; })) });
     });
   }
   function removeOrder(id) {
@@ -231,14 +235,14 @@ var MOD_UVB = (function () {
   function assignCarry(id, team) {
     team = team_(team);
     return lock_(function () {
-      var o = need_(id), today = today_();
-      if (workDay_() !== today) throw new Error('Close out ' + workDay_() + ' first.');
+      var o = need_(id), today = workDay_();                          // the open folder date
+      var dd = dayRow_(today); if (dd && dd.status === 'closed') throw new Error(md_(today) + ' is already closed.');
       if (o.status !== 'unopened') throw new Error(o.id + ' is already filed.');
       var b = bag_(today, team); if (b && b.status === 'closed') throw new Error('Team ' + team + '\u2019s bag is already closed.');
       ensureDay_(today); if (!b) put_('Bags', { day: today, team: team, status: 'open' });
       var from = o.day + ' Team ' + o.team; o.day = today; o.team = team; put_('Orders', o);
-      log_(o.id, 'Carried over', 'From ' + from + ' to today, Team ' + team);
-      return after_(o.id + ' moved to Team ' + team + ' for today.');
+      log_(o.id, 'Carried over', 'From ' + from + ' to ' + today + ', Team ' + team);
+      return after_(o.id + ' moved to Team ' + team + ' for ' + md_(today) + '.');
     });
   }
 
@@ -474,6 +478,37 @@ var MOD_UVB = (function () {
     });
   }
 
+  /** Saturday: every order in the bin marked shipped at once. */
+  function shipAll() {
+    return lock_(function () {
+      var list = read_('Orders').filter(function (o) { return o.retState === 'bin'; });
+      if (!list.length) throw new Error('The Saturday bin is empty.');
+      list.forEach(function (o) { o.retState = 'shipped'; o.retAt = stamp_(); o.retBy = me_(); put_('Orders', o); log_(o.id, 'Return shipped', 'Saturday batch'); });
+      return after_(list.length + ' return' + (list.length === 1 ? '' : 's') + ' marked shipped.');
+    });
+  }
+  /** Every date/team folder with where its orders are now (kept up to date as returns and Sort happen). */
+  function folders() {
+    var map = {};
+    read_('Orders').forEach(function (o) {
+      if (o.status !== 'filed') return;
+      var k = o.day + '|' + o.team, f = map[k] = map[k] || { day: o.day, team: o.team, total: 0, inFolder: 0, out: 0, bin: 0, returned: 0, sort: 0, naIn: 0 };
+      f.total++;
+      if (o.outWhy) f.out++;
+      else if (inSafe_(o) > 0) f.inFolder++;
+      if (o.retState === 'bin' || o.retState === 'urgent') f.bin++;
+      if (o.retState === 'shipped') f.returned++;
+      if (o.sortState !== 'folder') f.sort++;
+      if (n_(o, 'na') > 0 && !o.retState) f.naIn++;
+    });
+    return { me: me_(), folders: Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) { return a.day < b.day ? 1 : a.day > b.day ? -1 : a.team < b.team ? -1 : 1; }) };
+  }
+  /** One folder's orders, including the ones already returned or at Sort. */
+  function folder(day, team) {
+    team = team_(team);
+    return { day: day, team: team, orders: read_('Orders').filter(function (o) { return o.day === day && o.team === team && o.status === 'filed'; }).map(lite_) };
+  }
+
   /* ---------- sort ---------- */
   function scanOut(id) {
     return lock_(function () {
@@ -494,6 +529,23 @@ var MOD_UVB = (function () {
     });
   }
 
+  /** Re-date a whole day (orders, bags, day row, review rows), e.g. a list loaded under the wrong date. Karan only. */
+  function moveDay(from, to) {
+    if (!karan_()) throw new Error('Only Karan can change a day\u2019s date.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(from)) || !/^\d{4}-\d{2}-\d{2}$/.test(String(to))) throw new Error('Dates as YYYY-MM-DD.');
+    return lock_(function () {
+      if (dayRow_(to) && read_('Bags').some(function (b) { return b.day === to; })) throw new Error(to + ' already has bags.');
+      var n = 0;
+      read_('Orders').forEach(function (o) { if (o.day === from) { o.day = to; put_('Orders', o); n++; } });
+      read_('Bags').forEach(function (b) { if (b.day === from) { b.day = to; put_('Bags', b); } });
+      read_('Reviews').forEach(function (r) { if (r.day === from) { r.day = to; put_('Reviews', r); } });
+      var dt = dayRow_(to), df = dayRow_(from);
+      if (df) { if (dt) sh_('Days').deleteRow(df._row); else { df.day = to; put_('Days', df); } }
+      log_('', 'Day re-dated', from + ' \u2192 ' + to + ': ' + n + ' orders');
+      return after_(n + ' orders moved from ' + md_(from) + ' to ' + md_(to) + '.');
+    });
+  }
+
   /* ---------- 7 PM check ---------- */
   function nightCheck() {
     _cache = {};
@@ -508,7 +560,7 @@ var MOD_UVB = (function () {
     return body;
   }
 
-  return { boot: boot, find: find, linkCode: linkCode, outs: outs, reviewLog: reviewLog, upload: upload, uploadAll: uploadAll, removeOrder: removeOrder, assignCarry: assignCarry, fileOrder: fileOrder, unfile: unfile,
+  return { boot: boot, find: find, linkCode: linkCode, moveDay: moveDay, shipAll: shipAll, folders: folders, folder: folder, outs: outs, reviewLog: reviewLog, upload: upload, uploadAll: uploadAll, removeOrder: removeOrder, assignCarry: assignCarry, fileOrder: fileOrder, unfile: unfile,
            takeOut: takeOut, backIn: backIn, closeBag: closeBag, noOrders: noOrders, reopenBag: reopenBag, closeDay: closeDay,
            decide: decide, setUrgent: setUrgent, pullReturn: pullReturn, shipped: shipped, scanOut: scanOut, toSort: toSort,
            _norm: norm_, _night: nightCheck, _ss: ss_, _who: WHO };
@@ -516,7 +568,7 @@ var MOD_UVB = (function () {
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_UVB_MOD_ = { who: MOD_UVB._who,
-  pub: ['boot', 'find', 'linkCode', 'outs', 'reviewLog', 'upload', 'uploadAll', 'removeOrder', 'assignCarry', 'fileOrder', 'unfile', 'takeOut', 'backIn', 'closeBag', 'noOrders', 'reopenBag',
+  pub: ['boot', 'find', 'linkCode', 'moveDay', 'shipAll', 'folders', 'folder', 'outs', 'reviewLog', 'upload', 'uploadAll', 'removeOrder', 'assignCarry', 'fileOrder', 'unfile', 'takeOut', 'backIn', 'closeBag', 'noOrders', 'reopenBag',
         'closeDay', 'decide', 'setUrgent', 'pullReturn', 'shipped', 'scanOut', 'toSort'] };
 JR_MODS.uvbags = JR_UVB_MOD_;
 var JR_route_before_uvb_ = JR_route_;
@@ -542,6 +594,9 @@ MOD_TASKS.api = function () {
       !r.links.some(function (l) { return l.url === 'unvault.html'; })) r.links.push({ name: 'Unvault Bags', url: 'unvault.html' });
   return r;
 };
+
+/** One-off (Dec 17 2026): the Dec 16 list was loaded under Dec 17. Run once from the editor. */
+function uvbFixDec16() { JR__name = 'Karan'; Logger.log(MOD_UVB.moveDay('2026-12-17', '2026-12-16').msg); }
 
 /** 7 PM daily: phone alert to Karan if the day isn't closed. */
 function uvbNightCheck() { try { MOD_UVB._night(); } catch (e) { Logger.log('Unvault Bags 7 PM check: ' + e.message); } }
