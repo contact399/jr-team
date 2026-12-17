@@ -1,0 +1,414 @@
+/* ======================= MOD_UVB — Unvault night bags (Karan, DD, Leo) =======================
+ * Add as a NEW FILE named "zzUnvaultBags" in the "JR Team App - API" project, at the BOTTOM.
+ * Nothing in Code.gs changes: this file plugs itself into the router as module "uvbags".
+ * Setup: run uvbSetup() once from the editor (creates the private sheet and the 7 PM check),
+ *        then Deploy > Manage deployments > edit > New version.
+ *
+ * The day, as Karan set it (Dec 2026):
+ *  1. Each team (1-4 a day) uploads its order sheet in the morning; those orders are that team's night bag.
+ *  2. A team files an order only once it is finished. NA items go in their own identical order bag (same order #)
+ *     in the NA folder, which stays out of the safe. An order can be part NA. NA items always go back.
+ *  3. Orders can be taken out of the folder to review items or an issue; they must be scanned back in.
+ *  4. A team bag closes when nothing of it is out to review. Unopened boxes carry over to the next day.
+ *  5. The day closes when every bag is closed and the unopened boxes and NA bags are counted and match.
+ *     Until it is closed, the next day's sheets can't be uploaded. 7 PM: Karan gets a phone alert if it's still open.
+ *  6. Customer decides: accepted / declined / partial. Returns go to the Saturday bin (urgent: ship today),
+ *     only from a closed bag. Kept items must be scanned out of the folder before they can go to Sort.
+ * Data: Google Sheet "Unvault Night Bags (private)", created on first run; id in Script Property uvb.SHEET.
+ */
+var MOD_UVB = (function () {
+  var TZ = 'America/New_York', P = PropertiesService.getScriptProperties();
+  var WHO = ['Karan', 'DD', 'Leo'], TEAMS = ['1', '2', '3', '4'];
+  var T = {
+    Orders: ['id', 'day', 'team', 'status', 'items', 'na', 'outWhy', 'outBy', 'outAt', 'decision', 'keep', 'ret', 'urgent',
+             'retState', 'retAt', 'retBy', 'tracking', 'sortState', 'sortAt', 'sortBy', 'filedAt', 'filedBy', 'added', 'note'],
+    Bags: ['day', 'team', 'status', 'closedAt', 'closedBy', 'noOrders'],
+    Days: ['day', 'status', 'closedAt', 'closedBy', 'boxes', 'naBags'],
+    Log: ['at', 'who', 'order', 'action', 'detail']
+  };
+  var me_ = function () { return typeof JR__name !== 'undefined' ? JR__name : ''; };
+
+  /* ---------- sheet plumbing ---------- */
+  var _ss = null, _cache = {};
+  function ss_() {
+    if (_ss) return _ss;
+    var id = P.getProperty('uvb.SHEET');
+    if (id) { try { _ss = SpreadsheetApp.openById(id); } catch (e) {} }
+    if (!_ss) {
+      _ss = SpreadsheetApp.create('Unvault Night Bags (private)'); P.setProperty('uvb.SHEET', _ss.getId());
+      var first = _ss.getSheets()[0];
+      Object.keys(T).forEach(function (n, i) {
+        var sh = i === 0 ? first : _ss.insertSheet(n); sh.setName(n);
+        sh.getRange(1, 1, 1, T[n].length).setValues([T[n]]); sh.setFrozenRows(1);
+        sh.getRange(1, 1, sh.getMaxRows(), T[n].length).setNumberFormat('@');   // keep order #s and dates as text
+      });
+    }
+    return _ss;
+  }
+  function sh_(n) { return ss_().getSheetByName(n); }
+  function read_(n) {
+    if (_cache[n]) return _cache[n];
+    var sh = sh_(n), last = sh.getLastRow(), cols = T[n];
+    var rows = last < 2 ? [] : sh.getRange(2, 1, last - 1, cols.length).getValues().map(function (r, i) {
+      var o = { _row: i + 2 }; cols.forEach(function (c, j) { o[c] = r[j] instanceof Date ? Utilities.formatDate(r[j], TZ, 'yyyy-MM-dd HH:mm') : String(r[j]); }); return o;
+    });
+    return (_cache[n] = rows);
+  }
+  function put_(n, o) {
+    var cols = T[n], vals = [cols.map(function (c) { return o[c] == null ? '' : String(o[c]); })];
+    if (o._row) sh_(n).getRange(o._row, 1, 1, cols.length).setValues(vals);
+    else { var sh = sh_(n); o._row = sh.getLastRow() + 1; sh.getRange(o._row, 1, 1, cols.length).setValues(vals); if (_cache[n]) _cache[n].push(o); }
+    return o;
+  }
+  function log_(order, action, detail) {
+    var sh = sh_('Log'); sh.appendRow([stamp_(), me_(), order || '', action, detail || '']);
+  }
+  function lock_(fn) {
+    var l = LockService.getScriptLock();
+    if (!l.tryLock(20000)) throw new Error('Busy saving another change. Try again in a few seconds.');
+    try { _cache = {}; return fn(); } finally { l.releaseLock(); }
+  }
+  function stamp_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm'); }
+  function today_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'); }
+  function karan_() { return me_() === 'Karan'; }
+
+  /* ---------- order numbers ---------- */
+  /** "NNCV3L", "#nncv3l", "New note added for order NNCV3L" -> "NNCV3L" */
+  function norm_(v) {
+    var s = String(v == null ? '' : v).toUpperCase().replace(/[#"']/g, ' ').trim();
+    if (!s) return '';
+    var m = /\bORDER\s*(?:NO\.?|NUMBER|#)?\s*:?\s*([A-Z0-9][A-Z0-9-]{2,24})\b/.exec(s);
+    if (m) return m[1];
+    var toks = s.split(/[\s,;|]+/).filter(function (t) { return /^[A-Z0-9][A-Z0-9-]{2,24}$/.test(t); });
+    return toks.length ? toks[toks.length - 1] : '';
+  }
+  function team_(t) { t = String(t || '').replace(/^TEAM\s*/i, '').trim(); if (TEAMS.indexOf(t) < 0) throw new Error('Pick a team (1-4).'); return t; }
+  function num_(v, d) { var n = parseInt(v, 10); return isNaN(n) ? d : n; }
+
+  /* ---------- the day ---------- */
+  function bag_(day, team) { return read_('Bags').filter(function (b) { return b.day === day && b.team === team; })[0] || null; }
+  function dayRow_(day) { return read_('Days').filter(function (d) { return d.day === day; })[0] || null; }
+  /** The day being worked: the oldest day that has bags and isn't closed, else today. */
+  function workDay_() {
+    var open = read_('Days').filter(function (d) { return d.status !== 'closed'; }).map(function (d) { return d.day; }).sort();
+    return open.length ? open[0] : today_();
+  }
+  function ensureDay_(day) { var d = dayRow_(day); if (!d) d = put_('Days', { day: day, status: 'open' }); return d; }
+  function bagClosed_(o) { var b = bag_(o.day, o.team); return !!(b && b.status === 'closed'); }
+  function find_(id) { return read_('Orders').filter(function (o) { return o.id === id; })[0] || null; }
+  function need_(id) {
+    var k = norm_(id); if (!k) throw new Error('Scan or type an order #.');
+    var o = find_(k); if (!o) throw new Error(k + ' isn\u2019t on any team sheet. Set it aside and check with intake.');
+    return o;
+  }
+  function n_(o, k) { return num_(o[k], 0); }
+  function base_(o) { return n_(o, 'items') - n_(o, 'na'); }                 // items in the safe bag
+  function retNeed_(o) { return n_(o, 'na') > 0 || n_(o, 'ret') > 0; }
+  function decided_(o) { return !!o.decision || (o.status === 'filed' && base_(o) === 0); }
+  function done_(o) {
+    if (o.status !== 'filed' || o.outWhy || !decided_(o)) return false;
+    if (retNeed_(o) && o.retState !== 'shipped') return false;
+    if (n_(o, 'keep') > 0 && o.sortState !== 'sorted') return false;
+    return true;
+  }
+  function lite_(o) { var x = {}; T.Orders.forEach(function (c) { x[c] = o[c]; }); x.bagClosed = bagClosed_(o); x.done = done_(o); return x; }
+
+  /* ---------- read ---------- */
+  function boot() {
+    var day = workDay_(), today = today_(), orders = read_('Orders');
+    var list = orders.filter(function (o) { return o.day === day || !done_(o); }).map(lite_);
+    var bags = read_('Bags').filter(function (b) { return b.day === day; }).map(function (b) { return { team: b.team, status: b.status, closedAt: b.closedAt, closedBy: b.closedBy, noOrders: b.noOrders === 'yes' }; });
+    var d = dayRow_(day);
+    return { me: me_(), karan: karan_(), today: today, day: day, blocked: day !== today, dayStatus: d ? d.status : 'open',
+             dayClosedAt: d ? d.closedAt : '', bags: bags, orders: list, teams: TEAMS };
+  }
+  function find(id) {
+    var k = norm_(id), o = k && find_(k);
+    if (!o) return { id: k, missing: true };
+    var hist = read_('Log').filter(function (l) { return l.order === k; }).slice(-40).reverse();
+    return { order: lite_(o), history: hist };
+  }
+  function after_(msg, extra) { _cache = {}; var b = boot(); b.msg = msg; if (extra) Object.keys(extra).forEach(function (k) { b[k] = extra[k]; }); return b; }
+
+  /* ---------- morning: team sheets ---------- */
+  /** list: [{id, items}] from the team's sheet (or pasted). */
+  function upload(team, list) {
+    team = team_(team);
+    return lock_(function () {
+      var day = workDay_(), today = today_();
+      if (day !== today) throw new Error('Close out ' + day + ' first (Close the day tab). Today\u2019s sheets open after that.');
+      var d = ensureDay_(today); if (d.status === 'closed') throw new Error('Today is already closed.');
+      var b = bag_(today, team);
+      if (b && b.status === 'closed') throw new Error('Team ' + team + '\u2019s bag is already closed for today.');
+      if (!b) put_('Bags', { day: today, team: team, status: 'open' });
+      var added = 0, carried = [], conflicts = [], seen = {};
+      (list || []).forEach(function (r) {
+        var id = norm_(r && r.id), items = num_(r && r.items, '');
+        if (!id || seen[id]) return; seen[id] = 1;
+        var o = find_(id);
+        if (!o) { put_('Orders', { id: id, day: today, team: team, status: 'unopened', items: items, na: 0, sortState: 'folder', added: stamp_() }); added++; return; }
+        if (o.day === today && o.team === team) return;
+        if (o.day === today) { conflicts.push(id + ' is already on Team ' + o.team + '\u2019s sheet'); return; }
+        if (o.status === 'unopened') {                                   // carried-over box
+          var from = o.day + ' Team ' + o.team; o.day = today; o.team = team; if (items && !o.items) o.items = items; put_('Orders', o);
+          log_(id, 'Carried over', 'From ' + from + ' to today, Team ' + team); carried.push(id); return;
+        }
+        conflicts.push(id + ' was already filed on ' + o.day + ' (Team ' + o.team + ')');
+      });
+      log_('', 'Sheet uploaded', 'Team ' + team + ': ' + added + ' new, ' + carried.length + ' carried over, ' + conflicts.length + ' not added');
+      return after_('Team ' + team + ': ' + added + ' order' + (added === 1 ? '' : 's') + ' added' + (carried.length ? ', ' + carried.length + ' carried over from earlier' : '') + '.',
+        { conflicts: conflicts });
+    });
+  }
+  function removeOrder(id) {
+    return lock_(function () {
+      var o = need_(id);
+      if (o.status !== 'unopened') throw new Error(o.id + ' is already filed. Only unopened orders can be taken off a sheet.');
+      if (bagClosed_(o) && o.day === workDay_()) throw new Error('Team ' + o.team + '\u2019s bag is closed.');
+      sh_('Orders').deleteRow(o._row); log_(o.id, 'Removed from sheet', o.day + ' Team ' + o.team);
+      return after_(o.id + ' taken off Team ' + o.team + '\u2019s sheet.');
+    });
+  }
+  /** Put a carried-over unopened box on a team for today. */
+  function assignCarry(id, team) {
+    team = team_(team);
+    return lock_(function () {
+      var o = need_(id), today = today_();
+      if (workDay_() !== today) throw new Error('Close out ' + workDay_() + ' first.');
+      if (o.status !== 'unopened') throw new Error(o.id + ' is already filed.');
+      var b = bag_(today, team); if (b && b.status === 'closed') throw new Error('Team ' + team + '\u2019s bag is already closed.');
+      ensureDay_(today); if (!b) put_('Bags', { day: today, team: team, status: 'open' });
+      var from = o.day + ' Team ' + o.team; o.day = today; o.team = team; put_('Orders', o);
+      log_(o.id, 'Carried over', 'From ' + from + ' to today, Team ' + team);
+      return after_(o.id + ' moved to Team ' + team + ' for today.');
+    });
+  }
+
+  /* ---------- night bags ---------- */
+  function fileOrder(id, team, items, na) {
+    team = team_(team);
+    return lock_(function () {
+      var o = need_(id), day = workDay_();
+      if (o.day !== day || o.team !== team) throw new Error(o.id + (o.day === day ? ' belongs in Team ' + o.team + '\u2019s bag, not Team ' + team + '\u2019s. Hand it to Team ' + o.team + '.' : ' is on ' + o.day + ' Team ' + o.team + ', not today\u2019s Team ' + team + '. Check it in Find order.'));
+      if (o.status === 'filed') throw new Error(o.id + ' is already filed.');
+      if (bagClosed_(o)) throw new Error('Team ' + team + '\u2019s bag is closed.');
+      var it = num_(items, num_(o.items, 0)), n = na === 'all' ? it : num_(na, 0);
+      if (it < 1) throw new Error('How many items are in ' + o.id + '?');
+      if (n < 0 || n > it) throw new Error(o.id + ' has ' + it + ' items, so it can\u2019t have ' + n + ' NA items.');
+      o.items = it; o.na = n; o.status = 'filed'; o.filedAt = stamp_(); o.filedBy = me_(); put_('Orders', o);
+      var where = n === 0 ? it + ' items in the team bag' : n === it ? 'whole order (' + it + ') NA, in the NA folder' : (it - n) + ' in the team bag, ' + n + ' NA in its own bag in the NA folder';
+      log_(o.id, 'Filed', 'Team ' + team + ': ' + where);
+      return after_(o.id + ' filed: ' + where + '.', { printNa: n > 0 ? o.id : '' });
+    });
+  }
+  function unfile(id) {
+    return lock_(function () {
+      var o = need_(id);
+      if (o.status !== 'filed') throw new Error(o.id + ' isn\u2019t filed.');
+      if (bagClosed_(o)) throw new Error('Team ' + o.team + '\u2019s bag is closed. Karan can reopen it.');
+      o.status = 'unopened'; o.na = 0; o.filedAt = ''; o.filedBy = ''; put_('Orders', o);
+      log_(o.id, 'Unfiled', 'Back to unopened'); return after_(o.id + ' is back to unopened.');
+    });
+  }
+  function takeOut(id, why) {
+    return lock_(function () {
+      var o = need_(id);
+      if (o.status !== 'filed') throw new Error(o.id + ' isn\u2019t filed yet.');
+      if (o.outWhy) throw new Error(o.id + ' is already out (' + o.outWhy + ', ' + o.outBy + ').');
+      if (o.retState === 'bin' || o.retState === 'urgent' || o.retState === 'shipped') throw new Error(o.id + ' was already pulled for return.');
+      o.outWhy = String(why || 'review').slice(0, 80); o.outBy = me_(); o.outAt = stamp_(); put_('Orders', o);
+      log_(o.id, 'Taken out', o.outWhy); return after_(o.id + ' taken out for ' + o.outWhy + '. Scan it back in when done.');
+    });
+  }
+  function backIn(id) {
+    return lock_(function () {
+      var o = need_(id); if (!o.outWhy) throw new Error(o.id + ' isn\u2019t out.');
+      var was = o.outWhy + ' (' + o.outBy + ' since ' + o.outAt + ')';
+      o.outWhy = ''; o.outBy = ''; o.outAt = ''; put_('Orders', o);
+      log_(o.id, 'Back in folder', was); return after_(o.id + ' is back in its folder.');
+    });
+  }
+  function closeBag(team) {
+    team = team_(team);
+    return lock_(function () {
+      var day = workDay_(), b = bag_(day, team);
+      if (!b) throw new Error('Team ' + team + ' has no sheet for ' + day + '.');
+      if (b.status === 'closed') throw new Error('Team ' + team + '\u2019s bag is already closed.');
+      var mine = read_('Orders').filter(function (o) { return o.day === day && o.team === team; });
+      var out = mine.filter(function (o) { return o.outWhy; });
+      if (out.length) throw new Error('Scan back in first: ' + out.map(function (o) { return o.id; }).join(', ') + '.');
+      var filed = mine.filter(function (o) { return o.status === 'filed'; }).length, boxes = mine.length - filed;
+      b.status = 'closed'; b.closedAt = stamp_(); b.closedBy = me_(); put_('Bags', b);
+      log_('', 'Bag closed', day + ' Team ' + team + ': ' + filed + ' filed, ' + boxes + ' unopened');
+      return after_('Team ' + team + '\u2019s bag closed: ' + filed + ' filed' + (boxes ? ', ' + boxes + ' unopened box' + (boxes === 1 ? ' carries' : 'es carry') + ' over' : '') + '.');
+    });
+  }
+  function noOrders(team) {
+    team = team_(team);
+    return lock_(function () {
+      var day = workDay_(); ensureDay_(day);
+      if (bag_(day, team)) throw new Error('Team ' + team + ' already has a sheet for ' + day + '.');
+      put_('Bags', { day: day, team: team, status: 'closed', closedAt: stamp_(), closedBy: me_(), noOrders: 'yes' });
+      log_('', 'No orders', day + ' Team ' + team); return after_('Team ' + team + ' marked as no orders.');
+    });
+  }
+  function reopenBag(team) {
+    team = team_(team);
+    if (!karan_()) throw new Error('Only Karan can reopen a bag.');
+    return lock_(function () {
+      var day = workDay_(), b = bag_(day, team);
+      if (!b || b.status !== 'closed') throw new Error('Team ' + team + '\u2019s bag isn\u2019t closed.');
+      if (b.noOrders === 'yes') { sh_('Bags').deleteRow(b._row); log_('', 'Bag reopened', day + ' Team ' + team + ' (was no orders)'); return after_('Team ' + team + ' reopened.'); }
+      b.status = 'open'; b.closedAt = ''; b.closedBy = ''; put_('Bags', b);
+      log_('', 'Bag reopened', day + ' Team ' + team); return after_('Team ' + team + '\u2019s bag is open again.');
+    });
+  }
+  /** boxes / naBags: what the person counted on the shelf and in the NA folder. */
+  function closeDay(boxes, naBags) {
+    return lock_(function () {
+      var day = workDay_(), bags = read_('Bags').filter(function (b) { return b.day === day; });
+      var dr = dayRow_(day); if (dr && dr.status === 'closed') throw new Error(day + ' is already closed.');
+      if (!bags.length) throw new Error('No team sheets for ' + day + ' yet.');
+      var open = bags.filter(function (b) { return b.status !== 'closed'; });
+      if (open.length) throw new Error('Close these bags first: ' + open.map(function (b) { return 'Team ' + b.team; }).join(', ') + '.');
+      var mine = read_('Orders').filter(function (o) { return o.day === day; });
+      var out = mine.filter(function (o) { return o.outWhy; });
+      if (out.length) throw new Error('Scan back in first: ' + out.map(function (o) { return o.id; }).join(', ') + '.');
+      var box = mine.filter(function (o) { return o.status === 'unopened'; }), na = mine.filter(function (o) { return o.status === 'filed' && n_(o, 'na') > 0; });
+      var cb = num_(boxes, -1), cn = num_(naBags, -1), bad = [];
+      if (cb !== box.length) bad.push('Unopened boxes: you counted ' + cb + ', the tracker has ' + box.length + (box.length ? ' (' + box.map(function (o) { return o.id; }).join(', ') + ')' : '') + '.');
+      if (cn !== na.length) bad.push('NA bags: you counted ' + cn + ', the tracker has ' + na.length + (na.length ? ' (' + na.map(function (o) { return o.id; }).join(', ') + ')' : '') + '.');
+      if (bad.length) { log_('', 'Count mismatch', day + ': ' + bad.join(' ')); throw new Error(bad.join(' ') + ' Find the difference, then try again.'); }
+      var d = ensureDay_(day); d.status = 'closed'; d.closedAt = stamp_(); d.closedBy = me_(); d.boxes = box.length; d.naBags = na.length; put_('Days', d);
+      log_('', 'Day closed', day + ': ' + (mine.length - box.length) + ' filed, ' + box.length + ' unopened carried over, ' + na.length + ' NA bags');
+      try { if (typeof MOD_PUSH !== 'undefined' && me_() !== 'Karan') MOD_PUSH._notify('Karan', [{ title: 'Unvault: ' + day + ' closed', body: (mine.length - box.length) + ' filed · ' + box.length + ' unopened carried over · ' + na.length + ' NA bags. Closed by ' + me_() + '.', tag: 'uvb-day', url: 'unvault.html' }]); } catch (e) {}
+      return after_(day + ' is closed. ' + box.length + ' unopened box' + (box.length === 1 ? ' carries' : 'es carry') + ' over to the next day.');
+    });
+  }
+
+  /* ---------- customer decision ---------- */
+  /** decision: accepted | declined | partial (keep = items kept, of the safe-bag items) */
+  function decide(id, decision, keep, urgent) {
+    return lock_(function () {
+      var o = need_(id);
+      if (o.status !== 'filed') throw new Error(o.id + ' isn\u2019t filed yet.');
+      if (o.retState || o.sortState !== 'folder') throw new Error(o.id + ' has already moved (return or Sort). Karan can fix it in the sheet.');
+      var b = base_(o), k;
+      if (decision === 'accepted') k = b; else if (decision === 'declined') k = 0;
+      else if (decision === 'partial') { k = num_(keep, -1); if (k < 1 || k >= b) throw new Error('Partial: how many of the ' + b + ' items does the customer keep? (1 to ' + (b - 1) + ')'); }
+      else throw new Error('Pick accepted, declined or partial.');
+      o.decision = decision; o.keep = k; o.ret = b - k; o.urgent = urgent ? 'yes' : ''; put_('Orders', o);
+      log_(o.id, 'Customer decision', decision + (decision === 'partial' ? ': keeps ' + k + ', returns ' + (b - k) : '') + (urgent ? ' · URGENT return' : ''));
+      return after_(o.id + ': ' + decision + (decision === 'partial' ? ' (keeps ' + k + ', ' + (b - k) + ' back)' : '') + '.');
+    });
+  }
+  function setUrgent(id, on) {
+    return lock_(function () {
+      var o = need_(id); o.urgent = on ? 'yes' : ''; put_('Orders', o);
+      log_(o.id, on ? 'Marked urgent' : 'Urgent removed', ''); return after_(o.id + (on ? ' marked urgent.' : ' no longer urgent.'));
+    });
+  }
+
+  /* ---------- returns ---------- */
+  function pullReturn(id) {
+    return lock_(function () {
+      var o = need_(id);
+      if (o.status !== 'filed' || !retNeed_(o)) throw new Error(o.id + ' has nothing to return.');
+      if (!decided_(o)) throw new Error(o.id + ': waiting on the customer\u2019s decision.');
+      if (!bagClosed_(o)) throw new Error('Locked: Team ' + o.team + '\u2019s ' + o.day + ' bag isn\u2019t closed yet.');
+      if (o.outWhy) throw new Error(o.id + ' is out for ' + o.outWhy + '. Scan it back in first.');
+      if (o.retState) throw new Error(o.id + ' was already pulled.');
+      if (n_(o, 'keep') > 0 && o.sortState === 'folder') throw new Error(o.id + ': scan the kept items out to Sort first.');
+      o.retState = o.urgent === 'yes' ? 'urgent' : 'bin'; o.retAt = stamp_(); o.retBy = me_(); put_('Orders', o);
+      log_(o.id, 'Pulled for return', o.retState === 'urgent' ? 'Urgent: ships today' : 'Saturday bin');
+      return after_(o.id + (o.retState === 'urgent' ? ' pulled. Urgent: ship it today.' : ' pulled into the Saturday bin.'));
+    });
+  }
+  function shipped(id, tracking) {
+    return lock_(function () {
+      var o = need_(id);
+      if (o.retState !== 'bin' && o.retState !== 'urgent') throw new Error(o.id + ' isn\u2019t pulled for return.');
+      o.retState = 'shipped'; o.tracking = String(tracking || '').trim().slice(0, 60); o.retAt = stamp_(); o.retBy = me_(); put_('Orders', o);
+      log_(o.id, 'Return shipped', o.tracking ? 'Tracking ' + o.tracking : ''); return after_(o.id + ' marked shipped.');
+    });
+  }
+
+  /* ---------- sort ---------- */
+  function scanOut(id) {
+    return lock_(function () {
+      var o = need_(id);
+      if (!(n_(o, 'keep') > 0)) throw new Error(o.id + ' has nothing kept for Sort.');
+      if (!bagClosed_(o)) throw new Error('Locked: Team ' + o.team + '\u2019s ' + o.day + ' bag isn\u2019t closed yet.');
+      if (o.outWhy) throw new Error(o.id + ' is out for ' + o.outWhy + '. Scan it back in first.');
+      if (o.sortState !== 'folder') throw new Error(o.id + ' was already scanned out.');
+      o.sortState = 'out'; o.sortAt = stamp_(); o.sortBy = me_(); put_('Orders', o);
+      log_(o.id, 'Scanned out for Sort', o.keep + ' kept items'); return after_(o.id + ': ' + o.keep + ' kept items scanned out. Sort is open for it.');
+    });
+  }
+  function toSort(id) {
+    return lock_(function () {
+      var o = need_(id); if (o.sortState !== 'out') throw new Error(o.id + ' must be scanned out of its folder first.');
+      o.sortState = 'sorted'; o.sortAt = stamp_(); o.sortBy = me_(); put_('Orders', o);
+      log_(o.id, 'Sent to Sort', ''); return after_(o.id + ' sent to Sort.');
+    });
+  }
+
+  /* ---------- 7 PM check ---------- */
+  function nightCheck() {
+    _cache = {};
+    var day = workDay_(), d = dayRow_(day);
+    if (!d || d.status === 'closed') return null;
+    var bags = read_('Bags').filter(function (b) { return b.day === day; }); if (!bags.length) return null;
+    var open = bags.filter(function (b) { return b.status !== 'closed'; }).map(function (b) { return 'Team ' + b.team; });
+    var out = read_('Orders').filter(function (o) { return o.day === day && o.outWhy; }).map(function (o) { return o.id; });
+    var body = (open.length ? 'Open bags: ' + open.join(', ') + '. ' : 'All bags closed, counts not done. ') + (out.length ? 'Out to review: ' + out.join(', ') + '.' : '');
+    try { if (typeof MOD_PUSH !== 'undefined') MOD_PUSH._notify('Karan', [{ title: 'Unvault: ' + day + ' not closed', body: body, tag: 'uvb-night', url: 'unvault.html' }]); } catch (e) {}
+    return body;
+  }
+
+  return { boot: boot, find: find, upload: upload, removeOrder: removeOrder, assignCarry: assignCarry, fileOrder: fileOrder, unfile: unfile,
+           takeOut: takeOut, backIn: backIn, closeBag: closeBag, noOrders: noOrders, reopenBag: reopenBag, closeDay: closeDay,
+           decide: decide, setUrgent: setUrgent, pullReturn: pullReturn, shipped: shipped, scanOut: scanOut, toSort: toSort,
+           _norm: norm_, _night: nightCheck, _ss: ss_, _who: WHO };
+})();
+
+/* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
+var JR_UVB_MOD_ = { who: MOD_UVB._who,
+  pub: ['boot', 'find', 'upload', 'removeOrder', 'assignCarry', 'fileOrder', 'unfile', 'takeOut', 'backIn', 'closeBag', 'noOrders', 'reopenBag',
+        'closeDay', 'decide', 'setUrgent', 'pullReturn', 'shipped', 'scanOut', 'toSort'] };
+JR_MODS.uvbags = JR_UVB_MOD_;
+var JR_route_before_uvb_ = JR_route_;
+JR_route_ = function (q) {
+  JR_MODS.uvbags = JR_UVB_MOD_;
+  if (q && String(q.m || '') === 'uvbags') {
+    var f = String(q.f || ''), a = Array.isArray(q.a) ? q.a : [];
+    if (JR_UVB_MOD_.pub.indexOf(f) < 0) throw new Error('Unknown action.');
+    var name = q.t ? MOD_TASKS._who(String(q.t)) : null;
+    if (!name) return { __auth: true };
+    if (JR_UVB_MOD_.who.indexOf(name) < 0) throw new Error('Unvault Bags is only open to Karan, DD and Leo.');
+    JR__name = name;
+    return MOD_UVB[f].apply(null, a);
+  }
+  return JR_route_before_uvb_(q);
+};
+
+/* ---- "Unvault Bags" button in the Tasks app menu, for Karan, DD and Leo ---- */
+var JR_tasks_api_before_uvb_ = MOD_TASKS.api;
+MOD_TASKS.api = function () {
+  var r = JR_tasks_api_before_uvb_.apply(null, arguments);
+  if (r && r.me && Array.isArray(r.links) && JR_UVB_MOD_.who.indexOf(r.me) >= 0 &&
+      !r.links.some(function (l) { return l.url === 'unvault.html'; })) r.links.push({ name: 'Unvault Bags', url: 'unvault.html' });
+  return r;
+};
+
+/** 7 PM daily: phone alert to Karan if the day isn't closed. */
+function uvbNightCheck() { try { MOD_UVB._night(); } catch (e) { Logger.log('Unvault Bags 7 PM check: ' + e.message); } }
+
+/** Run once from the editor after adding this file. */
+function uvbSetup() {
+  JR__name = 'Karan';
+  var ss = MOD_UVB._ss(); try { ss.addEditor('karan@jupiterrain.com'); } catch (e) {}
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'uvbNightCheck') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('uvbNightCheck').timeBased().atHour(19).nearMinute(0).everyDays(1).inTimezone('America/New_York').create();
+  Logger.log('Unvault Bags ready. Sheet: ' + ss.getUrl());
+}
