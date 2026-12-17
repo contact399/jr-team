@@ -25,7 +25,8 @@ var MOD_UVB = (function () {
              'retState', 'retAt', 'retBy', 'tracking', 'sortState', 'sortAt', 'sortBy', 'filedAt', 'filedBy', 'added', 'note'],
     Bags: ['day', 'team', 'status', 'closedAt', 'closedBy', 'noOrders'],
     Days: ['day', 'status', 'closedAt', 'closedBy', 'boxes', 'naBags'],
-    Log: ['at', 'who', 'order', 'action', 'detail']
+    Log: ['at', 'who', 'order', 'action', 'detail'],
+    Reviews: ['order', 'day', 'team', 'what', 'why', 'pulledBy', 'pulledLogin', 'pulledAt', 'backBy', 'backLogin', 'backAt', 'minutesOut']
   };
   var me_ = function () { return typeof JR__name !== 'undefined' ? JR__name : ''; };
 
@@ -46,7 +47,14 @@ var MOD_UVB = (function () {
     }
     return _ss;
   }
-  function sh_(n) { return ss_().getSheetByName(n); }
+  function sh_(n) {
+    var sh = ss_().getSheetByName(n);
+    if (!sh) {                                         // tabs added after the sheet was first made (Reviews)
+      sh = ss_().insertSheet(n); sh.getRange(1, 1, 1, T[n].length).setValues([T[n]]); sh.setFrozenRows(1);
+      sh.getRange(1, 1, sh.getMaxRows(), T[n].length).setNumberFormat('@');
+    }
+    return sh;
+  }
   function read_(n) {
     if (_cache[n]) return _cache[n];
     var sh = sh_(n), last = sh.getLastRow(), cols = T[n];
@@ -213,7 +221,7 @@ var MOD_UVB = (function () {
   }
   /** Pull an order (or some of its items) out of ANY bag, any day, open or closed, to review.
    *  count: items pulled (blank = the whole bag); bag: 'safe' | 'na' when the order has both. */
-  function takeOut(id, why, count, bag) {
+  function takeOut(id, why, count, bag, person) {
     var got = null;
     var res = lock_(function () {
       var o = need_(id);
@@ -227,19 +235,30 @@ var MOD_UVB = (function () {
       var inBag = b === 'na' ? na : safe, c = String(count == null ? '' : count).trim() === '' ? inBag : num_(count, -1);
       if (c < 1 || c > inBag) throw new Error('The ' + (b === 'na' ? 'NA' : 'team') + ' bag of ' + o.id + ' holds ' + inBag + ' item' + (inBag === 1 ? '' : 's') + '. Pull 1 to ' + inBag + '.');
       var what = (b === 'na' ? 'NA bag' : (na ? 'team bag' : 'bag')) + (c === inBag ? '' : ', ' + c + ' of ' + inBag + ' items');
-      o.outWhy = (String(why || 'review').trim().slice(0, 60) || 'review') + ' (' + what + ')'; o.outBy = me_(); o.outAt = stamp_(); put_('Orders', o);
-      log_(o.id, 'Taken out', o.outWhy); got = { id: o.id, team: o.team, day: o.day, why: o.outWhy, by: o.outBy, at: o.outAt };
+      var who = String(person || '').trim().slice(0, 40) || me_();
+      o.outWhy = (String(why || 'review').trim().slice(0, 60) || 'review') + ' (' + what + ')'; o.outBy = who; o.outAt = stamp_(); put_('Orders', o);
+      put_('Reviews', { order: o.id, day: o.day, team: o.team, what: what, why: String(why || 'review').trim().slice(0, 60) || 'review',
+                        pulledBy: who, pulledLogin: me_(), pulledAt: o.outAt });
+      log_(o.id, 'Taken out', o.outWhy + (who !== me_() ? ' \u00b7 by ' + who + ' on ' + me_() + '\u2019s login' : '')); got = { id: o.id, team: o.team, day: o.day, why: o.outWhy, by: o.outBy, at: o.outAt, login: me_() };
       return after_(o.id + ' taken out for ' + o.outWhy + '. Scan it back in when done.');
     });
     if (got) outAlert_(got, false);
     return res;
   }
-  function backIn(id) {
+  function backIn(id, person) {
     var got = null;
     var res = lock_(function () {
       var o = need_(id); if (!o.outWhy) throw new Error(o.id + ' isn\u2019t out.');
-      var was = o.outWhy + ' (' + o.outBy + ' since ' + o.outAt + ')';
-      got = { id: o.id, team: o.team, day: o.day, why: o.outWhy, by: o.outBy, at: o.outAt };
+      var was = o.outWhy + ' (' + o.outBy + ' since ' + o.outAt + ')', who = String(person || '').trim().slice(0, 40) || me_();
+      var rv = read_('Reviews').filter(function (r) { return r.order === o.id && !r.backAt; }).pop();
+      if (rv) {
+        rv.backBy = who; rv.backLogin = me_(); rv.backAt = stamp_();
+        var t0 = new Date(rv.pulledAt.replace(' ', 'T')), t1 = new Date(rv.backAt.replace(' ', 'T'));
+        rv.minutesOut = isNaN(t0) || isNaN(t1) ? '' : String(Math.max(0, Math.round((t1 - t0) / 60000)));
+        put_('Reviews', rv);
+      }
+      if (who !== me_()) was += ' \u00b7 back by ' + who + ' on ' + me_() + '\u2019s login';
+      got = { id: o.id, team: o.team, day: o.day, why: o.outWhy, by: o.outBy, at: o.outAt, login: rv ? rv.pulledLogin : '' };   // replace the alert on the pull login too
       o.outWhy = ''; o.outBy = ''; o.outAt = ''; put_('Orders', o);
       log_(o.id, 'Back in folder', was); return after_(o.id + ' is back in its folder.');
     });
@@ -250,11 +269,16 @@ var MOD_UVB = (function () {
    *  Goes to whoever pulled it, and to Karan. */
   function outAlert_(x, back) {
     if (typeof MOD_PUSH === 'undefined') return;
-    var to = [x.by]; if (x.by !== 'Karan') to.push('Karan');
+    var to = [x.by, x.login, me_(), 'Karan'].filter(function (w, i, arr) { return w && arr.indexOf(w) === i; });   // whoever has it, the login used, Karan
     var msg = back
       ? { title: 'Back in its bag: ' + x.id, body: 'Scanned back in by ' + me_() + ' at ' + stamp_().slice(11) + '. (Was out for ' + x.why + ', ' + x.by + ' since ' + x.at.slice(11) + '.)', tag: 'uvb-out-' + x.id, url: 'unvault.html#review' }
       : { title: 'Out to review: ' + x.id, body: x.day.slice(5) + ' Team ' + x.team + ' \u00b7 ' + x.why + ' \u00b7 ' + x.by + ' at ' + x.at.slice(11) + '. Scan it back in on Unvault Bags.', tag: 'uvb-out-' + x.id, url: 'unvault.html#review', sticky: true };
     to.forEach(function (w) { try { MOD_PUSH._notify(w, [msg]); } catch (e) {} });
+  }
+  /** Every pull to review and its return, newest first. */
+  function reviewLog(limit) {
+    var n = Math.min(Math.max(num_(limit, 200), 1), 2000);
+    return { me: me_(), rows: read_('Reviews').slice(-n).reverse().map(function (r) { var x = {}; T.Reviews.forEach(function (c) { x[c] = r[c]; }); return x; }) };
   }
   /** Everything out of a bag right now (for the banner on every page). */
   function outs() {
@@ -399,7 +423,7 @@ var MOD_UVB = (function () {
     return body;
   }
 
-  return { boot: boot, find: find, outs: outs, upload: upload, removeOrder: removeOrder, assignCarry: assignCarry, fileOrder: fileOrder, unfile: unfile,
+  return { boot: boot, find: find, outs: outs, reviewLog: reviewLog, upload: upload, removeOrder: removeOrder, assignCarry: assignCarry, fileOrder: fileOrder, unfile: unfile,
            takeOut: takeOut, backIn: backIn, closeBag: closeBag, noOrders: noOrders, reopenBag: reopenBag, closeDay: closeDay,
            decide: decide, setUrgent: setUrgent, pullReturn: pullReturn, shipped: shipped, scanOut: scanOut, toSort: toSort,
            _norm: norm_, _night: nightCheck, _ss: ss_, _who: WHO };
@@ -407,7 +431,7 @@ var MOD_UVB = (function () {
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_UVB_MOD_ = { who: MOD_UVB._who,
-  pub: ['boot', 'find', 'outs', 'upload', 'removeOrder', 'assignCarry', 'fileOrder', 'unfile', 'takeOut', 'backIn', 'closeBag', 'noOrders', 'reopenBag',
+  pub: ['boot', 'find', 'outs', 'reviewLog', 'upload', 'removeOrder', 'assignCarry', 'fileOrder', 'unfile', 'takeOut', 'backIn', 'closeBag', 'noOrders', 'reopenBag',
         'closeDay', 'decide', 'setUrgent', 'pullReturn', 'shipped', 'scanOut', 'toSort'] };
 JR_MODS.uvbags = JR_UVB_MOD_;
 var JR_route_before_uvb_ = JR_route_;
