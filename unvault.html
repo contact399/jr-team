@@ -166,6 +166,66 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       (btnText ? '<button class="btn" type="button" data-go="' + id + '">' + esc(btnText) + '</button>' : '') + '</div></div>';
   }
   function isCode(v) { var c = String(v || '').trim().toLowerCase().replace(/^.*[\/=]/, ''); return c.length >= 12 && /^[0-9a-f-]+$/.test(c) && /-/.test(c) ? c : ''; }
+  /* ---------- Unvault export -> long ID / order # pairs ---------- */
+  var CD = { msg: '' };
+  function csvRows(t, each) {                              // quoted fields, commas and newlines inside quotes
+    var row = [], f = '', q = false, i = 0, L = t.length, ch;
+    for (; i < L; i++) {
+      ch = t.charCodeAt(i);
+      if (q) { if (ch === 34) { if (t.charCodeAt(i + 1) === 34) { f += '"'; i++; } else q = false; } else f += t[i]; continue; }
+      if (ch === 34) q = true; else if (ch === 44) { row.push(f); f = ''; }
+      else if (ch === 10 || ch === 13) { if (ch === 13 && t.charCodeAt(i + 1) === 10) i++; row.push(f); f = ''; each(row); row = []; }
+      else f += t[i];
+    }
+    if (f || row.length) { row.push(f); each(row); }
+  }
+  var FOLDER_ID = /(?:images|orders?)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/ig;
+  function codePairs(texts, sinceDay) {
+    var map = {}, bad = {}, orders = {}, rows = 0;
+    texts.forEach(function (t) {
+      var h = null, oc = -1, dc = -1;
+      csvRows(t, function (r) {
+        if (!h) { h = r.map(function (x) { return String(x).trim().toLowerCase(); });
+          oc = h.indexOf('order short id'); if (oc < 0) oc = h.indexOf('order number'); if (oc < 0) oc = h.indexOf('order #');
+          dc = h.indexOf('order created'); if (dc < 0) dc = h.indexOf('order date'); return; }
+        if (oc < 0) return;
+        var id = norm(r[oc]); if (!id) return; rows++;
+        if (sinceDay && dc >= 0 && r[dc] && String(r[dc]).slice(0, 10) < sinceDay) return;
+        orders[id] = 1;
+        r.forEach(function (cell, j) {
+          if (j === oc || !cell || cell.indexOf('-') < 0) return;
+          var v = String(cell).trim(), m;
+          if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)) m = [v];       // a column holding the ID itself
+          else m = (v.match(FOLDER_ID) || []).map(function (x) { return x.slice(-36); });                  // images/<order ID>/photo.jpg
+          m.forEach(function (u) { u = u.toLowerCase(); if (map[u] && map[u] !== id) bad[u] = 1; else map[u] = id; });
+        });
+      });
+    });
+    var pairs = Object.keys(map).filter(function (u) { return !bad[u]; }).map(function (u) { return [u, map[u]]; });
+    return { pairs: pairs, rows: rows, orders: Object.keys(orders).length };
+  }
+  function loadCodes(files) {
+    if (!files.length) return;
+    var say = function (t) { CD.msg = t; if ($('cdMsg')) $('cdMsg').textContent = t; };
+    say('Reading ' + files.length + ' file' + (files.length === 1 ? '' : 's') + '\u2026');
+    var since = new Date(Date.now() - 120 * 864e5).toISOString().slice(0, 10);   // last ~4 months of orders
+    Promise.all(files.map(function (f) { return f.text(); })).then(function (texts) {
+      var r = codePairs(texts, since);
+      if (!r.pairs.length) { say('No order IDs found. Use Unvault\u2019s master export (it has an "Order Short ID" column).'); return; }
+      var chunks = [], i, tot = { added: 0, filled: 0, ok: 0, bad: [] };
+      for (i = 0; i < r.pairs.length; i += 4000) chunks.push(r.pairs.slice(i, i + 4000));
+      var src = files.map(function (f) { return f.name; }).join(', ').slice(0, 80);
+      return chunks.reduce(function (p, ch, k) {
+        return p.then(function () { say('Saving IDs ' + (k * 4000 + 1) + '\u2013' + (k * 4000 + ch.length) + ' of ' + r.pairs.length + '\u2026');
+          return run('importCodes', [ch, src]).then(function (x) { tot.added += x.added; tot.filled += x.filled; tot.ok = x.checkedOk; tot.bad = x.checkedBad; }); });
+      }, Promise.resolve()).then(function () {
+        say(r.orders + ' order' + (r.orders === 1 ? '' : 's') + ' read. ' + tot.added + ' new IDs saved; ' + tot.filled + ' bags on the sheets decoded.' +
+          (tot.ok ? ' ' + tot.ok + ' hand-linked bag' + (tot.ok === 1 ? '' : 's') + ' match the export.' : '') +
+          (tot.bad.length ? ' Check these, their hand-linked barcode differs from the export: ' + tot.bad.join(', ') + '.' : ''));
+        return run('boot').then(function (b) { D = b; draw(); });
+      });
+    }).catch(function (e) { say('Couldn\u2019t load it: ' + (e && e.message || e)); });
+  }
   function byCode(c) { return (D.orders || []).filter(function (o) { return o.code === c; })[0] || null; }
   /* A bag's barcode holds Unvault's long ID, not the order #: linked once, then every scan finds the order. */
   function linkDialog(code, then) {
@@ -189,7 +249,13 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       if (c) {                                                  // scanned a bag barcode
         var o = byCode(c);
         if (o) { inp.value = o.id; fn(o.id, inp); return; }
-        linkDialog(c, function (oid) { var el = $(id) || inp; el.value = oid; fn(oid, el); });
+        inp.value = 'Decoding\u2026';                           // look it up in Unvault's export (Codes tab)
+        run('find', [c]).then(function (r) {
+          if (r && r.order) { inp.value = r.order.id; fn(r.order.id, inp); return; }
+          inp.value = c;
+          note('Can\u2019t decode this barcode yet: it isn\u2019t in the Unvault export loaded on Team sheets. Load a newer export, or link it by hand.', 'bad');
+          linkDialog(c, function (oid) { var el = $(id) || inp; el.value = oid; fn(oid, el); });
+        }, function (e) { inp.value = c; note(e.message, 'bad'); });
         return;
       }
       var v = norm(raw); if (!v) { note('Scan or type an order #.', 'bad'); return; } inp.value = v; fn(v, inp);
@@ -315,6 +381,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         '</div>';
     });
     h += '</div>';
+    h += '<div class="card"><h2>Barcode decoding</h2><p class="hint">Bag barcodes hold Unvault\u2019s long order ID. The app decodes them from Unvault\u2019s master export (the unvault-master CSV files, all parts at once). Load a fresh export when new orders come in: every bag on the sheets is then decoded automatically.</p>' +
+      '<div class="row"><div class="fld"><label for="cdFile">Unvault export (CSV, choose all parts)</label><input type="file" id="cdFile" multiple accept=".csv,text/csv"></div></div><p class="hint" id="cdMsg" style="margin-top:6px">' + esc(CD.msg || '') + '</p></div>';
     h += '<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Folders, kept up to date</h2><button class="btn ghost sm" type="button" id="bFolders">' + (FOLD.list ? 'Refresh' : 'Show folders') + '</button></div>';
     if (FOLD.list) {
       h += '<p class="hint" style="margin-top:6px">Every date\u2019s team folder and where its orders are now, as returns and Sort happen.</p>' + (FOLD.list.length ? '<div class="tw"><table><thead><tr><th>Folder</th><th>Filed</th><th>Still in folder</th><th>Out</th><th>Return bin</th><th>Returned</th><th>At Sort</th><th>NA bags</th><th></th></tr></thead><tbody>' +
@@ -651,6 +719,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       run('folder', [p[0], p[1]]).then(function (r) { w.document.open(); printFolderData(p[0], p[1], r.orders, '', w); }, function (e) { if (w) w.close(); note(e.message, 'bad'); });
     });
     on('[data-upx]', function (b) { UP.list.splice(n(b.dataset.upx), 1); draw(); });
+    if ($('cdFile')) $('cdFile').onchange = function (e) { loadCodes([].slice.call(e.target.files || [])); };
     if ($('upFile')) $('upFile').onchange = function (e) { var f = e.target.files[0]; if (!f) return; $('upPrev').textContent = 'Reading ' + f.name + '…'; readSheet(f).then(draw, function (er) { note(er.message, 'bad'); }); };
     if ($('upPaste')) $('upPaste').oninput = function (e) {
       var seen = {}; UP.name = ''; UP.list = e.target.value.split(/\n/).map(norm).filter(function (x) { if (!x || seen[x]) return false; seen[x] = 1; return true; }).map(function (x) { return { id: x, items: '' }; });

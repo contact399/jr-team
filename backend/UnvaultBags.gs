@@ -29,7 +29,8 @@ var MOD_UVB = (function () {
     Bags: ['day', 'team', 'status', 'closedAt', 'closedBy', 'noOrders'],
     Days: ['day', 'status', 'closedAt', 'closedBy', 'boxes', 'naBags'],
     Log: ['at', 'who', 'order', 'action', 'detail'],
-    Reviews: ['order', 'day', 'team', 'what', 'why', 'pulledBy', 'pulledLogin', 'pulledAt', 'backBy', 'backLogin', 'backAt', 'minutesOut']
+    Reviews: ['order', 'day', 'team', 'what', 'why', 'pulledBy', 'pulledLogin', 'pulledAt', 'backBy', 'backLogin', 'backAt', 'minutesOut'],
+    Codes: ['code', 'order', 'source', 'at']            // Unvault long ID -> order #, read from Unvault's export (decodes bag barcodes)
   };
   var me_ = function () { return typeof JR__name !== 'undefined' ? JR__name : ''; };
 
@@ -83,7 +84,7 @@ var MOD_UVB = (function () {
   function lock_(fn) {
     var l = LockService.getScriptLock();
     if (!l.tryLock(20000)) throw new Error('Busy saving another change. Try again in a few seconds.');
-    try { _cache = {}; return fn(); } finally { l.releaseLock(); }
+    try { _cache = {}; _codes = null; return fn(); } finally { l.releaseLock(); }
   }
   function stamp_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm'); }
   function today_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'); }
@@ -116,13 +117,28 @@ var MOD_UVB = (function () {
   /** A scanned bag barcode (e.g. 1923fd29-2090-4eaf-930b-d43e6f112562) -> its order, once linked. */
   function code_(v) { return String(v == null ? '' : v).trim().toLowerCase().replace(/^.*[\/=]/, '').slice(0, 64); }
   function isCode_(v) { var c = code_(v); return c.length >= 12 && /^[0-9a-f-]+$/.test(c) && /-/.test(c); }
-  function byCode_(v) { var c = code_(v); return c ? read_('Orders').filter(function (o) { return o.code === c; })[0] || null : null; }
+  var _codes = null;
+  function codes_() {                                  // long ID -> order #, from the Codes tab (Unvault export)
+    if (_codes) return _codes; _codes = {};
+    read_('Codes').forEach(function (r) { if (r.code) _codes[r.code] = r.order; });
+    return _codes;
+  }
+  function byCode_(v) {
+    var c = code_(v); if (!c) return null;
+    var o = read_('Orders').filter(function (x) { return x.code === c; })[0];
+    if (o) return o;
+    var id = codes_()[c]; return id ? find_(id) : null;  // decoded from Unvault's export
+  }
   function resolve_(id) {
     if (isCode_(id)) return byCode_(id);
     var k = norm_(id); return k ? find_(k) : null;
   }
   function need_(id) {
-    if (isCode_(id)) { var c = byCode_(id); if (!c) throw new Error('That bag\u2019s barcode isn\u2019t linked to an order yet. Link it first.'); return c; }
+    if (isCode_(id)) {
+      var c = byCode_(id); if (c) return c;
+      var dec = codes_()[code_(id)];
+      throw new Error(dec ? 'That barcode is order ' + dec + ', which isn\u2019t on any team sheet.' : 'Can\u2019t decode that barcode: it isn\u2019t in the Unvault export yet. Load a newer export on Team sheets, or type the order #.');
+    }
     var k = norm_(id); if (!k) throw new Error('Scan or type an order #.');
     var o = find_(k); if (!o) throw new Error(k + ' isn\u2019t on any team sheet. Set it aside and check with intake.');
     return o;
@@ -166,7 +182,7 @@ var MOD_UVB = (function () {
     var hist = read_('Log').filter(function (l) { return l.order === k; }).slice(-40).reverse();
     return { order: lite_(o), history: hist };
   }
-  function after_(msg, extra) { _cache = {}; var b = boot(); b.msg = msg; if (extra) Object.keys(extra).forEach(function (k) { b[k] = extra[k]; }); return b; }
+  function after_(msg, extra) { _cache = {}; _codes = null; var b = boot(); b.msg = msg; if (extra) Object.keys(extra).forEach(function (k) { b[k] = extra[k]; }); return b; }
 
   /* ---------- morning: team sheets ---------- */
   /** One team's orders onto today's sheet. Called inside the lock. list: [{id, items, customer, kit, note}] */
@@ -182,7 +198,7 @@ var MOD_UVB = (function () {
       var o = find_(id);
       if (!o) {
         put_('Orders', { id: id, day: today, team: team, status: 'unopened', items: exp > 0 ? exp : '', expItems: exp === '' ? '' : exp, na: 0, sortState: 'folder', added: stamp_(),
-                         customer: cust, kit: kit, pkgNote: pn });
+                         customer: cust, kit: kit, pkgNote: pn, code: codeFor_(id) });
         added++; return;
       }
       if (o.day === today && o.team === team) return;
@@ -196,6 +212,37 @@ var MOD_UVB = (function () {
     });
     log_('', 'Sheet uploaded', 'Team ' + team + ': ' + added + ' new, ' + carried.length + ' carried over, ' + conflicts.length + ' not added');
     return { team: team, added: added, carried: carried.length, conflicts: conflicts };
+  }
+  function codeFor_(id) {                              // a new order's barcode, if the export already has it
+    var m = codes_(), hit = '';
+    Object.keys(m).forEach(function (c) { if (m[c] === id && !byCodeRaw_(c)) hit = c; });
+    return hit;
+  }
+  function byCodeRaw_(c) { return read_('Orders').some(function (x) { return x.code === c; }); }
+  /** Unvault's export -> Codes tab. pairs: [[longId, orderNo]], already cleaned on the page. Fills the barcode on orders that
+   *  don't have one, and checks the bags already linked by hand against the export. */
+  function importCodes(pairs, source) {
+    return lock_(function () {
+      var m = codes_(), add = [], now = stamp_(), src = String(source || '').slice(0, 80), changed = 0;
+      (pairs || []).forEach(function (p) {
+        var c = code_(p && p[0]), id = norm_(p && p[1]);
+        if (!isCode_(c) || !id) return;
+        if (m[c] === id) return;
+        if (m[c]) { changed++; }
+        m[c] = id; add.push([c, id, src, now]);
+      });
+      if (add.length) { var sh = sh_('Codes'); sh.getRange(sh.getLastRow() + 1, 1, add.length, 4).setNumberFormat('@').setValues(add); }
+      var byId = {}; Object.keys(m).forEach(function (c) { (byId[m[c]] = byId[m[c]] || []).push(c); });
+      var filled = 0, ok = 0, bad = [];
+      read_('Orders').forEach(function (o) {
+        var cs = byId[o.id]; if (!cs) return;
+        if (o.code) { if (cs.indexOf(o.code) >= 0) ok++; else bad.push(o.id); return; }
+        o.code = cs[cs.length - 1]; put_('Orders', o); filled++;
+      });
+      if (add.length || filled) log_('', 'Barcodes loaded', add.length + ' new IDs from ' + (src || 'Unvault export') + '; ' + filled + ' orders decoded');
+      return { added: add.length, changed: changed, total: Object.keys(m).length, filled: filled, checkedOk: ok, checkedBad: bad,
+               orders: Object.keys(byId).length };
+    });
   }
   /** The folder date is the ORDER date on the bag / Unvault's daily list (Karan, Dec 17), not the upload day. */
   function openDay_(day) {
@@ -560,7 +607,7 @@ var MOD_UVB = (function () {
     return body;
   }
 
-  return { boot: boot, find: find, linkCode: linkCode, moveDay: moveDay, shipAll: shipAll, folders: folders, folder: folder, outs: outs, reviewLog: reviewLog, upload: upload, uploadAll: uploadAll, removeOrder: removeOrder, assignCarry: assignCarry, fileOrder: fileOrder, unfile: unfile,
+  return { boot: boot, find: find, linkCode: linkCode, importCodes: importCodes, moveDay: moveDay, shipAll: shipAll, folders: folders, folder: folder, outs: outs, reviewLog: reviewLog, upload: upload, uploadAll: uploadAll, removeOrder: removeOrder, assignCarry: assignCarry, fileOrder: fileOrder, unfile: unfile,
            takeOut: takeOut, backIn: backIn, closeBag: closeBag, noOrders: noOrders, reopenBag: reopenBag, closeDay: closeDay,
            decide: decide, setUrgent: setUrgent, pullReturn: pullReturn, shipped: shipped, scanOut: scanOut, toSort: toSort,
            _norm: norm_, _night: nightCheck, _ss: ss_, _who: WHO };
@@ -568,7 +615,7 @@ var MOD_UVB = (function () {
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_UVB_MOD_ = { who: MOD_UVB._who,
-  pub: ['boot', 'find', 'linkCode', 'moveDay', 'shipAll', 'folders', 'folder', 'outs', 'reviewLog', 'upload', 'uploadAll', 'removeOrder', 'assignCarry', 'fileOrder', 'unfile', 'takeOut', 'backIn', 'closeBag', 'noOrders', 'reopenBag',
+  pub: ['boot', 'find', 'linkCode', 'importCodes', 'moveDay', 'shipAll', 'folders', 'folder', 'outs', 'reviewLog', 'upload', 'uploadAll', 'removeOrder', 'assignCarry', 'fileOrder', 'unfile', 'takeOut', 'backIn', 'closeBag', 'noOrders', 'reopenBag',
         'closeDay', 'decide', 'setUrgent', 'pullReturn', 'shipped', 'scanOut', 'toSort'] };
 JR_MODS.uvbags = JR_UVB_MOD_;
 var JR_route_before_uvb_ = JR_route_;
