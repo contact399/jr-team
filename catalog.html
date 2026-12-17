@@ -193,8 +193,12 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     <label for="slabel" style="font-size:13px;font-weight:600">Who is it for? (shown on their page, optional)</label>
     <input id="slabel" maxlength="60" placeholder="e.g. David – rings" style="font:inherit;font-size:16px;padding:11px 12px;border:1px solid var(--line);border-radius:10px">
     <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span style="font-size:13px;font-weight:600">Prices on this link</span><span class="fine">Blank = catalog price</span></div>
-    <div class="fine" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">Change all by <input id="spct" type="number" step="1" placeholder="%" style="width:70px;font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px"> % <button type="button" id="spctgo" style="font:inherit;font-size:12px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer">Apply</button> <button type="button" id="sclear" style="font:inherit;font-size:12px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer">Use catalog prices</button></div>
+    <div class="fine" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">Change all by <input id="spct" type="number" step="1" placeholder="%" style="width:70px;font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px"> % <button type="button" id="spctgo" style="font:inherit;font-size:12px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer">Apply</button> <span id="scostbox" class="hide">· Our cost + <input id="scostpct" type="number" step="1" value="10" style="width:56px;font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px"> % <button type="button" id="scostgo" style="font:inherit;font-size:12px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer">Fill</button></span> <button type="button" id="sclear" style="font:inherit;font-size:12px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer">Use catalog prices</button></div>
     <div id="sitems" style="max-height:38vh;overflow:auto;border:1px solid var(--line);border-radius:10px"></div>
+    <div id="spartner" class="hide" style="display:flex;flex-direction:column;gap:6px;border:1px solid var(--line);border-radius:10px;padding:10px">
+      <label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="spask"> Show “Become a partner” button on this link</label>
+      <div id="spstat" class="fine"></div>
+    </div>
     <button type="button" id="sadd" class="hide" style="align-self:flex-start;font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer"></button>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><label for="spin" style="font-size:13px;font-weight:600">PIN to open the link</label><input id="spin" inputmode="numeric" maxlength="8" placeholder="made for you" style="width:120px;font:inherit;font-size:16px;letter-spacing:.15em;padding:8px 10px;border:1px solid var(--line);border-radius:8px"><span class="fine">4–8 digits</span></div>
     <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="ghost" id="scancel" style="padding:10px 16px">Close</button><button type="button" class="wa" id="sgo" style="background:var(--acc)">Make link</button></div>
@@ -227,6 +231,21 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     <p id="lmsg" class="fine" role="status" style="margin:0"></p>
     <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap"><button type="button" class="ghost" id="lclear" style="padding:10px 16px">Empty cart</button><button type="button" class="ghost" id="lwa" style="padding:10px 16px">Ask on WhatsApp instead</button><button type="button" class="ghost" id="ldone" style="padding:10px 16px">Keep shopping</button></div>
   </div>
+</dialog>
+
+<dialog id="xdlg" aria-labelledby="xdt" style="width:min(440px,94vw)">
+  <form id="xform" style="padding:20px 18px 16px;display:flex;flex-direction:column;gap:8px" novalidate>
+    <h2 id="xdt" style="margin:0;font:500 24px 'Cormorant Garamond',Georgia,serif">Become a partner</h2>
+    <p class="fine" style="margin:0">Tell us who you are and Jupiter Rain will be in touch about partner terms.</p>
+    <label for="xwho" style="font-size:13px;font-weight:600">Your name and company</label>
+    <input id="xwho" maxlength="80" required style="font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px">
+    <label for="xcon" style="font-size:13px;font-weight:600">Phone or email</label>
+    <input id="xcon" maxlength="80" required style="font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px">
+    <label for="xnote" style="font-size:13px;font-weight:600">Anything we should know? (optional)</label>
+    <input id="xnote" maxlength="500" style="font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px">
+    <p id="xmsg" class="fine" role="status" style="margin:0"></p>
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="ghost" id="xcancel" style="padding:10px 16px">Close</button><button type="submit" class="wa" id="xgo" style="background:var(--acc)">Send request</button></div>
+  </form>
 </dialog>
 
 <dialog id="pdlg" aria-labelledby="pdt" style="width:min(440px,94vw)">
@@ -552,7 +571,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   function shareText(url, label, pin) { return 'Worth and Weight by Jupiter Rain – pieces selected for you' + (label ? ' (' + label + ')' : '') + ':\n' + url + (pin ? '\nPIN: ' + pin : '') + '\n\nTrade only. Subject to prior sale.'; }
   function drawShares(list) {
     $('srows').innerHTML = (list || []).length ? list.map(function (x) {
-      return '<div><span>' + esc(x.label || 'No name') + ' · ' + x.n + ' piece' + (x.n === 1 ? '' : 's') + (x.priced ? ' · ' + x.priced + ' custom price' + (x.priced === 1 ? '' : 's') : '') + (x.pin ? ' · PIN ' + esc(x.pin) : '') + ' · ' + esc(x.at) + '</span><span><button type="button" data-sedit="' + esc(x.sid) + '">Edit</button> <button type="button" data-scopy="' + esc(x.sid) + '">Copy</button> <button type="button" data-sdel="' + esc(x.sid) + '">Remove</button></span></div>';
+      return '<div><span>' + esc(x.label || 'No name') + ' · ' + x.n + ' piece' + (x.n === 1 ? '' : 's') + (x.priced ? ' · ' + x.priced + ' custom price' + (x.priced === 1 ? '' : 's') : '') + (x.pin ? ' · PIN ' + esc(x.pin) : '') + (x.partner === 'requested' ? ' · 🤝 partner request' : x.partner === 'approved' ? ' · Partner ✓' : '') + ' · ' + esc(x.at) + '</span><span><button type="button" data-sedit="' + esc(x.sid) + '">Edit</button> <button type="button" data-scopy="' + esc(x.sid) + '">Copy</button> <button type="button" data-sdel="' + esc(x.sid) + '">Remove</button></span></div>';
     }).join('') : 'None yet.';
   }
   var SEDIT = null, SIDS = [];   // the link being edited (or null for a new one) and its pieces
@@ -570,10 +589,26 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     }).join('');
   }
   function readPrices() { var o = {}; [].forEach.call(document.querySelectorAll('[data-sp]'), function (x) { var v = Math.round(Number(x.value)); if (v > 0) o[x.dataset.sp] = v; }); return o; }
-  function openShare(ids, label, prices, sid, pin) {
+  var SAPPROVE = false;
+  function drawPartner(g) {
+    $('spartner').classList.toggle('hide', !SEDIT); $('scostbox').classList.toggle('hide', !SEDIT);
+    $('spask').checked = !!(g && g.partnerAsk); SAPPROVE = false;
+    var pt = g && g.partner;
+    $('spstat').innerHTML = !pt ? 'No partner request yet.' : pt.status === 'approved' ? '<b>Partner ✓</b> – ' + esc(pt.who) + ' · ' + esc(pt.contact) + (pt.approvedAt ? ' · since ' + esc(pt.approvedAt) : '') :
+      '<b>🤝 Partner request</b> from ' + esc(pt.who) + ' · ' + esc(pt.contact) + ' · ' + esc(pt.at) + (pt.note ? ' · “' + esc(pt.note) + '”' : '') + ' <button type="button" id="spapprove" style="font:inherit;font-size:12px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer">Approve as partner</button>';
+  }
+  $('spstat').addEventListener('click', function (e) { if (e.target.id === 'spapprove') { SAPPROVE = true; e.target.outerHTML = '<b>Will be approved when you press Save changes.</b>'; } });
+  $('scostgo').onclick = function () {
+    if (!SEDIT) return; var pc = Number($('scostpct').value) || 0; $('smsg').textContent = 'Getting our costs…';
+    rpcT('shareCosts', [SEDIT]).then(function (c) {
+      var n = 0; [].forEach.call(document.querySelectorAll('[data-sp]'), function (x) { var v = c[x.dataset.sp]; if (v) { x.value = Math.max(1, Math.round(v * (1 + pc / 100))); n++; } });
+      $('smsg').textContent = n + ' price' + (n === 1 ? '' : 's') + ' set to our cost ' + (pc >= 0 ? '+ ' : '− ') + Math.abs(pc) + '%. Press Save changes.';
+    }, function (e) { $('smsg').textContent = e.message; });
+  };
+  function openShare(ids, label, prices, sid, pin, g) {
     SEDIT = sid || null;
     $('sdt').textContent = sid ? 'Edit shared link' : 'Share these pieces';
-    $('slabel').value = label || ''; $('spct').value = ''; $('spin').value = pin || ''; drawItems(ids, prices);
+    $('slabel').value = label || ''; $('spct').value = ''; $('spin').value = pin || ''; drawItems(ids, prices); drawPartner(g);
     $('sgo').textContent = sid ? 'Save changes' : 'Make link'; $('sgo').disabled = false;
     if (sid) showLink(sid, label, pin); else $('sout').classList.add('hide');
     $('smsg').textContent = '';
@@ -607,12 +642,12 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     if (!SIDS.length) { $('smsg').textContent = 'Add at least one piece.'; return; }
     if (pin && (pin.length < 4 || pin.length > 8)) { $('smsg').textContent = 'Use a PIN of 4 to 8 digits.'; return; }
     $('sgo').disabled = true; $('smsg').textContent = SEDIT ? 'Saving…' : 'Making the link…';
-    var call = SEDIT ? rpcT('shareUpdate', [SEDIT, label, prices, SIDS, pin || null]) : rpcT('shareCreate', [SIDS, label, prices]);
+    var call = SEDIT ? rpcT('shareUpdate', [SEDIT, label, prices, SIDS, pin || null, { partnerAsk: $('spask').checked, approve: SAPPROVE }]) : rpcT('shareCreate', [SIDS, label, prices]);
     call.then(function (r) {
       var fresh = !SEDIT;
       SEDIT = r.sid; $('sgo').textContent = 'Save changes'; $('sgo').disabled = false; $('sdt').textContent = 'Edit shared link';
       if (fresh && pin && pin !== r.pin) return rpcT('shareUpdate', [r.sid, label, prices, SIDS, pin]).then(function (u) { $('spin').value = u.pin; showLink(u.sid, label, u.pin); drawShares(u.list); drawItems(SIDS, prices); $('smsg').textContent = 'Link ready with your PIN.'; });
-      $('spin').value = r.pin || ''; showLink(r.sid, label, r.pin); drawShares(r.list); drawItems(SIDS, prices);
+      $('spin').value = r.pin || ''; showLink(r.sid, label, r.pin); drawShares(r.list); drawItems(SIDS, prices); drawPartner(r);
       if (ACT && ACT.sid === r.sid) { ACT.label = label; ACT.prices = prices; ACT.pin = r.pin; REQ = {}; SIDS.forEach(function (id) { REQ[id] = 1; }); drawTray(); }
       if (KARAN && !SID) kfill(r.list);
       $('smsg').textContent = 'Saved. The link shows ' + (Object.keys(prices).length ? Object.keys(prices).length + ' custom price' + (Object.keys(prices).length === 1 ? '' : 's') : 'catalog prices') + '. It stays live until you remove it below.';
@@ -622,7 +657,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   $('scopy').onclick = function () { copy($('surl').value); };
   $('srows').onclick = function (e) {
     var c = e.target.closest('[data-scopy]'), d = e.target.closest('[data-sdel]'), ed = e.target.closest('[data-sedit]');
-    if (ed) { $('smsg').textContent = 'Opening…'; rpcT('shareGet', [ed.dataset.sedit]).then(function (g) { openShare(g.ids, g.label, g.prices, g.sid, g.pin); }, function (x) { $('smsg').textContent = x.message; }); return; }
+    if (ed) { $('smsg').textContent = 'Opening…'; rpcT('shareGet', [ed.dataset.sedit]).then(function (g) { openShare(g.ids, g.label, g.prices, g.sid, g.pin, g); }, function (x) { $('smsg').textContent = x.message; }); return; }
     if (c) copy(shareUrl(c.dataset.scopy));
     if (d) { d.disabled = true; rpcT('shareDelete', [d.dataset.sdel]).then(function (l) { if (SEDIT === d.dataset.sdel) { SEDIT = null; $('sout').classList.add('hide'); $('sgo').textContent = 'Make link'; } drawShares(l); $('smsg').textContent = 'Link removed. It no longer opens.'; }, function (x) { d.disabled = false; $('smsg').textContent = x.message; }); }
   };
@@ -632,7 +667,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   var KLISTS = [], SAVEDREQ = null;
   function kfill(list, keep) {
     KLISTS = list || []; var v = keep != null ? keep : (ACT ? ACT.sid : '');
-    $('ksel').innerHTML = '<option value="">— none (normal catalog) —</option>' + KLISTS.map(function (x) { return '<option value="' + esc(x.sid) + '">' + esc(x.label || 'No name') + ' (' + x.n + ')</option>'; }).join('');
+    $('ksel').innerHTML = '<option value="">— none (normal catalog) —</option>' + KLISTS.map(function (x) { return '<option value="' + esc(x.sid) + '">' + (x.partner === 'requested' ? '🤝 ' : '') + esc(x.label || 'No name') + ' (' + x.n + ')</option>'; }).join('');
     $('ksel').value = v;
   }
   function kopen(sid) {
@@ -674,7 +709,10 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     if (navigator.share) { navigator.share({ title: 'Worth and Weight – pieces selected for you', text: txt }).catch(function () {}); return; }
     window.open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank', 'noopener');
   };
-  $('kedit').onclick = function () { if (ACT) openShare(Object.keys(REQ), ACT.label, ACT.prices, ACT.sid, ACT.pin); };
+  $('kedit').onclick = function () {
+    if (!ACT) return; kstat('Opening…');
+    rpcT('shareGet', [ACT.sid]).then(function (g) { kstat(''); openShare(Object.keys(REQ), g.label, g.prices, g.sid, g.pin, g); }, function (e) { kstat(e.message); });
+  };
   if (KARAN && !SID) {
     $('kbar').classList.remove('hide');
     rpcT('shareList', []).then(function (l) {
@@ -761,13 +799,34 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   function cachePut(r) { try { caches.open('ww').then(function (c) { return c.put(CK, new Response(JSON.stringify(r), { headers: { 'Content-Type': 'application/json' } })); }).catch(function () {}); } catch (e) {} }
   function cacheDrop() { try { caches.open('ww').then(function (c) { return c.delete(CK); }).catch(function () {}); } catch (e) {} }
   var SHOWN = false;
+  document.addEventListener('click', function (e) {
+    if (e.target && e.target.id === 'xopen') {
+      try { $('xwho').value = $('xwho').value || localStorage.getItem('ww_who') || ''; $('xcon').value = $('xcon').value || localStorage.getItem('ww_con') || ''; } catch (x) {}
+      $('xmsg').textContent = ''; $('xgo').disabled = false; $('xdlg').showModal(); $('xwho').focus();
+    }
+  });
+  $('xcancel').onclick = function () { $('xdlg').close(); };
+  $('xform').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var who = $('xwho').value.trim(), con = $('xcon').value.trim();
+    if (!who) { $('xmsg').textContent = 'Please enter your name and company.'; $('xwho').focus(); return; }
+    if (!con) { $('xmsg').textContent = 'Please enter a phone number or email.'; $('xcon').focus(); return; }
+    try { localStorage.setItem('ww_who', who); localStorage.setItem('ww_con', con); } catch (x) {}
+    $('xgo').disabled = true; $('xmsg').textContent = 'Sending…';
+    rpc('catPartnerRequest', [KEY, PASS, who, con, $('xnote').value.trim()]).then(function () {
+      $('xmsg').textContent = 'Thank you – your request was sent. Jupiter Rain will be in touch.';
+      var b = $('xopen'); if (b) b.outerHTML = ' · Partner request received';
+      setTimeout(function () { $('xdlg').close(); }, 1800);
+    }, function (x) { $('xgo').disabled = false; $('xmsg').textContent = x.message; });
+  });
   function show(r) {
     ALL = (r.items || []).map(prep); PRICES = !!r.prices; RATES = r.rates || {}; ratesBar(); WA = r.wa || WA; TODAY = r.today || '';
     NEWOK = true; var fresh = ALL.filter(isNew).length; NEWOK = fresh > 0 && fresh < ALL.length * 0.5;
     $('gate').classList.add('hide'); $('app').classList.remove('hide');
     if (r.shared) {
       var gone = (r.asked || 0) - ALL.length;
-      $('shared').innerHTML = '<b>Selected for you by Jupiter Rain</b>' + (r.label ? ' · ' + esc(r.label) : '') + ' · ' + ALL.length + ' piece' + (ALL.length === 1 ? '' : 's') + (gone > 0 ? ' · ' + gone + ' already sold' : '');
+      $('shared').innerHTML = '<b>Selected for you by Jupiter Rain</b>' + (r.label ? ' · ' + esc(r.label) : '') + ' · ' + ALL.length + ' piece' + (ALL.length === 1 ? '' : 's') + (gone > 0 ? ' · ' + gone + ' already sold' : '') +
+        (r.partner === 'approved' ? ' · <b>Partner pricing</b>' : r.partner === 'requested' ? ' · Partner request received' : r.partnerAsk ? ' <button type="button" id="xopen" style="margin-left:8px;font:inherit;font-size:13px;font-weight:600;padding:6px 12px;border-radius:999px;border:1px solid #B7862C;background:#fff;color:#1C2420;cursor:pointer">🤝 Become a partner</button>' : '');
       $('shared').classList.remove('hide');
     }
     drawFilters(); draw(); drawTray(); SHOWN = true;
