@@ -106,7 +106,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function n(v) { var x = parseInt(v, 10); return isNaN(x) ? 0 : x; }
   function nice(day) { if (!day) return ''; var d = new Date(day + 'T12:00:00'); return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }); }
   function load(src) { return new Promise(function (ok, no) { var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = function () { no(new Error('Could not load ' + src)); }; document.head.appendChild(s); }); }
-  var LIB = { xlsx: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js', cam: 'https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js', bar: 'https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js' };
+  var LIB = { xlsx: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js', cam: 'https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js', pdf: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js', pdfw: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js' };
 
   /* ---------- server calls ---------- */
   function act(btn, f, a, after) {
@@ -179,25 +179,6 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       function (e) { $('camMsg').textContent = 'Camera didn\u2019t start: ' + (e && e.message || e) + '. Allow camera access for this site, or type the number.'; });
   }
 
-  /* ---------- labels (Code 128 barcodes) ---------- */
-  function printLabels(list, na) {
-    if (!list.length) { note('No orders to print.', 'bad'); return; }
-    load(LIB.bar).then(function () {
-      var cells = list.map(function (o) {
-        var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        JsBarcode(svg, o.id, { format: 'CODE128', height: 46, width: 2, displayValue: false, margin: 0 });
-        return '<div class="lb">' + (na ? '<div class="na">NA</div>' : '') + '<div class="id">' + esc(o.id) + '</div>' + svg.outerHTML +
-          '<div class="m">' + esc(nice(o.day)) + ' · Team ' + esc(o.team) + (na ? ' · NA bag (not safe)' : '') + '</div></div>';
-      }).join('');
-      var w = window.open('', '_blank'); if (!w) { note('Allow pop-ups to print labels.', 'bad'); return; }
-      w.document.write('<!doctype html><html><head><title>' + (na ? 'NA bag label' : 'Bag labels') + '</title><style>body{margin:8mm;font-family:system-ui,sans-serif}' +
-        '.g{display:grid;grid-template-columns:repeat(auto-fill,64mm);gap:4mm}.lb{border:1px dashed #999;padding:3mm;height:30mm;display:flex;flex-direction:column;justify-content:center;align-items:center;break-inside:avoid;position:relative}' +
-        '.id{font-weight:800;font-size:16pt;letter-spacing:1px}.m{font-size:8pt;color:#333}svg{max-width:100%;height:12mm}.na{position:absolute;top:2mm;left:3mm;font-weight:900;font-size:12pt}' +
-        '</style></head><body><div class="g">' + cells + '</div><script>setTimeout(function(){print()},300)<\/script></body></html>');
-      w.document.close();
-    }, function (e) { note(e.message, 'bad'); });
-  }
-
   /* ---------- drawing ---------- */
   var TABS = [['sheets', '1 · Team sheets'], ['bags', '2 · Night bags'], ['day', '3 · Close the day'], ['find', 'Find order'], ['returns', 'Returns'], ['sort', 'Sort']];
   function counts() {
@@ -230,13 +211,14 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   /* 1 · Team sheets */
   function vSheets() {
     var h = blockedMsg(), today = !D.blocked && D.dayStatus !== 'closed';
-    h += '<div class="card"><h2>Upload a team\u2019s sheet</h2><p class="hint">Pick the team, then choose its Excel/CSV file or paste the order numbers. Its orders become that team\u2019s night bag for ' + esc(nice(D.day)) + '.</p>';
+    h += '<div class="card"><h2>Upload a team\u2019s sheet</h2><p class="hint">Pick the team, then choose its PDF, Excel or CSV file, or paste the order numbers. Check the list it finds before adding. Its orders become that team\u2019s night bag for ' + esc(nice(D.day)) + '.</p>';
     if (!today) h += '<div class="msg warn">' + (D.dayStatus === 'closed' ? 'Today is closed. Tomorrow\u2019s sheets open tomorrow.' : 'Close the open day first.') + '</div>';
     else {
       h += '<div class="teams" role="group" aria-label="Team">' + D.teams.map(function (t) { return '<button type="button" data-upteam="' + t + '" aria-pressed="' + (UP.team === t) + '">Team ' + t + '</button>'; }).join('') + '</div>';
-      h += '<div class="row"><div class="fld"><label for="upFile">Team sheet (Excel or CSV)</label><input type="file" id="upFile" accept=".xlsx,.xls,.csv,text/csv"></div></div>';
+      h += '<div class="row"><div class="fld"><label for="upFile">Team sheet (PDF, Excel or CSV)</label><input type="file" id="upFile" accept=".pdf,application/pdf,.xlsx,.xls,.csv,text/csv"></div></div>';
       h += '<div class="fld" style="margin-top:8px"><label for="upPaste">Or paste order numbers (one per line)</label><textarea id="upPaste" placeholder="NNCV3L&#10;…"></textarea></div>';
-      h += '<p class="hint" id="upPrev">' + (UP.list.length ? esc(UP.list.length + ' orders found' + (UP.name ? ' in ' + UP.name : '') + ': ' + UP.list.slice(0, 6).map(function (x) { return x.id; }).join(', ') + (UP.list.length > 6 ? '…' : '')) : '') + '</p>';
+      h += '<p class="hint" id="upPrev">' + (UP.list.length ? esc(UP.list.length + ' orders found' + (UP.name ? ' in ' + UP.name : '') + '. Tap \u00d7 on anything that isn\u2019t an order #.') : '') + '</p>';
+      if (UP.list.length) h += '<div class="row" style="gap:6px;margin-bottom:10px">' + UP.list.map(function (x, i) { return '<span class="pill info" style="font-size:13px;padding:4px 4px 4px 10px">' + esc(x.id) + (x.items ? ' \u00b7 ' + x.items : '') + ' <button type="button" data-upx="' + i + '" aria-label="Remove ' + esc(x.id) + '" style="border:0;background:none;font:inherit;font-weight:700;cursor:pointer;padding:0 6px;min-height:28px;color:inherit">\u00d7</button></span>'; }).join('') + '</div>';
       h += '<div class="row"><button class="btn" type="button" id="bUp"' + (UP.team && UP.list.length ? '' : ' disabled') + '>Add to ' + (UP.team ? 'Team ' + UP.team : 'team') + '</button></div>';
     }
     h += '</div>';
@@ -248,7 +230,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       h += '<div class="row" style="justify-content:space-between;padding:8px 0;border-top:1px solid #EFE9DC"><div><b>Team ' + esc(b.team) + '</b> ' +
         (b.noOrders ? pill('No orders today', 'ok') : pill(b.status === 'closed' ? 'Bag closed' : 'Bag open', b.status === 'closed' ? 'ok' : 'warn')) +
         '<div class="hint" style="margin:2px 0 0">' + os.length + ' orders · ' + (os.length - un) + ' filed · ' + un + ' unopened</div></div>' +
-        (os.length ? '<button class="btn ghost sm" type="button" data-labels="' + esc(b.team) + '">Print bag labels</button>' : '') + '</div>';
+        '</div>';
     });
     h += '</div>';
     var carry = D.orders.filter(function (o) { return o.status === 'unopened' && o.day < D.day; });
@@ -260,8 +242,32 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     }
     return h;
   }
+  function readPdf(file) {
+    return load(LIB.pdf).then(function () {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = LIB.pdfw;
+      return file.arrayBuffer();
+    }).then(function (buf) { return pdfjsLib.getDocument({ data: buf }).promise; }).then(function (pdf) {
+      var pages = []; for (var i = 1; i <= pdf.numPages; i++) pages.push(pdf.getPage(i).then(function (pg) { return pg.getTextContent(); }));
+      return Promise.all(pages);
+    }).then(function (contents) {
+      var lines = [];
+      contents.forEach(function (tc) {                       // rebuild lines by their height on the page
+        var by = {}; tc.items.forEach(function (it) { var y = Math.round(it.transform[5]); (by[y] = by[y] || []).push(it); });
+        Object.keys(by).sort(function (a, b) { return b - a; }).forEach(function (y) {
+          lines.push(by[y].sort(function (a, b) { return a.transform[4] - b.transform[4]; }).map(function (it) { return it.str; }).join(' '));
+        });
+      });
+      var seen = {}, add = function (id) { if (id && !seen[id] && !/^(ORDERS?|COUNT|COUNTS|DATE|TOTAL|TOTALS|STATUS|DETAILS?|SUMMARY|NOTES?|LIST|ITEMS?|NUMBER|PAGE|TEAM|SHEET|DAY|QTY)$/.test(id)) { seen[id] = 1; UP.list.push({ id: id, items: '' }); } };
+      lines.forEach(function (l) { if (/order/i.test(l)) { var m = /\border\s*(?:no\.?|number|#)?\s*:?\s*([A-Z0-9][A-Z0-9-]{2,24})\b/i.exec(l); if (m) add(m[1].toUpperCase()); } });
+      if (!UP.list.length) lines.forEach(function (l) {           // no "order" labels: take codes that mix letters and digits, like NNCV3L
+        l.toUpperCase().split(/[^A-Z0-9-]+/).forEach(function (t) { if (/^[A-Z0-9]{5,12}$/.test(t) && /[A-Z]/.test(t) && /\d/.test(t)) add(t); });
+      });
+      if (!UP.list.length) note('No order numbers found in ' + file.name + '. Paste them instead, and send Claude a sample so the reader can be tuned.', 'bad');
+    });
+  }
   function readSheet(file) {
     UP.name = file.name; UP.list = [];
+    if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') return readPdf(file);
     return load(LIB.xlsx).then(function () { return file.arrayBuffer(); }).then(function (buf) {
       var wb = XLSX.read(buf, { type: 'array' }), ws = wb.Sheets[wb.SheetNames[0]];
       var rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' });
@@ -300,7 +306,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       : k.un ? ['Next: file each order as you finish it. Stop only after an order is done. Unopened boxes carry over.', 'warn']
       : ['Next: every order is filed. Close the bag.', 'info'];
     h += '<div class="msg ' + nx[1] + ' next">' + esc(nx[0]) + '</div>';
-    if (PRINT_NA) h += '<div class="msg na" style="background:var(--na-soft);color:var(--na)">' + esc(PRINT_NA) + ' has NA items: they go in a second order bag with the same order #, into the NA folder. <button class="btn ghost sm" type="button" id="bNaLbl">Print NA bag label</button></div>';
+    if (PRINT_NA) h += '<div class="msg na" style="background:var(--na-soft);color:var(--na)">' + esc(PRINT_NA) + ' has NA items: they go in their own order bag with the same order #, into the NA folder (not the safe).</div>';
     if (open) {
       h += '<div class="card"><div class="row">' + scanBox('fId', 'Finished order #', '') +
         '<div class="fld small"><label for="fItems">Items</label><input id="fItems" inputmode="numeric"></div>' +
@@ -433,13 +439,13 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function wire() {
     /* sheets */
     on('[data-upteam]', function (b) { UP.team = b.dataset.upteam; draw(); });
+    on('[data-upx]', function (b) { UP.list.splice(n(b.dataset.upx), 1); draw(); });
     if ($('upFile')) $('upFile').onchange = function (e) { var f = e.target.files[0]; if (!f) return; $('upPrev').textContent = 'Reading ' + f.name + '…'; readSheet(f).then(draw, function (er) { note(er.message, 'bad'); }); };
     if ($('upPaste')) $('upPaste').oninput = function (e) {
       var seen = {}; UP.name = ''; UP.list = e.target.value.split(/\n/).map(norm).filter(function (x) { if (!x || seen[x]) return false; seen[x] = 1; return true; }).map(function (x) { return { id: x, items: '' }; });
-      $('upPrev').textContent = UP.list.length ? UP.list.length + ' orders' : ''; $('bUp').disabled = !(UP.team && UP.list.length);
+      $('upPrev').textContent = UP.list.length ? UP.list.length + ' orders pasted' : ''; $('bUp').disabled = !(UP.team && UP.list.length);
     };
     if ($('bUp')) $('bUp').onclick = function () { var b = this; act(b, 'upload', [UP.team, UP.list], function () { UP.list = []; UP.name = ''; }); };
-    on('[data-labels]', function (b) { printLabels(dayOrders().filter(function (o) { return o.team === b.dataset.labels; }), false); });
     on('[data-carry]', function (b) { act(b, 'assignCarry', [b.dataset.carry, b.dataset.t]); });
     /* bags */
     on('[data-team]', function (b) { TEAM = b.dataset.team; sessionStorage.setItem('uvb_team', TEAM); PRINT_NA = ''; note(''); draw(); });
@@ -464,7 +470,6 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     });
     if ($('bClose')) $('bClose').onclick = function () { if (confirm('Close Team ' + TEAM + '\u2019s bag? It goes in the safe.')) act(this, 'closeBag', [TEAM]); };
     if ($('bReopen')) $('bReopen').onclick = function () { act(this, 'reopenBag', [TEAM]); };
-    if ($('bNaLbl')) $('bNaLbl').onclick = function () { var o = byId(PRINT_NA); if (o) printLabels([o], true); };
     /* day */
     on('[data-none]', function (b) { act(b, 'noOrders', [b.dataset.none]); });
     if ($('bDay')) $('bDay').onclick = function () {
