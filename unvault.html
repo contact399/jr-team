@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<title>JR Team · Unvault Bags</title><script>window.JR_MOD="uvbags";</script><script src="jr.js"></script>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://script.google.com"><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
+<meta name="theme-color" content="#1F3D33"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#F7F3EA;--card:#FFFDF8;--ink:#1C2420;--muted:#5B6660;--line:#E2D9C6;--acc:#1F3D33;--gold:#A8823F;--gold-soft:#F3EAD6;
+  --ok:#1d7a46;--ok-soft:#e3f3e9;--warn:#8a4b00;--warn-soft:#fdf0dc;--bad:#b3261e;--bad-soft:#fbe6e4;--na:#4A3B7A;--na-soft:#ECE8F6;--info:#1F3D33;--info-soft:#E6EDE8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Public Sans",-apple-system,system-ui,sans-serif;overflow-x:hidden}
+header{padding:14px 14px 0;max-width:1100px;margin:0 auto}
+header h1{margin:0;font:600 28px "Cormorant Garamond",Georgia,serif}
+.sub{color:var(--muted);font-size:14px}
+main{padding:0 12px calc(90px + env(safe-area-inset-bottom,0px));max-width:1100px;margin:0 auto}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--acc);border-radius:10px;background:var(--acc);color:#fff;font:600 15px inherit;font-family:inherit;padding:10px 14px;min-height:44px;cursor:pointer}
+.btn.ghost{background:var(--card);color:var(--acc);border-color:var(--line)}
+.btn.sm{font-size:13px;padding:6px 10px;min-height:36px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin:12px 0;-webkit-overflow-scrolling:touch;padding-bottom:2px}
+.tabs button{flex:0 0 auto;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 13px;border-radius:999px;font:600 14px inherit;font-family:inherit;cursor:pointer;min-height:42px}
+.tabs button[aria-selected=true]{background:var(--acc);color:#fff;border-color:var(--acc)}
+.tabs .n{opacity:.75;font-weight:500;margin-left:4px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.card h2{margin:0 0 6px;font:600 21px "Cormorant Garamond",Georgia,serif}
+.hint{font-size:13px;color:var(--muted);margin:2px 0 10px}
+.msg{padding:11px 13px;border-radius:10px;font-size:14px;margin:8px 0;white-space:pre-line}
+.msg.ok{background:var(--ok-soft);color:var(--ok)} .msg.bad{background:var(--bad-soft);color:var(--bad)} .msg.warn{background:var(--warn-soft);color:var(--warn)} .msg.info{background:var(--info-soft);color:var(--info)}
+.next{font-size:16px;font-weight:600}
+.pill{display:inline-block;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;white-space:nowrap}
+.pill.ok{background:var(--ok-soft);color:var(--ok)} .pill.warn{background:var(--warn-soft);color:var(--warn)} .pill.bad{background:var(--bad-soft);color:var(--bad)} .pill.na{background:var(--na-soft);color:var(--na)} .pill.info{background:var(--info-soft);color:var(--info)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
+.fld{display:flex;flex-direction:column;gap:4px;flex:1 1 160px;min-width:0}
+.fld.small{flex:0 0 120px}
+label{font-size:12px;color:var(--muted);font-weight:600}
+input,select,textarea{font:inherit;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);width:100%;min-height:44px}
+textarea{min-height:90px;resize:vertical}
+.teams{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}
+.teams button{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:7px 14px;min-height:40px;font:600 14px inherit;font-family:inherit;cursor:pointer;color:var(--ink)}
+.teams button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:10px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.tile .k{font-size:12px;color:var(--muted)} .tile .v{font-size:26px;font-weight:700}
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);padding:9px 10px;border-bottom:1px solid var(--line);background:#FBF8F1}
+td{padding:8px 10px;border-bottom:1px solid #EFE9DC;vertical-align:middle}
+tr:last-child td{border-bottom:0}
+td.id{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+td .acts{display:flex;gap:6px;flex-wrap:wrap}
+.empty{color:var(--muted);text-align:center;padding:22px 10px}
+.hide{display:none!important}
+.spin{display:inline-block;width:16px;height:16px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:s .8s linear infinite}
+@keyframes s{to{transform:rotate(1turn)}}
+dialog{border:0;border-radius:16px;padding:0;width:min(520px,96vw);background:var(--card);color:var(--ink)}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+.dh{display:flex;align-items:center;gap:8px;padding:14px 14px 4px}.dh h2{margin:0;font:600 21px "Cormorant Garamond",Georgia,serif;flex:1}
+.db{padding:0 14px 16px}
+#cam{width:100%;min-height:240px;background:#000;border-radius:10px;overflow:hidden}
+.hist{font-size:13px;margin:0;padding-left:18px}.hist li{margin:2px 0}
+.sec{font:700 12px "Public Sans",sans-serif;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:16px 2px 6px}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Unvault Bags</h1>
+  <div class="sub" id="sub">Loading…</div>
+</header>
+<main>
+  <div class="tabs" id="tabs" role="tablist" aria-label="Sections"></div>
+  <div id="note" aria-live="polite"></div>
+  <div id="view"></div>
+</main>
+
+<dialog id="dCam" aria-labelledby="dCamH">
+  <div class="dh"><h2 id="dCamH">Scan the bag's barcode</h2><button class="btn ghost sm" type="button" id="bCamX">Close</button></div>
+  <div class="db"><div id="cam"></div><p class="hint" id="camMsg">Point the camera at the barcode or QR code on the order bag.</p></div>
+</dialog>
+
+<dialog id="dOut" aria-labelledby="dOutH">
+  <div class="dh"><h2 id="dOutH">Take out of the folder</h2><button class="btn ghost sm" type="button" id="bOutX">Cancel</button></div>
+  <div class="db">
+    <p class="hint" id="outFor"></p>
+    <div class="row" style="margin-bottom:8px"><button class="btn ghost sm" type="button" data-why="review items">Review items</button><button class="btn ghost sm" type="button" data-why="issue">Issue</button><button class="btn ghost sm" type="button" data-why="photos">Photos</button></div>
+    <div class="fld"><label for="outWhy">Why is it coming out?</label><input id="outWhy" placeholder="e.g. review items"></div>
+    <div class="row" style="margin-top:10px"><button class="btn" type="button" id="bOutGo">Take out</button></div>
+  </div>
+</dialog>
+
+<script>
+(function () {
+  var D = null, TAB = sessionStorage.getItem('uvb_tab') || 'bags', TEAM = sessionStorage.getItem('uvb_team') || '', UP = { team: '', list: [], name: '' }, FOUND = null, PRINT_NA = '';
+  var run = function (f, a) { return JR.rpc('uvbags', f, a || []); };
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function note(t, k) { $('note').innerHTML = t ? '<div class="msg ' + (k || 'ok') + '">' + esc(t) + '</div>' : ''; }
+  function norm(v) {   // same rule as the server: "New note added for order NNCV3L" -> NNCV3L
+    var s = String(v == null ? '' : v).toUpperCase().replace(/[#"']/g, ' ').trim(); if (!s) return '';
+    var m = /\bORDER\s*(?:NO\.?|NUMBER|#)?\s*:?\s*([A-Z0-9][A-Z0-9-]{2,24})\b/.exec(s); if (m) return m[1];
+    var t = s.split(/[\s,;|]+/).filter(function (x) { return /^[A-Z0-9][A-Z0-9-]{2,24}$/.test(x); }); return t.length ? t[t.length - 1] : '';
+  }
+  function n(v) { var x = parseInt(v, 10); return isNaN(x) ? 0 : x; }
+  function nice(day) { if (!day) return ''; var d = new Date(day + 'T12:00:00'); return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }); }
+  function load(src) { return new Promise(function (ok, no) { var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = function () { no(new Error('Could not load ' + src)); }; document.head.appendChild(s); }); }
+  var LIB = { xlsx: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js', cam: 'https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js', bar: 'https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js' };
+
+  /* ---------- server calls ---------- */
+  function act(btn, f, a, after) {
+    if (btn) { btn.disabled = true; btn.dataset.t = btn.innerHTML; btn.innerHTML = '<span class="spin" aria-hidden="true"></span>'; }
+    return run(f, a).then(function (r) {
+      if (r && r.__auth) { JR.signOut(); return; }
+      D = r; note(r.msg || '', r.conflicts && r.conflicts.length ? 'warn' : 'ok');
+      if (r.conflicts && r.conflicts.length) note(r.msg + '\nNot added:\n· ' + r.conflicts.join('\n· '), 'warn');
+      if (r.printNa) PRINT_NA = r.printNa;
+      if (after) after(r);
+      draw();
+    }, function (e) { note(e.message, 'bad'); if (btn) { btn.disabled = false; btn.innerHTML = btn.dataset.t; } });
+  }
+  function boot() {
+    run('boot').then(function (r) { if (r && r.__auth) { JR.signOut(); return; } D = r; draw(); }, function (e) { $('sub').textContent = ''; note(e.message, 'bad'); });
+  }
+
+  /* ---------- order helpers ---------- */
+  function base(o) { return n(o.items) - n(o.na); }
+  function decided(o) { return !!o.decision || (o.status === 'filed' && base(o) === 0); }
+  function retNeed(o) { return n(o.na) > 0 || n(o.ret) > 0; }
+  function where(o) {
+    if (o.status === 'unopened') return [o.day < D.day ? 'Unopened box · from ' + nice(o.day) : 'Unopened box', 'warn'];
+    if (o.outWhy) return ['Out: ' + o.outWhy + ' · ' + o.outBy, 'bad'];
+    if (o.retState === 'shipped') return ['Returned' + (o.tracking ? ' · ' + o.tracking : ''), 'ok'];
+    if (o.retState === 'urgent') return ['Urgent: ship today', 'bad'];
+    if (o.retState === 'bin') return ['In Saturday bin', 'ok'];
+    if (o.sortState === 'sorted' && !retNeed(o)) return ['At Sort', 'ok'];
+    if (o.sortState === 'out') return ['Kept items scanned out for Sort', 'info'];
+    if (n(o.na) === n(o.items)) return ['NA bag · NA folder', 'na'];
+    if (n(o.na) > 0) return [base(o) + ' in safe bag · ' + o.na + ' in NA bag', 'na'];
+    return ['In safe bag', 'ok'];
+  }
+  function decisionText(o) {
+    if (o.status !== 'filed') return '';
+    if (base(o) === 0) return 'All NA: goes back';
+    if (!o.decision) return 'Waiting on customer';
+    return o.decision === 'partial' ? 'Partial: keeps ' + o.keep + ', ' + o.ret + ' back' : o.decision === 'accepted' ? 'Accepted' : 'Declined';
+  }
+  function pill(t, k) { return '<span class="pill ' + k + '">' + esc(t) + '</span>'; }
+  function byId(id) { id = norm(id); return (D.orders || []).filter(function (o) { return o.id === id; })[0] || null; }
+  function dayOrders() { return D.orders.filter(function (o) { return o.day === D.day; }); }
+  function bag(t) { return (D.bags || []).filter(function (b) { return b.team === t; })[0] || null; }
+
+  /* ---------- scan box: USB scanner / typing (Enter) / phone camera ---------- */
+  function scanBox(id, label, btnText) {
+    return '<div class="fld"><label for="' + id + '">' + esc(label) + '</label><div class="row" style="flex-wrap:nowrap">' +
+      '<input id="' + id + '" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Scan or type, e.g. NNCV3L">' +
+      '<button class="btn ghost" type="button" data-cam="' + id + '" aria-label="Scan with phone camera" title="Scan with phone camera">' +
+      '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/></svg></button>' +
+      (btnText ? '<button class="btn" type="button" data-go="' + id + '">' + esc(btnText) + '</button>' : '') + '</div></div>';
+  }
+  function wireScan(id, fn) {
+    var inp = $(id); if (!inp) return;
+    var go = function () { var v = norm(inp.value); if (!v) { note('Scan or type an order #.', 'bad'); return; } inp.value = v; fn(v, inp); };
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+    var b = document.querySelector('[data-go="' + id + '"]'); if (b) b.onclick = go;
+    var c = document.querySelector('[data-cam="' + id + '"]'); if (c) c.onclick = function () { camera(function (v) { inp.value = norm(v) || v; go(); }); };
+  }
+  var QR = null;
+  function camera(done) {
+    var dlg = $('dCam'); $('camMsg').textContent = 'Starting the camera…'; dlg.showModal();
+    var stop = function () { if (QR) { var q = QR; QR = null; q.stop().catch(function () {}).then(function () { try { q.clear(); } catch (e) {} }); } };
+    $('bCamX').onclick = function () { stop(); dlg.close(); };
+    dlg.onclose = stop;
+    load(LIB.cam).then(function () {
+      QR = new Html5Qrcode('cam');
+      return QR.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 260, height: 140 } }, function (txt) { stop(); dlg.close(); done(txt); }, function () {});
+    }).then(function () { $('camMsg').textContent = 'Point the camera at the barcode or QR code on the order bag.'; },
+      function (e) { $('camMsg').textContent = 'Camera didn\u2019t start: ' + (e && e.message || e) + '. Allow camera access for this site, or type the number.'; });
+  }
+
+  /* ---------- labels (Code 128 barcodes) ---------- */
+  function printLabels(list, na) {
+    if (!list.length) { note('No orders to print.', 'bad'); return; }
+    load(LIB.bar).then(function () {
+      var cells = list.map(function (o) {
+        var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        JsBarcode(svg, o.id, { format: 'CODE128', height: 46, width: 2, displayValue: false, margin: 0 });
+        return '<div class="lb">' + (na ? '<div class="na">NA</div>' : '') + '<div class="id">' + esc(o.id) + '</div>' + svg.outerHTML +
+          '<div class="m">' + esc(nice(o.day)) + ' · Team ' + esc(o.team) + (na ? ' · NA bag (not safe)' : '') + '</div></div>';
+      }).join('');
+      var w = window.open('', '_blank'); if (!w) { note('Allow pop-ups to print labels.', 'bad'); return; }
+      w.document.write('<!doctype html><html><head><title>' + (na ? 'NA bag label' : 'Bag labels') + '</title><style>body{margin:8mm;font-family:system-ui,sans-serif}' +
+        '.g{display:grid;grid-template-columns:repeat(auto-fill,64mm);gap:4mm}.lb{border:1px dashed #999;padding:3mm;height:30mm;display:flex;flex-direction:column;justify-content:center;align-items:center;break-inside:avoid;position:relative}' +
+        '.id{font-weight:800;font-size:16pt;letter-spacing:1px}.m{font-size:8pt;color:#333}svg{max-width:100%;height:12mm}.na{position:absolute;top:2mm;left:3mm;font-weight:900;font-size:12pt}' +
+        '</style></head><body><div class="g">' + cells + '</div><script>setTimeout(function(){print()},300)<\/script></body></html>');
+      w.document.close();
+    }, function (e) { note(e.message, 'bad'); });
+  }
+
+  /* ---------- drawing ---------- */
+  var TABS = [['sheets', '1 · Team sheets'], ['bags', '2 · Night bags'], ['day', '3 · Close the day'], ['find', 'Find order'], ['returns', 'Returns'], ['sort', 'Sort']];
+  function counts() {
+    var o = D.orders;
+    return {
+      returns: o.filter(function (x) { return x.status === 'filed' && retNeed(x) && decided(x) && (!x.retState || x.retState === 'bin' || x.retState === 'urgent'); }).length,
+      sort: o.filter(function (x) { return n(x.keep) > 0 && x.sortState !== 'sorted'; }).length
+    };
+  }
+  function draw() {
+    if (!D) return;
+    var c = counts();
+    $('sub').textContent = 'Working day: ' + nice(D.day) + (D.dayStatus === 'closed' ? ' · closed ' + (D.dayClosedAt || '').slice(11) : ' · open') + ' · ' + D.me;
+    var tb = $('tabs'); tb.innerHTML = '';
+    TABS.forEach(function (t) {
+      var b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', TAB === t[0]);
+      var k = t[0] === 'returns' ? c.returns : t[0] === 'sort' ? c.sort : null;
+      b.innerHTML = esc(t[1]) + (k ? '<span class="n">' + k + '</span>' : '');
+      b.onclick = function () { TAB = t[0]; sessionStorage.setItem('uvb_tab', TAB); note(''); draw(); };
+      tb.appendChild(b);
+    });
+    var v = $('view');
+    v.innerHTML = TAB === 'sheets' ? vSheets() : TAB === 'bags' ? vBags() : TAB === 'day' ? vDay() : TAB === 'find' ? vFind() : TAB === 'returns' ? vReturns() : vSort();
+    wire();
+  }
+  function blockedMsg() {
+    return D.blocked ? '<div class="msg bad">' + esc(nice(D.day)) + ' isn\u2019t closed yet. Finish it on Close the day; today\u2019s sheets open after that.</div>' : '';
+  }
+
+  /* 1 · Team sheets */
+  function vSheets() {
+    var h = blockedMsg(), today = !D.blocked && D.dayStatus !== 'closed';
+    h += '<div class="card"><h2>Upload a team\u2019s sheet</h2><p class="hint">Pick the team, then choose its Excel/CSV file or paste the order numbers. Its orders become that team\u2019s night bag for ' + esc(nice(D.day)) + '.</p>';
+    if (!today) h += '<div class="msg warn">' + (D.dayStatus === 'closed' ? 'Today is closed. Tomorrow\u2019s sheets open tomorrow.' : 'Close the open day first.') + '</div>';
+    else {
+      h += '<div class="teams" role="group" aria-label="Team">' + D.teams.map(function (t) { return '<button type="button" data-upteam="' + t + '" aria-pressed="' + (UP.team === t) + '">Team ' + t + '</button>'; }).join('') + '</div>';
+      h += '<div class="row"><div class="fld"><label for="upFile">Team sheet (Excel or CSV)</label><input type="file" id="upFile" accept=".xlsx,.xls,.csv,text/csv"></div></div>';
+      h += '<div class="fld" style="margin-top:8px"><label for="upPaste">Or paste order numbers (one per line)</label><textarea id="upPaste" placeholder="NNCV3L&#10;…"></textarea></div>';
+      h += '<p class="hint" id="upPrev">' + (UP.list.length ? esc(UP.list.length + ' orders found' + (UP.name ? ' in ' + UP.name : '') + ': ' + UP.list.slice(0, 6).map(function (x) { return x.id; }).join(', ') + (UP.list.length > 6 ? '…' : '')) : '') + '</p>';
+      h += '<div class="row"><button class="btn" type="button" id="bUp"' + (UP.team && UP.list.length ? '' : ' disabled') + '>Add to ' + (UP.team ? 'Team ' + UP.team : 'team') + '</button></div>';
+    }
+    h += '</div>';
+    var bags = D.bags.slice().sort(function (a, b) { return a.team < b.team ? -1 : 1; });
+    h += '<div class="card"><h2>Teams for ' + esc(nice(D.day)) + '</h2>';
+    if (!bags.length) h += '<p class="empty">No team sheets yet.</p>';
+    bags.forEach(function (b) {
+      var os = dayOrders().filter(function (o) { return o.team === b.team; }), un = os.filter(function (o) { return o.status === 'unopened'; }).length;
+      h += '<div class="row" style="justify-content:space-between;padding:8px 0;border-top:1px solid #EFE9DC"><div><b>Team ' + esc(b.team) + '</b> ' +
+        (b.noOrders ? pill('No orders today', 'ok') : pill(b.status === 'closed' ? 'Bag closed' : 'Bag open', b.status === 'closed' ? 'ok' : 'warn')) +
+        '<div class="hint" style="margin:2px 0 0">' + os.length + ' orders · ' + (os.length - un) + ' filed · ' + un + ' unopened</div></div>' +
+        (os.length ? '<button class="btn ghost sm" type="button" data-labels="' + esc(b.team) + '">Print bag labels</button>' : '') + '</div>';
+    });
+    h += '</div>';
+    var carry = D.orders.filter(function (o) { return o.status === 'unopened' && o.day < D.day; });
+    if (carry.length) {
+      h += '<div class="card"><h2>Carried-over boxes (' + carry.length + ')</h2><p class="hint">Unopened boxes from earlier days. They move over automatically when they\u2019re on a team\u2019s sheet, or put them on a team here.</p><div class="tw"><table><thead><tr><th>Order #</th><th>From</th><th>Move to</th></tr></thead><tbody>' +
+        carry.map(function (o) {
+          return '<tr><td class="id">' + esc(o.id) + '</td><td>' + esc(nice(o.day)) + ' · Team ' + esc(o.team) + '</td><td>' + (today ? '<div class="acts">' + D.teams.map(function (t) { return '<button class="btn ghost sm" type="button" data-carry="' + esc(o.id) + '" data-t="' + t + '">Team ' + t + '</button>'; }).join('') + '</div>' : '') + '</td></tr>';
+        }).join('') + '</tbody></table></div></div>';
+    }
+    return h;
+  }
+  function readSheet(file) {
+    UP.name = file.name; UP.list = [];
+    return load(LIB.xlsx).then(function () { return file.arrayBuffer(); }).then(function (buf) {
+      var wb = XLSX.read(buf, { type: 'array' }), ws = wb.Sheets[wb.SheetNames[0]];
+      var rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' });
+      var hi = -1, oc = 0, ic = -1;
+      for (var i = 0; i < Math.min(rows.length, 15); i++) {
+        var r = rows[i].map(function (x) { return String(x).toLowerCase(); });
+        var j = r.findIndex(function (x) { return /order/.test(x); });
+        if (j >= 0) { hi = i; oc = j; ic = r.findIndex(function (x) { return /^(items?|qty|quantity|pcs|pieces|# ?items)/.test(x.trim()); }); break; }
+      }
+      var seen = {};
+      rows.slice(hi + 1).forEach(function (r) {
+        var id = norm(r[oc]); if (!id || seen[id] || /^ORDER/.test(id)) return; seen[id] = 1;
+        UP.list.push({ id: id, items: ic >= 0 ? n(r[ic]) || '' : '' });
+      });
+      if (!UP.list.length) note('No order numbers found in ' + file.name + '.', 'bad');
+    });
+  }
+
+  /* 2 · Night bags */
+  function vBags() {
+    var h = '', teams = D.bags.filter(function (b) { return !b.noOrders; }).map(function (b) { return b.team; }).sort();
+    if (!teams.length) return blockedMsg() + '<div class="card"><p class="empty">No team sheets for ' + esc(nice(D.day)) + ' yet. Upload them on Team sheets.</p></div>';
+    if (teams.indexOf(TEAM) < 0) TEAM = teams[0];
+    h += '<div class="teams" role="group" aria-label="Team bag">' + teams.map(function (t) {
+      var b = bag(t); return '<button type="button" data-team="' + t + '" aria-pressed="' + (t === TEAM) + '">Team ' + t + ' · ' + (b.status === 'closed' ? 'closed' : 'open') + '</button>';
+    }).join('') + '</div>';
+    var b = bag(TEAM), open = b.status !== 'closed' && D.dayStatus !== 'closed';
+    var os = dayOrders().filter(function (o) { return o.team === TEAM; });
+    var k = { all: os.length, filed: os.filter(function (o) { return o.status === 'filed'; }).length, un: os.filter(function (o) { return o.status === 'unopened'; }).length,
+      na: os.filter(function (o) { return o.status === 'filed' && n(o.na) > 0; }).length, out: os.filter(function (o) { return o.outWhy; }).length };
+    h += '<div class="tiles"><div class="tile"><div class="k">On sheet</div><div class="v">' + k.all + '</div></div><div class="tile"><div class="k">Filed</div><div class="v" style="color:var(--ok)">' + k.filed + '</div></div>' +
+      '<div class="tile"><div class="k">Unopened boxes</div><div class="v" style="color:var(--warn)">' + k.un + '</div></div><div class="tile"><div class="k">With NA bag</div><div class="v" style="color:var(--na)">' + k.na + '</div></div>' +
+      '<div class="tile"><div class="k">Out to review</div><div class="v" style="color:var(--bad)">' + k.out + '</div></div></div>';
+    var nx = !open ? ['Team ' + TEAM + '\u2019s bag is closed' + (b.closedAt ? ' (' + b.closedAt.slice(11) + ', ' + b.closedBy + ')' : '') + '. It goes in the safe.', 'ok']
+      : k.out ? ['Next: scan back in the ' + k.out + ' order' + (k.out === 1 ? '' : 's') + ' taken out.', 'bad']
+      : k.un ? ['Next: file each order as you finish it. Stop only after an order is done. Unopened boxes carry over.', 'warn']
+      : ['Next: every order is filed. Close the bag.', 'info'];
+    h += '<div class="msg ' + nx[1] + ' next">' + esc(nx[0]) + '</div>';
+    if (PRINT_NA) h += '<div class="msg na" style="background:var(--na-soft);color:var(--na)">' + esc(PRINT_NA) + ' has NA items: they go in a second order bag with the same order #, into the NA folder. <button class="btn ghost sm" type="button" id="bNaLbl">Print NA bag label</button></div>';
+    if (open) {
+      h += '<div class="card"><div class="row">' + scanBox('fId', 'Finished order #', '') +
+        '<div class="fld small"><label for="fItems">Items</label><input id="fItems" inputmode="numeric"></div>' +
+        '<div class="fld small"><label for="fNa">NA items</label><input id="fNa" inputmode="numeric" placeholder="0"></div></div>' +
+        '<div class="row" style="margin-top:8px"><button class="btn" type="button" id="bFile">File order</button><button class="btn ghost" type="button" id="bFileNa">Whole order is NA</button></div>' +
+        '<p class="hint" style="margin-top:8px">NA items go in their own identical order bag (same order #) in the NA folder, which stays out of the safe. The rest stay in the original bag in Team ' + esc(TEAM) + '\u2019s folder.</p></div>';
+    }
+    h += '<div class="tw"><table><thead><tr><th>Order #</th><th>Items</th><th>Where</th><th>Action</th></tr></thead><tbody>';
+    os.sort(function (a, b) { return (a.status === 'unopened' ? 0 : 1) - (b.status === 'unopened' ? 0 : 1) || (a.id < b.id ? -1 : 1); });
+    os.forEach(function (o) {
+      var w = where(o), a = '';
+      if (o.status === 'unopened' && open) a = '<button class="btn ghost sm" type="button" data-pick="' + esc(o.id) + '">File…</button><button class="btn ghost sm" type="button" data-rm="' + esc(o.id) + '" aria-label="Take ' + esc(o.id) + ' off the sheet">Not ours</button>';
+      else if (o.outWhy) a = '<button class="btn sm" type="button" data-back="' + esc(o.id) + '">Scan back in</button>';
+      else if (o.status === 'filed' && !o.retState) a = '<button class="btn ghost sm" type="button" data-out="' + esc(o.id) + '">Take out</button>' + (open ? '<button class="btn ghost sm" type="button" data-unfile="' + esc(o.id) + '">Undo</button>' : '');
+      h += '<tr><td class="id">' + esc(o.id) + '</td><td>' + esc(o.items || '') + (n(o.na) ? ' (' + o.na + ' NA)' : '') + '</td><td>' + pill(w[0], w[1]) + '</td><td><div class="acts">' + a + '</div></td></tr>';
+    });
+    if (!os.length) h += '<tr><td colspan="4" class="empty">No orders on Team ' + esc(TEAM) + '\u2019s sheet.</td></tr>';
+    h += '</tbody></table></div>';
+    if (open) h += '<div class="card" style="margin-top:12px"><div class="row" style="justify-content:space-between;align-items:center"><div class="hint" style="margin:0;flex:1 1 280px">' +
+      esc(k.out ? 'Scan back in what\u2019s out before closing.' : k.un ? k.un + ' unopened box' + (k.un === 1 ? '' : 'es') + ' will carry over to the next day.' : 'Everything is filed.') +
+      '</div><button class="btn" type="button" id="bClose"' + (k.out ? ' disabled' : '') + '>Close Team ' + esc(TEAM) + '\u2019s bag</button></div></div>';
+    else if (D.karan && D.dayStatus !== 'closed') h += '<p style="margin-top:12px"><button class="btn ghost sm" type="button" id="bReopen">Reopen Team ' + esc(TEAM) + '\u2019s bag (Karan)</button></p>';
+    return blockedMsg() + h;
+  }
+
+  /* 3 · Close the day */
+  function vDay() {
+    var h = '', closed = D.dayStatus === 'closed';
+    h += '<div class="card"><h2>Close out ' + esc(nice(D.day)) + '</h2><p class="hint">The day closes when every team\u2019s bag is closed and both counts match. If it\u2019s still open at 7 PM, Karan gets an alert. The next day\u2019s sheets can\u2019t be uploaded until this day is closed.</p>';
+    h += '<div class="tw"><table><thead><tr><th>Team</th><th>Filed</th><th>Unopened</th><th>Status</th></tr></thead><tbody>';
+    D.teams.forEach(function (t) {
+      var b = bag(t), os = dayOrders().filter(function (o) { return o.team === t; }), out = os.filter(function (o) { return o.outWhy; }).length;
+      var st = !b ? (closed ? pill('Not used', 'info') : pill('No sheet', 'info') + ' <button class="btn ghost sm" type="button" data-none="' + t + '">No orders today</button>')
+        : b.noOrders ? pill('No orders today', 'ok') : out ? pill(out + ' out to review', 'bad') : b.status !== 'closed' ? pill('Bag still open', 'bad') : pill('Bag closed ' + (b.closedAt || '').slice(11), 'ok');
+      h += '<tr><td><b>Team ' + t + '</b></td><td>' + (b && !b.noOrders ? os.filter(function (o) { return o.status === 'filed'; }).length + ' of ' + os.length : '\u2013') + '</td><td>' + (b && !b.noOrders ? os.filter(function (o) { return o.status === 'unopened'; }).length : '\u2013') + '</td><td>' + st + '</td></tr>';
+    });
+    h += '</tbody></table></div>';
+    if (closed) h += '<div class="msg ok">Closed ' + esc(D.dayClosedAt || '') + '. Unopened boxes carry over to the next day.</div>';
+    else {
+      var ready = D.bags.length && D.bags.every(function (b) { return b.status === 'closed'; });
+      h += '<p class="hint" style="margin-top:12px">Count on the shelf and in the NA folder, then type what you counted.</p><div class="row">' +
+        '<div class="fld"><label for="cBox">Unopened boxes counted</label><input id="cBox" inputmode="numeric"></div>' +
+        '<div class="fld"><label for="cNa">NA bags counted in the NA folder</label><input id="cNa" inputmode="numeric"></div>' +
+        '<button class="btn" type="button" id="bDay"' + (ready ? '' : ' disabled') + '>Close the day</button></div>' +
+        (ready ? '' : '<p class="hint" style="margin-top:8px">Waiting on the bags above.</p>');
+    }
+    return h + '</div>';
+  }
+
+  /* Find order + customer decision */
+  function vFind() {
+    var h = '<div class="card"><div class="row">' + scanBox('qId', 'Order #', 'Find') + '</div></div>';
+    if (FOUND && FOUND.missing) h += '<div class="msg bad">' + esc(FOUND.id) + ' isn\u2019t on any team sheet.</div>';
+    else if (FOUND && FOUND.order) {
+      var o = byId(FOUND.order.id) || FOUND.order, w = where(o), dt = decisionText(o);
+      h += '<div class="card"><h2>' + esc(o.id) + '</h2><p style="margin:0 0 8px">' + pill(w[0], w[1]) + ' ' + (dt ? pill(dt, o.decision || base(o) === 0 ? 'info' : 'warn') : '') + (o.urgent === 'yes' ? ' ' + pill('Urgent', 'bad') : '') + '</p>' +
+        '<p class="hint">' + esc(nice(o.day)) + ' · Team ' + esc(o.team) + ' · ' + esc(o.items || '?') + ' items' + (n(o.na) ? ' (' + o.na + ' NA)' : '') + ' · bag ' + (o.bagClosed ? 'closed' : 'open') + '</p>';
+      var canDecide = o.status === 'filed' && base(o) > 0 && !o.retState && o.sortState === 'folder';
+      if (canDecide) {
+        h += '<div class="sec">Customer decision</div><div class="row"><button class="btn ghost" type="button" data-dec="accepted">Accepted</button><button class="btn ghost" type="button" data-dec="declined">Declined</button>' +
+          '<div class="fld small"><label for="dKeep">Partial: keeps</label><input id="dKeep" inputmode="numeric" placeholder="of ' + base(o) + '"></div><button class="btn ghost" type="button" data-dec="partial">Partial</button></div>' +
+          '<label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px;color:var(--ink)"><input type="checkbox" id="dUrg" style="width:22px;min-height:22px"' + (o.urgent === 'yes' ? ' checked' : '') + '> Urgent return (ships the same day)</label>';
+      } else if (o.status === 'filed' && !o.retState && retNeed(o)) {
+        h += '<label style="display:flex;gap:8px;align-items:center;margin-top:6px;font-size:14px;color:var(--ink)"><input type="checkbox" id="dUrg2" style="width:22px;min-height:22px"' + (o.urgent === 'yes' ? ' checked' : '') + '> Urgent return</label>';
+      }
+      h += '<div class="sec">History</div><ul class="hist">' + (FOUND.history || []).map(function (l) { return '<li>' + esc(l.at) + ' · ' + esc(l.who) + ' · <b>' + esc(l.action) + '</b>' + (l.detail ? ' · ' + esc(l.detail) : '') + '</li>'; }).join('') + '</ul></div>';
+    }
+    var out = D.orders.filter(function (o) { return o.outWhy; });
+    if (out.length) h += '<div class="sec">Out of the folder now</div><div class="tw"><table><tbody>' + out.map(function (o) { return '<tr><td class="id">' + esc(o.id) + '</td><td>' + esc(o.outWhy) + ' · ' + esc(o.outBy) + ' since ' + esc(o.outAt.slice(5)) + '</td><td><button class="btn sm" type="button" data-back="' + esc(o.id) + '">Scan back in</button></td></tr>'; }).join('') + '</tbody></table></div>';
+    var wait = D.orders.filter(function (o) { return o.status === 'filed' && !decided(o); });
+    h += '<div class="sec">Waiting on customer (' + wait.length + ')</div>' + (wait.length ? '<div class="tw"><table><tbody>' + wait.slice(0, 200).map(function (o) { return '<tr><td class="id">' + esc(o.id) + '</td><td>' + esc(nice(o.day)) + ' · Team ' + esc(o.team) + '</td><td><button class="btn ghost sm" type="button" data-open="' + esc(o.id) + '">Open</button></td></tr>'; }).join('') + '</tbody></table></div>' : '<p class="hint">None.</p>');
+    return h;
+  }
+
+  /* Returns */
+  function retBlock(o) {
+    if (!decided(o)) return 'Waiting on customer';
+    if (!o.bagClosed) return 'Locked: Team ' + o.team + '\u2019s ' + nice(o.day) + ' bag not closed';
+    if (o.outWhy) return 'Out for ' + o.outWhy + ': scan back in first';
+    if (n(o.keep) > 0 && o.sortState === 'folder') return 'Scan kept items out to Sort first';
+    return '';
+  }
+  function what(o) {
+    var p = []; if (n(o.ret)) p.push(o.ret + ' declined'); if (n(o.na)) p.push(o.na + ' NA');
+    return p.join(' + ') + ' of ' + o.items;
+  }
+  function vReturns() {
+    var all = D.orders.filter(function (o) { return o.status === 'filed' && retNeed(o) && o.retState !== 'shipped'; });
+    var ready = all.filter(function (o) { return !o.retState && !retBlock(o); }), wait = all.filter(function (o) { return !o.retState && retBlock(o) && decided(o); });
+    var urg = all.filter(function (o) { return o.retState === 'urgent'; }), bin = all.filter(function (o) { return o.retState === 'bin'; });
+    var h = '<div class="card"><div class="row">' + scanBox('rId', 'Scan an order to pull it for return', 'Pull') + '</div><p class="hint" style="margin-top:8px">Pulled orders go in the Saturday bin. Urgent ones ship today. NA bags come from the NA folder.</p></div>';
+    var tbl = function (title, list, act) {
+      if (!list.length) return '';
+      return '<div class="sec">' + esc(title) + ' (' + list.length + ')</div><div class="tw"><table><thead><tr><th>Order #</th><th>Bag</th><th>Going back</th><th></th></tr></thead><tbody>' +
+        list.map(function (o) { return '<tr><td class="id">' + esc(o.id) + (o.urgent === 'yes' ? ' ' + pill('Urgent', 'bad') : '') + '</td><td>' + esc(nice(o.day)) + ' · Team ' + esc(o.team) + '</td><td>' + esc(what(o)) + '</td><td>' + act(o) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+    };
+    h += tbl('Urgent: ship today', urg, function (o) { return '<div class="acts"><input aria-label="Tracking for ' + esc(o.id) + '" placeholder="Tracking #" data-trk="' + esc(o.id) + '" style="max-width:170px;min-height:36px;padding:6px 8px"><button class="btn sm" type="button" data-ship="' + esc(o.id) + '">Shipped</button></div>'; });
+    h += tbl('Ready to pull', ready, function (o) { return '<button class="btn sm" type="button" data-pull="' + esc(o.id) + '">' + (o.urgent === 'yes' ? 'Pull: ship today' : 'Pull to Saturday bin') + '</button>'; });
+    h += tbl('In the Saturday bin', bin, function (o) { return '<div class="acts"><input aria-label="Tracking for ' + esc(o.id) + '" placeholder="Tracking #" data-trk="' + esc(o.id) + '" style="max-width:170px;min-height:36px;padding:6px 8px"><button class="btn ghost sm" type="button" data-ship="' + esc(o.id) + '">Shipped</button></div>'; });
+    h += tbl('Not ready yet', wait, function (o) { return pill(retBlock(o), 'warn'); });
+    if (!all.filter(decided).length) h += '<p class="empty">No returns right now.</p>';
+    return h;
+  }
+
+  /* Sort */
+  function sortBlock(o) {
+    if (!o.bagClosed) return 'Locked: Team ' + o.team + '\u2019s ' + nice(o.day) + ' bag not closed';
+    if (o.outWhy) return 'Out for ' + o.outWhy + ': scan back in first';
+    return '';
+  }
+  function vSort() {
+    var all = D.orders.filter(function (o) { return n(o.keep) > 0 && o.sortState !== 'sorted'; });
+    var inF = all.filter(function (o) { return o.sortState === 'folder' && !sortBlock(o); }), outL = all.filter(function (o) { return o.sortState === 'out'; }), lock = all.filter(function (o) { return o.sortState === 'folder' && sortBlock(o); });
+    var h = '<div class="card"><div class="row">' + scanBox('sId', 'Scan an order out of its folder', 'Scan out') + '</div><p class="hint" style="margin-top:8px">Sort only opens for an order once it\u2019s scanned out of its night folder.</p></div>';
+    var tbl = function (title, list, act) {
+      if (!list.length) return '';
+      return '<div class="sec">' + esc(title) + ' (' + list.length + ')</div><div class="tw"><table><thead><tr><th>Order #</th><th>Bag</th><th>Kept items</th><th></th></tr></thead><tbody>' +
+        list.map(function (o) { return '<tr><td class="id">' + esc(o.id) + '</td><td>' + esc(nice(o.day)) + ' · Team ' + esc(o.team) + '</td><td>' + esc(o.keep + ' of ' + o.items) + '</td><td>' + act(o) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+    };
+    h += tbl('Scanned out: send to Sort', outL, function (o) { return '<button class="btn sm" type="button" data-tosort="' + esc(o.id) + '">Send to Sort</button>'; });
+    h += tbl('In the folder: scan out first', inF, function (o) { return '<button class="btn ghost sm" type="button" data-sout="' + esc(o.id) + '">Scan out</button>'; });
+    h += tbl('Locked', lock, function (o) { return pill(sortBlock(o), 'warn'); });
+    if (!all.length) h += '<p class="empty">Nothing waiting for Sort.</p>';
+    return h;
+  }
+
+  /* ---------- wiring ---------- */
+  function on(sel, fn) { Array.prototype.forEach.call(document.querySelectorAll(sel), function (b) { b.onclick = function () { fn(b); }; }); }
+  function openOrder(id) { run('find', [id]).then(function (r) { FOUND = r; TAB = 'find'; sessionStorage.setItem('uvb_tab', TAB); draw(); }, function (e) { note(e.message, 'bad'); }); }
+  function wire() {
+    /* sheets */
+    on('[data-upteam]', function (b) { UP.team = b.dataset.upteam; draw(); });
+    if ($('upFile')) $('upFile').onchange = function (e) { var f = e.target.files[0]; if (!f) return; $('upPrev').textContent = 'Reading ' + f.name + '…'; readSheet(f).then(draw, function (er) { note(er.message, 'bad'); }); };
+    if ($('upPaste')) $('upPaste').oninput = function (e) {
+      var seen = {}; UP.name = ''; UP.list = e.target.value.split(/\n/).map(norm).filter(function (x) { if (!x || seen[x]) return false; seen[x] = 1; return true; }).map(function (x) { return { id: x, items: '' }; });
+      $('upPrev').textContent = UP.list.length ? UP.list.length + ' orders' : ''; $('bUp').disabled = !(UP.team && UP.list.length);
+    };
+    if ($('bUp')) $('bUp').onclick = function () { var b = this; act(b, 'upload', [UP.team, UP.list], function () { UP.list = []; UP.name = ''; }); };
+    on('[data-labels]', function (b) { printLabels(dayOrders().filter(function (o) { return o.team === b.dataset.labels; }), false); });
+    on('[data-carry]', function (b) { act(b, 'assignCarry', [b.dataset.carry, b.dataset.t]); });
+    /* bags */
+    on('[data-team]', function (b) { TEAM = b.dataset.team; sessionStorage.setItem('uvb_team', TEAM); PRINT_NA = ''; note(''); draw(); });
+    if ($('fId')) {
+      var pre = function (v) { var o = byId(v); if (o && o.items) $('fItems').value = o.items; $('fNa').focus(); };
+      wireScan('fId', pre);
+      $('fId').addEventListener('change', function () { var o = byId(this.value); if (o && o.items && !$('fItems').value) $('fItems').value = o.items; });
+      var file = function (na) { var id = norm($('fId').value); if (!id) { note('Scan or type the order #.', 'bad'); return; } act(na === 'all' ? $('bFileNa') : $('bFile'), 'fileOrder', [id, TEAM, $('fItems').value, na === 'all' ? 'all' : $('fNa').value], function (r) { if (!r.printNa) PRINT_NA = ''; }); };
+      $('bFile').onclick = function () { file(); }; $('bFileNa').onclick = function () { file('all'); };
+      $('fNa').addEventListener('keydown', function (e) { if (e.key === 'Enter') file(); });
+      setTimeout(function () { $('fId') && $('fId').focus(); }, 50);
+    }
+    on('[data-pick]', function (b) { var o = byId(b.dataset.pick); $('fId').value = o.id; $('fItems').value = o.items || ''; $('fNa').value = ''; $('fItems').focus(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+    on('[data-rm]', function (b) { if (confirm('Take ' + b.dataset.rm + ' off Team ' + TEAM + '\u2019s sheet?')) act(b, 'removeOrder', [b.dataset.rm]); });
+    on('[data-unfile]', function (b) { act(b, 'unfile', [b.dataset.unfile]); });
+    on('[data-back]', function (b) { act(b, 'backIn', [b.dataset.back], function () { if (FOUND && FOUND.order) openOrder(FOUND.order.id); }); });
+    on('[data-out]', function (b) {
+      var id = b.dataset.out, dlg = $('dOut'); $('outFor').textContent = id + ' comes out of its folder until someone scans it back in.'; $('outWhy').value = ''; dlg.showModal();
+      on('#dOut [data-why]', function (x) { $('outWhy').value = x.dataset.why; });
+      $('bOutX').onclick = function () { dlg.close(); };
+      $('bOutGo').onclick = function () { dlg.close(); act(b, 'takeOut', [id, $('outWhy').value || 'review']); };
+    });
+    if ($('bClose')) $('bClose').onclick = function () { if (confirm('Close Team ' + TEAM + '\u2019s bag? It goes in the safe.')) act(this, 'closeBag', [TEAM]); };
+    if ($('bReopen')) $('bReopen').onclick = function () { act(this, 'reopenBag', [TEAM]); };
+    if ($('bNaLbl')) $('bNaLbl').onclick = function () { var o = byId(PRINT_NA); if (o) printLabels([o], true); };
+    /* day */
+    on('[data-none]', function (b) { act(b, 'noOrders', [b.dataset.none]); });
+    if ($('bDay')) $('bDay').onclick = function () {
+      if ($('cBox').value === '' || $('cNa').value === '') { note('Type both counts (0 if none).', 'bad'); return; }
+      act(this, 'closeDay', [$('cBox').value, $('cNa').value]);
+    };
+    /* find */
+    if ($('qId')) wireScan('qId', function (v) { openOrder(v); });
+    on('[data-open]', function (b) { openOrder(b.dataset.open); });
+    on('[data-dec]', function (b) { var id = FOUND.order.id; act(b, 'decide', [id, b.dataset.dec, $('dKeep') ? $('dKeep').value : '', $('dUrg') && $('dUrg').checked], function () { openOrder(id); }); });
+    if ($('dUrg2')) $('dUrg2').onchange = function () { var id = FOUND.order.id; act(null, 'setUrgent', [id, this.checked], function () { openOrder(id); }); };
+    /* returns */
+    if ($('rId')) wireScan('rId', function (v, inp) { act(null, 'pullReturn', [v], function () { inp.value = ''; }); });
+    on('[data-pull]', function (b) { act(b, 'pullReturn', [b.dataset.pull]); });
+    on('[data-ship]', function (b) { var t = document.querySelector('[data-trk="' + b.dataset.ship + '"]'); act(b, 'shipped', [b.dataset.ship, t ? t.value : '']); });
+    /* sort */
+    if ($('sId')) wireScan('sId', function (v, inp) { act(null, 'scanOut', [v], function () { inp.value = ''; }); });
+    on('[data-sout]', function (b) { act(b, 'scanOut', [b.dataset.sout]); });
+    on('[data-tosort]', function (b) { act(b, 'toSort', [b.dataset.tosort]); });
+  }
+
+  boot();
+  setInterval(function () { if (!document.hidden && !document.querySelector('dialog[open]') && !(document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName))) boot(); }, 60000);
+})();
+</script>
+</body>
+</html>

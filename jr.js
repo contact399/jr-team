@@ -12,6 +12,7 @@
     { id: 'melt', label: 'Melt', href: 'melt.html' },
     { id: 'pearl', label: 'Pearl Chau', href: 'pearl.html' },
     { id: 'sale', label: 'W&W Sale', href: 'sale.html' },   // Worth and Weight Sale (Karan + Leo; backend/Sale.gs)
+    { id: 'uvbags', label: 'Unvault Bags', href: 'unvault.html' },   // Unvault night bags (Karan, DD, Leo; backend/UnvaultBags.gs)
     { id: 'client', label: 'Client site', href: 'client.html', only: 'Karan' },   // opens the W&W client catalog (link + passcode come from the server)
     // { id: 'inv', label: 'SKU finder', href: 'finder.html' },   // on hold (Karan, Nov 30) — page + server kept
     { id: 'regapp', label: 'Register ↗', href: 'https://register.jupiterrain.com/', only: 'Karan', ext: true },   // Karan's Register website (own password)
