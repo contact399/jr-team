@@ -179,6 +179,34 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       function (e) { $('camMsg').textContent = 'Camera didn\u2019t start: ' + (e && e.message || e) + '. Allow camera access for this site, or type the number.'; });
   }
 
+  /* ---------- folder sheets (print) ---------- */
+  function printSheet(title, sub, cols, rows, foot) {
+    var w = window.open('', '_blank'); if (!w) { note('Allow pop-ups for this site to print.', 'bad'); return; }
+    var head = '<tr>' + cols.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr>';
+    var body = rows.length ? rows.map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>'; }).join('') : '<tr><td colspan="' + cols.length + '">None</td></tr>';
+    w.document.write('<!doctype html><html><head><title>' + esc(title) + '</title><style>body{font:12pt system-ui,sans-serif;margin:14mm;color:#111}' +
+      'h1{font-size:22pt;margin:0}.s{font-size:12pt;margin:4px 0 14px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #444;padding:5px 7px;text-align:left}' +
+      'th{background:#eee;font-size:10pt}.f{margin-top:16px;font-size:11pt;white-space:pre-line}.sig{display:flex;gap:30px;margin-top:28px}.sig div{flex:1;border-top:1px solid #000;padding-top:4px;font-size:10pt}' +
+      '</style></head><body><h1>' + esc(title) + '</h1><div class="s">' + esc(sub) + '</div><table>' + head + body + '</table><div class="f">' + esc(foot || '') + '</div>' +
+      '<div class="sig"><div>Filed by</div><div>Checked by</div><div>Date / time</div></div><script>setTimeout(function(){print()},300)<\/script></body></html>');
+    w.document.close();
+  }
+  function printFolder(team) {
+    var b = bag(team), os = dayOrders().filter(function (o) { return o.team === team; }).sort(function (a, c) { return a.id < c.id ? -1 : 1; });
+    var inF = os.filter(function (o) { return o.status === 'filed'; }), un = os.filter(function (o) { return o.status === 'unopened'; });
+    var i = 0, rows = inF.map(function (o) { return [String(++i), o.id, String(base(o)), n(o.na) ? o.na + ' in NA folder' : '', o.outWhy ? 'OUT: ' + o.outWhy + ' (' + o.outBy + ')' : '']; });
+    printSheet('Night folder \u00b7 Team ' + team + ' \u00b7 ' + nice(D.day), (b && b.status === 'closed' ? 'Closed ' + (b.closedAt || '').slice(11) + ' by ' + b.closedBy : 'Bag still open') + ' \u00b7 goes in the safe',
+      ['#', 'Order #', 'Items in this bag', 'NA', 'Note'], rows,
+      inF.length + ' order bags in this folder.' + (un.length ? '\nNot in this folder (unopened boxes, carry over): ' + un.map(function (o) { return o.id; }).join(', ') : ''));
+  }
+  function printNaFolder() {
+    var os = dayOrders().filter(function (o) { return o.status === 'filed' && n(o.na) > 0; }).sort(function (a, c) { return a.team + a.id < c.team + c.id ? -1 : 1; });
+    var i = 0;
+    printSheet('NA folder \u00b7 ' + nice(D.day), 'Stays out of the safe \u00b7 NA items always go back to the customer',
+      ['#', 'Order #', 'Team', 'NA items', 'Whole order NA?'], os.map(function (o) { return [String(++i), o.id, 'Team ' + o.team, String(o.na), n(o.na) === n(o.items) ? 'Yes' : 'No (' + base(o) + ' in team bag)']; }),
+      os.length + ' NA bags in this folder.');
+  }
+
   /* ---------- drawing ---------- */
   var TABS = [['sheets', '1 · Team sheets'], ['bags', '2 · Night bags'], ['day', '3 · Close the day'], ['find', 'Find order'], ['returns', 'Returns'], ['sort', 'Sort']];
   function counts() {
@@ -314,6 +342,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         '<div class="row" style="margin-top:8px"><button class="btn" type="button" id="bFile">File order</button><button class="btn ghost" type="button" id="bFileNa">Whole order is NA</button></div>' +
         '<p class="hint" style="margin-top:8px">NA items go in their own identical order bag (same order #) in the NA folder, which stays out of the safe. The rest stay in the original bag in Team ' + esc(TEAM) + '\u2019s folder.</p></div>';
     }
+    h += '<div class="row" style="margin:0 0 8px"><button class="btn ghost sm" type="button" id="bPrF">Print Team ' + esc(TEAM) + '\u2019s folder sheet</button><button class="btn ghost sm" type="button" id="bPrNa">Print NA folder sheet</button></div>';
     h += '<div class="tw"><table><thead><tr><th>Order #</th><th>Items</th><th>Where</th><th>Action</th></tr></thead><tbody>';
     os.sort(function (a, b) { return (a.status === 'unopened' ? 0 : 1) - (b.status === 'unopened' ? 0 : 1) || (a.id < b.id ? -1 : 1); });
     os.forEach(function (o) {
@@ -344,6 +373,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       h += '<tr><td><b>Team ' + t + '</b></td><td>' + (b && !b.noOrders ? os.filter(function (o) { return o.status === 'filed'; }).length + ' of ' + os.length : '\u2013') + '</td><td>' + (b && !b.noOrders ? os.filter(function (o) { return o.status === 'unopened'; }).length : '\u2013') + '</td><td>' + st + '</td></tr>';
     });
     h += '</tbody></table></div>';
+    h += '<div class="row" style="margin-top:10px">' + D.bags.filter(function (b) { return !b.noOrders; }).map(function (b) { return '<button class="btn ghost sm" type="button" data-prf="' + b.team + '">Print Team ' + b.team + ' folder</button>'; }).join('') + '<button class="btn ghost sm" type="button" id="bPrNa">Print NA folder</button></div>';
     if (closed) h += '<div class="msg ok">Closed ' + esc(D.dayClosedAt || '') + '. Unopened boxes carry over to the next day.</div>';
     else {
       var ready = D.bags.length && D.bags.every(function (b) { return b.status === 'closed'; });
@@ -470,6 +500,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     });
     if ($('bClose')) $('bClose').onclick = function () { if (confirm('Close Team ' + TEAM + '\u2019s bag? It goes in the safe.')) act(this, 'closeBag', [TEAM]); };
     if ($('bReopen')) $('bReopen').onclick = function () { act(this, 'reopenBag', [TEAM]); };
+    if ($('bPrF')) $('bPrF').onclick = function () { printFolder(TEAM); };
+    if ($('bPrNa')) $('bPrNa').onclick = printNaFolder;
+    on('[data-prf]', function (b) { printFolder(b.dataset.prf); });
     /* day */
     on('[data-none]', function (b) { act(b, 'noOrders', [b.dataset.none]); });
     if ($('bDay')) $('bDay').onclick = function () {
