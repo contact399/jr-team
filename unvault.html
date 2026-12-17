@@ -84,7 +84,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 
 <script>
 (function () {
-  var RV = { id: '', why: '' }, D = null, TAB = (location.hash === '#review' ? 'review' : '') || sessionStorage.getItem('uvb_tab') || 'bags', TEAM = sessionStorage.getItem('uvb_team') || '', UP = { team: '', list: [], name: '' }, FOUND = null, PRINT_NA = '';
+  var RV = { id: '', why: '' }, LOG = null, D = null, TAB = (location.hash === '#review' ? 'review' : '') || sessionStorage.getItem('uvb_tab') || 'bags', TEAM = sessionStorage.getItem('uvb_team') || '', UP = { team: '', list: [], name: '' }, FOUND = null, PRINT_NA = '';
   var run = function (f, a) { return JR.rpc('uvbags', f, a || []); };
   var $ = function (id) { return document.getElementById(id); };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -108,6 +108,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       if (r.conflicts && r.conflicts.length) note(r.msg + '\nNot added:\n· ' + r.conflicts.join('\n· '), 'warn');
       if (r.printNa) PRINT_NA = r.printNa;
       if ((f === 'takeOut' || f === 'backIn') && JR.uvbBanner) JR.uvbBanner();
+      if (f === 'backIn' && LOG) setTimeout(loadLog, 0);
       if (after) after(r);
       draw();
     }, function (e) { note(e.message, 'bad'); if (btn) { btn.disabled = false; btn.innerHTML = btn.dataset.t; } });
@@ -395,6 +396,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         h += '<div class="row" style="margin-bottom:8px">' + ['review items', 'issue', 'photos', 'customer question'].map(function (x) { return '<button class="btn ghost sm" type="button" data-rvwhy="' + x + '">' + esc(x.charAt(0).toUpperCase() + x.slice(1)) + '</button>'; }).join('') + '</div>' +
           '<div class="row"><div class="fld"><label for="rvWhy">Why</label><input id="rvWhy" value="' + esc(RV.why) + '" placeholder="e.g. review items"></div>' +
           '<div class="fld small"><label for="rvCnt">Items (of ' + inBag + ')</label><input id="rvCnt" inputmode="numeric" placeholder="all"></div>' +
+          '<div class="fld small" style="flex-basis:150px"><label for="rvWho">Who\u2019s taking it</label><input id="rvWho" value="' + esc(D.me) + '"></div>' +
           '<button class="btn" type="button" id="bRvGo">Pull to review</button></div>';
       }
     }
@@ -403,6 +405,19 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     h += '<div class="card"><h2>Out right now (' + out.length + ')</h2>' + (out.length ? '<div class="row" style="margin-bottom:10px">' + scanBox('bkId', 'Scan to put back in its bag', 'Back in') + '</div><div class="tw"><table><thead><tr><th>Order #</th><th>From</th><th>What / why</th><th>Who, since</th><th></th></tr></thead><tbody>' +
       out.map(function (x) { return '<tr><td class="id">' + esc(x.id) + '</td><td>' + esc(nice(x.day)) + ' \u00b7 Team ' + esc(x.team) + '</td><td>' + esc(x.outWhy) + '</td><td>' + esc(x.outBy) + ' \u00b7 ' + esc(x.outAt.slice(5)) + '</td><td><button class="btn sm" type="button" data-back="' + esc(x.id) + '">Back in</button></td></tr>'; }).join('') +
       '</tbody></table></div>' : '<p class="hint">Nothing is out. Everything is in its bag.</p>') + '</div>';
+    h += '<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Review log</h2>' +
+      '<button class="btn ghost sm" type="button" id="bLog">' + (LOG ? 'Refresh' : 'Show log') + '</button></div>';
+    if (LOG) {
+      var who = function (p, l) { return p ? p + (l && l !== p ? ' (on ' + l + '\u2019s login)' : '') : ''; };
+      h += '<p class="hint" style="margin-top:6px">Every pull and return, newest first: who did it and which login it was done on.</p>' + (LOG.length ? '<div class="tw"><table><thead><tr><th>Order #</th><th>From</th><th>What / why</th><th>Pulled by</th><th>Back in by</th><th>Out for</th></tr></thead><tbody>' +
+        LOG.map(function (r) {
+          var mins = n(r.minutesOut), dur = !r.backAt ? pill('Still out', 'bad') : mins >= 60 ? Math.floor(mins / 60) + ' h ' + (mins % 60) + ' min' : mins + ' min';
+          return '<tr><td class="id">' + esc(r.order) + '</td><td>' + esc(nice(r.day)) + ' \u00b7 Team ' + esc(r.team) + '</td><td>' + esc(r.why) + ' \u00b7 ' + esc(r.what) + '</td>' +
+            '<td>' + esc(who(r.pulledBy, r.pulledLogin)) + '<div class="hint" style="margin:0">' + esc(r.pulledAt) + '</div></td>' +
+            '<td>' + (r.backAt ? esc(who(r.backBy, r.backLogin)) + '<div class="hint" style="margin:0">' + esc(r.backAt) + '</div>' : '') + '</td><td>' + dur + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : '<p class="hint">No pulls yet.</p>');
+    }
+    h += '</div>';
     return h;
   }
 
@@ -485,6 +500,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 
   /* ---------- wiring ---------- */
   function on(sel, fn) { Array.prototype.forEach.call(document.querySelectorAll(sel), function (b) { b.onclick = function () { fn(b); }; }); }
+  function loadLog() { run('reviewLog', [300]).then(function (r) { LOG = r.rows || []; draw(); }, function (e) { note(e.message, 'bad'); }); }
   function openOrder(id) { run('find', [id]).then(function (r) { FOUND = r; TAB = 'find'; sessionStorage.setItem('uvb_tab', TAB); draw(); }, function (e) { note(e.message, 'bad'); }); }
   function wire() {
     /* sheets */
@@ -517,7 +533,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if ($('rvId')) { if (RV.id) $('rvId').value = RV.id; wireScan('rvId', function (v) { RV = { id: v, why: '', bag: '' }; note(byId(v) ? '' : ''); draw(); }); }
     on('[data-rvbag]', function (b) { RV.bag = b.dataset.rvbag; RV.why = $('rvWhy') ? $('rvWhy').value : RV.why; draw(); });
     on('[data-rvwhy]', function (b) { $('rvWhy').value = b.dataset.rvwhy; });
-    if ($('bRvGo')) $('bRvGo').onclick = function () { var id = RV.id; act(this, 'takeOut', [id, $('rvWhy').value || 'review', $('rvCnt').value, RV.bag || ''], function () { RV = { id: '', why: '', bag: '' }; }); };
+    if ($('bRvGo')) $('bRvGo').onclick = function () { var id = RV.id; act(this, 'takeOut', [id, $('rvWhy').value || 'review', $('rvCnt').value, RV.bag || '', $('rvWho').value], function () { RV = { id: '', why: '', bag: '' }; if (LOG) loadLog(); }); };
+    if ($('bLog')) $('bLog').onclick = function () { this.disabled = true; loadLog(); };
     if ($('bkId')) wireScan('bkId', function (v, inp) { act(null, 'backIn', [v], function () { inp.value = ''; }); });
     if ($('bClose')) $('bClose').onclick = function () { if (confirm('Close Team ' + TEAM + '\u2019s bag? It goes in the safe.')) act(this, 'closeBag', [TEAM]); };
     if ($('bReopen')) $('bReopen').onclick = function () { act(this, 'reopenBag', [TEAM]); };
