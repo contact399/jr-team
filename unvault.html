@@ -84,7 +84,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 
 <script>
 (function () {
-  var RV = { id: '', why: '' }, D = null, TAB = sessionStorage.getItem('uvb_tab') || 'bags', TEAM = sessionStorage.getItem('uvb_team') || '', UP = { team: '', list: [], name: '' }, FOUND = null, PRINT_NA = '';
+  var RV = { id: '', why: '' }, D = null, TAB = (location.hash === '#review' ? 'review' : '') || sessionStorage.getItem('uvb_tab') || 'bags', TEAM = sessionStorage.getItem('uvb_team') || '', UP = { team: '', list: [], name: '' }, FOUND = null, PRINT_NA = '';
   var run = function (f, a) { return JR.rpc('uvbags', f, a || []); };
   var $ = function (id) { return document.getElementById(id); };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -107,6 +107,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       D = r; note(r.msg || '', r.conflicts && r.conflicts.length ? 'warn' : 'ok');
       if (r.conflicts && r.conflicts.length) note(r.msg + '\nNot added:\n· ' + r.conflicts.join('\n· '), 'warn');
       if (r.printNa) PRINT_NA = r.printNa;
+      if ((f === 'takeOut' || f === 'backIn') && JR.uvbBanner) JR.uvbBanner();
       if (after) after(r);
       draw();
     }, function (e) { note(e.message, 'bad'); if (btn) { btn.disabled = false; btn.innerHTML = btn.dataset.t; } });
@@ -544,6 +545,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     on('[data-tosort]', function (b) { act(b, 'toSort', [b.dataset.tosort]); });
   }
 
+  window.addEventListener('hashchange', function () { if (location.hash === '#review') { TAB = 'review'; draw(); } });
   boot();
   setInterval(function () { if (!document.hidden && !document.querySelector('dialog[open]') && !(document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName))) boot(); }, 60000);
 })();
