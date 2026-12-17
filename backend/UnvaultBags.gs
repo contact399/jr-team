@@ -24,7 +24,8 @@ var MOD_UVB = (function () {
   var T = {
     Orders: ['id', 'day', 'team', 'status', 'items', 'na', 'outWhy', 'outBy', 'outAt', 'decision', 'keep', 'ret', 'urgent',
              'retState', 'retAt', 'retBy', 'tracking', 'sortState', 'sortAt', 'sortBy', 'filedAt', 'filedBy', 'added', 'note',
-             'customer', 'kit', 'expItems', 'pkgNote'],   // from Unvault's daily package list (PDF)
+             'customer', 'kit', 'expItems', 'pkgNote',   // from Unvault's daily package list (PDF)
+             'code'],                                    // the bag's barcode (Unvault's long ID), linked on first scan
     Bags: ['day', 'team', 'status', 'closedAt', 'closedBy', 'noOrders'],
     Days: ['day', 'status', 'closedAt', 'closedBy', 'boxes', 'naBags'],
     Log: ['at', 'who', 'order', 'action', 'detail'],
@@ -112,10 +113,30 @@ var MOD_UVB = (function () {
   function ensureDay_(day) { var d = dayRow_(day); if (!d) d = put_('Days', { day: day, status: 'open' }); return d; }
   function bagClosed_(o) { var b = bag_(o.day, o.team); return !!(b && b.status === 'closed'); }
   function find_(id) { return read_('Orders').filter(function (o) { return o.id === id; })[0] || null; }
+  /** A scanned bag barcode (e.g. 1923fd29-2090-4eaf-930b-d43e6f112562) -> its order, once linked. */
+  function code_(v) { return String(v == null ? '' : v).trim().toLowerCase().replace(/^.*[\/=]/, '').slice(0, 64); }
+  function isCode_(v) { var c = code_(v); return c.length >= 12 && /^[0-9a-f-]+$/.test(c) && /-/.test(c); }
+  function byCode_(v) { var c = code_(v); return c ? read_('Orders').filter(function (o) { return o.code === c; })[0] || null : null; }
+  function resolve_(id) {
+    if (isCode_(id)) return byCode_(id);
+    var k = norm_(id); return k ? find_(k) : null;
+  }
   function need_(id) {
+    if (isCode_(id)) { var c = byCode_(id); if (!c) throw new Error('That bag\u2019s barcode isn\u2019t linked to an order yet. Link it first.'); return c; }
     var k = norm_(id); if (!k) throw new Error('Scan or type an order #.');
     var o = find_(k); if (!o) throw new Error(k + ' isn\u2019t on any team sheet. Set it aside and check with intake.');
     return o;
+  }
+  /** First scan of a bag: tie its barcode to the order # on the sheet. */
+  function linkCode(code, id) {
+    if (!isCode_(code)) throw new Error('That doesn\u2019t look like a bag barcode.');
+    return lock_(function () {
+      var c = code_(code), o = need_(id), other = byCode_(c);
+      if (other && other.id !== o.id) throw new Error('This barcode is already linked to ' + other.id + (other.customer ? ' (' + other.customer + ')' : '') + '. Karan can fix it in the sheet.');
+      if (o.code && o.code !== c) throw new Error(o.id + ' already has a different barcode linked. Karan can fix it in the sheet.');
+      o.code = c; put_('Orders', o); log_(o.id, 'Barcode linked', c);
+      return after_(o.id + (o.customer ? ' (' + o.customer + ')' : '') + ' linked to this bag\u2019s barcode.', { linked: o.id });
+    });
   }
   function n_(o, k) { return num_(o[k], 0); }
   function base_(o) { return n_(o, 'items') - n_(o, 'na'); }                 // items in the safe bag
@@ -140,8 +161,8 @@ var MOD_UVB = (function () {
              night: nightRows_().map(function (r) { return { key: r.key, label: r.label }; }) };   // places to count tonight (no numbers: a blind count)
   }
   function find(id) {
-    var k = norm_(id), o = k && find_(k);
-    if (!o) return { id: k, missing: true };
+    var o = resolve_(id), k = o ? o.id : norm_(id);
+    if (!o) return { id: k || String(id || ''), missing: true };
     var hist = read_('Log').filter(function (l) { return l.order === k; }).slice(-40).reverse();
     return { order: lite_(o), history: hist };
   }
@@ -229,13 +250,15 @@ var MOD_UVB = (function () {
       if (o.day !== day || o.team !== team) throw new Error(o.id + (o.day === day ? ' belongs in Team ' + o.team + '\u2019s bag, not Team ' + team + '\u2019s. Hand it to Team ' + o.team + '.' : ' is on ' + o.day + ' Team ' + o.team + ', not today\u2019s Team ' + team + '. Check it in Find order.'));
       if (o.status === 'filed') throw new Error(o.id + ' is already filed.');
       if (bagClosed_(o)) throw new Error('Team ' + team + '\u2019s bag is closed.');
-      var it = num_(items, num_(o.items, 0)), n = na === 'all' ? it : num_(na, 0);
-      if (it < 1) throw new Error('How many items are in ' + o.id + '?');
+      var it = num_(items, 0), n = na === 'all' ? it : num_(na, 0);   // exact count, typed at filing (the list is only a guide)
+      if (it < 1) throw new Error('Count the items in ' + o.id + ' and type the exact number.');
       if (n < 0 || n > it) throw new Error(o.id + ' has ' + it + ' items, so it can\u2019t have ' + n + ' NA items.');
       o.items = it; o.na = n; o.status = 'filed'; o.filedAt = stamp_(); o.filedBy = me_(); put_('Orders', o);
+      var exp = num_(o.expItems, 0), diff = exp > 0 && it !== exp ? ' \u00b7 list said ' + exp + ' (' + (it > exp ? '+' : '') + (it - exp) + ')' : '';
+      if (diff) log_(o.id, 'Item count differs', 'Unvault list ' + exp + ', counted ' + it);
       var where = n === 0 ? it + ' items in the team bag' : n === it ? 'whole order (' + it + ') NA, in the NA folder' : (it - n) + ' in the team bag, ' + n + ' NA in its own bag in the NA folder';
-      log_(o.id, 'Filed', 'Team ' + team + ': ' + where);
-      return after_(o.id + ' filed: ' + where + '.', { printNa: n > 0 ? o.id : '' });
+      log_(o.id, 'Filed', 'Team ' + team + ': ' + where + diff);
+      return after_(o.id + ' filed: ' + where + diff + '.', { printNa: n > 0 ? o.id : '' });
     });
   }
   function unfile(id) {
@@ -485,7 +508,7 @@ var MOD_UVB = (function () {
     return body;
   }
 
-  return { boot: boot, find: find, outs: outs, reviewLog: reviewLog, upload: upload, uploadAll: uploadAll, removeOrder: removeOrder, assignCarry: assignCarry, fileOrder: fileOrder, unfile: unfile,
+  return { boot: boot, find: find, linkCode: linkCode, outs: outs, reviewLog: reviewLog, upload: upload, uploadAll: uploadAll, removeOrder: removeOrder, assignCarry: assignCarry, fileOrder: fileOrder, unfile: unfile,
            takeOut: takeOut, backIn: backIn, closeBag: closeBag, noOrders: noOrders, reopenBag: reopenBag, closeDay: closeDay,
            decide: decide, setUrgent: setUrgent, pullReturn: pullReturn, shipped: shipped, scanOut: scanOut, toSort: toSort,
            _norm: norm_, _night: nightCheck, _ss: ss_, _who: WHO };
@@ -493,7 +516,7 @@ var MOD_UVB = (function () {
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_UVB_MOD_ = { who: MOD_UVB._who,
-  pub: ['boot', 'find', 'outs', 'reviewLog', 'upload', 'uploadAll', 'removeOrder', 'assignCarry', 'fileOrder', 'unfile', 'takeOut', 'backIn', 'closeBag', 'noOrders', 'reopenBag',
+  pub: ['boot', 'find', 'linkCode', 'outs', 'reviewLog', 'upload', 'uploadAll', 'removeOrder', 'assignCarry', 'fileOrder', 'unfile', 'takeOut', 'backIn', 'closeBag', 'noOrders', 'reopenBag',
         'closeDay', 'decide', 'setUrgent', 'pullReturn', 'shipped', 'scanOut', 'toSort'] };
 JR_MODS.uvbags = JR_UVB_MOD_;
 var JR_route_before_uvb_ = JR_route_;
