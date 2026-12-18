@@ -535,7 +535,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     os.sort(function (a, b) { var ca = String(a.customer || a.id).toLowerCase(), cb = String(b.customer || b.id).toLowerCase(); return (a.status === 'unopened' ? 0 : 1) - (b.status === 'unopened' ? 0 : 1) || (ca < cb ? -1 : ca > cb ? 1 : a.id < b.id ? -1 : 1); });   // like Unvault's list: A-Z by customer
     os.forEach(function (o) {
       var w = where(o), a = '';
-      if (o.status === 'unopened' && open) a = '<button class="btn ghost sm" type="button" data-pick="' + esc(o.id) + '">File…</button><button class="btn ghost sm" type="button" data-rm="' + esc(o.id) + '" aria-label="Take ' + esc(o.id) + ' off the sheet">Not ours</button>';
+      if (o.status === 'unopened' && open) a = '<button class="btn ghost sm" type="button" data-pick="' + esc(o.id) + '">File…</button><button class="btn ghost sm" type="button" data-rm="' + esc(o.id) + '" aria-label="Take ' + esc(o.id) + ' off the sheet">Not ours</button>' +
+        (TEAM === 'L' ? '<select data-lt="' + esc(o.id) + '" aria-label="Assign ' + esc(o.id) + ' to a team" style="width:auto;min-height:34px"><option value="">To team\u2026</option>' + D.teams.map(function (t) { return '<option value="' + t + '">Team ' + t + '</option>'; }).join('') + '</select>' : '');
       else if (o.outWhy) a = '<button class="btn sm" type="button" data-back="' + esc(o.id) + '">Scan back in</button>';
       else if (o.status === 'filed' && !o.retState) a = '<button class="btn ghost sm" type="button" data-out="' + esc(o.id) + '">Take out</button>' + (open ? '<button class="btn ghost sm" type="button" data-unfile="' + esc(o.id) + '">Undo</button>' : '');
       h += '<tr><td class="id">' + esc(o.id) + (o.kit === 'yes' ? ' ' + pill('Kit', 'info') : '') + cust(o) + '</td><td>' + (o.items ? esc(o.items) : (o.status === 'unopened' ? '<span class="cu">count at intake</span>' : '')) + (o.status === 'filed' && n(o.expItems) > 0 && n(o.items) !== n(o.expItems) ? ' ' + pill((n(o.items) > n(o.expItems) ? '+' : '') + (n(o.items) - n(o.expItems)) + ' vs list', 'warn') : '') + (n(o.na) ? ' (' + o.na + ' NA)' : '') + '</td><td>' + pill(w[0], w[1]) + '</td><td><div class="acts">' + a + '</div></td></tr>';
@@ -548,12 +549,15 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     else if (D.karan && D.dayStatus !== 'closed') h += '<p style="margin-top:12px"><button class="btn ghost sm" type="button" id="bReopen">Reopen ' + esc(tn(TEAM)) + '\u2019s bag (Karan)</button></p>';
     return blockedMsg() + h + late;
   }
+  var LT_TEAM = sessionStorage.getItem('uvb_ltteam') || 'L';
   function lateCard() {
     if (D.dayStatus === 'closed') return '';
-    return '<div class="card" style="margin-top:14px"><h2>Late package (FedEx came after the split)</h2><p class="hint">Adds it to ' + esc(nice(D.day)) + '\u2019s Late bag. Pick another date at the top if it belongs to a different day. It then gets filed and closed like any team bag.</p>' +
+    return '<div class="card" style="margin-top:14px"><h2>Late package (FedEx came after the split)</h2><p class="hint">Adds it to ' + esc(nice(D.day)) + ', in the team bag you pick (or the Late bag to assign later). Pick another date at the top if it belongs to a different day.</p>' +
       '<div class="row" style="align-items:flex-end">' + scanBox('ltId', 'Order # or bag barcode', 'Add') +
       '<div class="fld" style="flex:1 1 180px"><label for="ltCust">Customer (optional)</label><input id="ltCust"></div>' +
-      '<div class="fld small" style="flex:0 0 120px"><label for="ltItems">Items on label (optional)</label><input id="ltItems" inputmode="numeric"></div></div></div>';
+      '<div class="fld small" style="flex:0 0 120px"><label for="ltItems">Items on label (optional)</label><input id="ltItems" inputmode="numeric"></div>' +
+      '<div class="fld" style="flex:0 0 190px"><label for="ltTeam">Put it in</label><select id="ltTeam">' + D.teams.map(function (t) { return '<option value="' + t + '"' + (LT_TEAM === t ? ' selected' : '') + '>Team ' + t + '</option>'; }).join('') +
+        '<option value="L"' + (LT_TEAM === 'L' ? ' selected' : '') + '>Late bag (assign later)</option></select></div></div></div>';
   }
 
   /* 3 · Close the day */
@@ -763,7 +767,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if ($('bPrNa')) $('bPrNa').onclick = printNaFolder;
     on('[data-prf]', function (b) { printFolder(b.dataset.prf); });
     on('[data-day]', function (b) { DAY = b.dataset.day; sessionStorage.setItem('uvb_day', DAY); UP.day = ''; TEAM = ''; boot(); });
-    wireScan('ltId', function (v, inp) { act(inp, 'addLate', [v, $('ltCust') ? $('ltCust').value : '', $('ltItems') ? $('ltItems').value : ''], function (r) { TEAM = 'L'; sessionStorage.setItem('uvb_team', TEAM); }); }, true);
+    if ($('ltTeam')) $('ltTeam').onchange = function () { LT_TEAM = this.value; sessionStorage.setItem('uvb_ltteam', LT_TEAM); };
+    wireScan('ltId', function (v, inp) { act(inp, 'addLate', [v, $('ltCust') ? $('ltCust').value : '', $('ltItems') ? $('ltItems').value : '', LT_TEAM], function (r) { TEAM = r.team || 'L'; sessionStorage.setItem('uvb_team', TEAM); }); }, true);
+    [].forEach.call(document.querySelectorAll('[data-lt]'), function (sel) { sel.onchange = function () { var t = this.value; if (!t) return; act(null, 'lateToTeam', [this.dataset.lt, t], function (r) { TEAM = r.team || TEAM; sessionStorage.setItem('uvb_team', TEAM); }); }; });
     if ($('selDay')) $('selDay').onchange = function () { DAY = this.value; sessionStorage.setItem('uvb_day', DAY); UP.day = ''; boot(); };
     if ($('selBag')) $('selBag').onchange = function () { TEAM = this.value; sessionStorage.setItem('uvb_team', TEAM); PRINT_NA = ''; note(''); draw(); };
     if ($('bClear')) $('bClear').onclick = function () {
