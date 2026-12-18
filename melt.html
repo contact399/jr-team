@@ -240,6 +240,10 @@ main{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px))}
       <label>Setter bag (scan the JR-S label or pick)</label>
       <input id="rScan" class="scan" placeholder="Scan JR-S-…" autocomplete="off">
       <select id="rBatch"></select>
+      <div class="row">
+        <div><label>Expected sent (g)</label><input id="rExp" readonly tabindex="-1" style="opacity:.75"></div>
+        <div><label>Actual weight given to setter (g)</label><input id="rActual" type="number" inputmode="decimal" step="0.01" placeholder="Enter if not saved yet"></div>
+      </div>
       <div id="rKgWrap" class="hidden"><label>Gold back for each karat pile (g), as the setter wrote on the ticket</label><div class="kgrid" id="rKg"></div></div>
       <div class="row">
         <div><label>Melt bag gold (g)</label><input id="rGold" type="number" inputmode="decimal" step="0.01"></div>
@@ -506,12 +510,15 @@ function renderReturn(){
   $("rBatch").innerHTML = open.length ? open.map(id=>`<option ${id===cur?"selected":""}>${esc(id)}</option>`).join("") : `<option value="">No bags at the setter</option>`;
   calcReturn();
 }
+function returnSent(b){ const a=num($("rActual").value); return a!=null ? a : b.actual!=null ? b.actual : b.expected!=null ? b.expected : b.sent; }
 function bagPiles(b){ return KG.filter(k=>b && b.skus.some(s=>b.kg[s]===k)); }
 function renderReturnPiles(){
   const b=S.batches[$("rBatch").value], piles=bagPiles(b);
   const have = $("rKg").dataset.bag === (b?b.id:"");
   $("rKgWrap").classList.toggle("hidden", !piles.length); $("rGold").readOnly = piles.length>0;
   if(!have){ $("rKg").dataset.bag = b?b.id:"";
+    $("rExp").value = b && b.expected!=null ? f2(b.expected) : "";
+    $("rActual").value = b && b.actual!=null ? r2(b.actual) : "";
     $("rKg").innerHTML = piles.map(k=>`<div><label>${k} gold back (g)</label><input data-k="${k}" type="number" inputmode="decimal" step="0.01"></div>`).join(""); }
 }
 function returnPiles(){ const o={}; let all=true, sum=0; $("rKg").querySelectorAll("input[data-k]").forEach(i=>{ const v=num(i.value); if(v==null) all=false; else { o[i.dataset.k]=v; sum+=v; } }); return {o, all, sum}; }
@@ -522,14 +529,17 @@ function calcReturn(){
   if(piles.length){ const rp=returnPiles(); $("rGold").value = rp.all ? r2(rp.sum) : ""; }
   const g=num($("rGold").value), sg=num($("rStoneG").value);
   if(!b){ $("rCalc").innerHTML=""; $("rSave").disabled=true; return; }
-  let h=`<span class="k">Sent (whole bag)</span><span class="v">${f2(b.sent)} g ${b.actual!=null?"actual":"expected"} · ${b.skus.length} SKUs</span>`;
-  if(b.actual==null) h+=`<span class="k flag">No actual weight yet: add it on 1 · Send for a true setter loss</span><span class="v"></span>`;
+  const sw=returnSent(b), act=num($("rActual").value);
+  let h=`<span class="k">Sent (whole bag)</span><span class="v">${f2(sw)} g ${act!=null?"actual":"expected"} · ${b.skus.length} SKUs</span>`;
+  if(act!=null && b.expected!=null) h+=`<span class="k">Actual vs expected</span><span class="v">${act-b.expected>=0?"+":""}${f2(act-b.expected)} g</span>`;
+  if(act==null) h+=`<span class="k flag">No actual weight yet: setter loss below uses the expected weight</span><span class="v"></span>`;
+  else if(b.actual==null || Math.abs(act-b.actual)>=0.005) h+=`<span class="k">Actual weight will be saved with this return</span><span class="v"></span>`;
   if(piles.length){ const ex=expectedByKarat(b.skus, s=>b.kg[s]), rp=returnPiles();
     for(const k of piles){ const e=ex.by[k].net, got=rp.o[k];
       h+=`<span class="k">${k} gold: expected ${f2(e)} g</span><span class="v">${got==null?"–":`${f2(got)} g · <span class="${got<e?"flag":""}">${got-e>0?"+":""}${f2(got-e)} g</span>`}</span>`; } }
   h+=`<span class="k">Melt bag ID</span><span class="v">${esc(meltId(id))}</span>
          <span class="k">Stone bag ID</span><span class="v">${esc(stoneId(id))}</span>`;
-  if(g!=null && sg!=null){ const loss=b.sent-(g+sg), p=pct(loss,b.sent);
+  if(g!=null && sg!=null){ const loss=sw-(g+sg), p=pct(loss,sw);
     h+=`<span class="k total">Setter loss</span><span class="v total">${lossCell(loss,p)}</span>`;
     if(loss<0) h+=`<span class="k flag">More came back than was sent</span><span class="v"></span>`; }
   $("rCalc").innerHTML=h; $("rSave").disabled = g==null || sg==null;
@@ -726,14 +736,18 @@ $("rSave").onclick = () => guarded("rSave","rMsg", async ()=>{
   const piles=bagPiles(b), rp=returnPiles();
   if(piles.length && !rp.all) throw {message:"Enter the gold back for every karat pile."};
   const g=r2(piles.length ? rp.sum : num($("rGold").value)), sg=r2(num($("rStoneG").value)), ct=num($("rStoneCt").value), n=num($("rStoneN").value);
-  const loss=r2(b.sent-(g+sg)), p=r2(pct(b.sent-(g+sg), b.sent)), t=now(), note=$("rNote").value.trim();
+  const act=num($("rActual").value), sw=r2(returnSent(b));
+  if(act!=null && act<=0) throw {message:"The actual weight must be more than 0."};
+  const loss=r2(sw-(g+sg)), p=r2(pct(sw-(g+sg), sw)), t=now(), note=$("rNote").value.trim();
+  const aw = act!=null && (b.actual==null || Math.abs(act-b.actual)>=0.005) ? [[t, txt(id), "ACTUAL WEIGHT", "", "", "", r2(act), "", "entered on Return"]] : [];
   await writeAll([
-    ["Setter_Returns", [[t, txt(id), txt(meltId(id)), g, txt(stoneId(id)), sg, ct==null?"":r2(ct), n==null?"":n, r2(b.sent), loss, p, note, ...KG.map(k=>rp.o[k]!=null?r2(rp.o[k]):"")]]],   // M:P = gold back per karat pile
+    ["Setter_Batches", aw],
+    ["Setter_Returns", [[t, txt(id), txt(meltId(id)), g, txt(stoneId(id)), sg, ct==null?"":r2(ct), n==null?"":n, sw, loss, p, note, ...KG.map(k=>rp.o[k]!=null?r2(rp.o[k]):"")]]],   // M:P = gold back per karat pile
     ["Melt_Bags", [[t, txt(meltId(id)), txt(id), "RETURNED", g, 0, note]]],
     ["Scans", [[t, "SETTER RETURN", txt(id), "", txt(meltId(id)), `stone bag ${stoneId(id)}`]]]
   ]);
   msg("rMsg", p>LOSS_FLAG?"warn":"ok", `${esc(id)} back: ${f2(g)} g gold, ${f2(sg)} g stones. Setter loss ${f2(loss)} g (${f2(p)}%)${p>LOSS_FLAG?" is over 1%.":"."}`);
-  ["rGold","rStoneG","rStoneCt","rStoneN","rNote"].forEach(i=>$(i).value=""); $("rKg").dataset.bag="";
+  ["rGold","rStoneG","rStoneCt","rStoneN","rNote","rActual"].forEach(i=>$(i).value=""); $("rKg").dataset.bag="";
 });
 
 $("pSave").onclick = () => guarded("pSave","pMsg", async ()=>{
@@ -1175,7 +1189,7 @@ function scanPick(inputId, selId, transform, after){
 }
 scanPick("rScan","rBatch", v=>v.replace(/-(G|ST)$/,""), calcReturn);
 scanPick("pScan","pBag", v=>/-G$/.test(v)?v:v.replace(/-ST$/,"")+"-G", calcPre);
-$("rBatch").onchange=calcReturn; $("rKg").addEventListener("input",calcReturn); ["rGold","rStoneG"].forEach(i=>$(i).addEventListener("input",calcReturn));
+$("rBatch").onchange=calcReturn; $("rKg").addEventListener("input",calcReturn); $("rActual").addEventListener("input",calcReturn); ["rGold","rStoneG"].forEach(i=>$(i).addEventListener("input",calcReturn));
 $("pBag").onchange=calcPre; $("pWeight").addEventListener("input",calcPre);
 $("bBags").addEventListener("change",calcPour); $("bWeight").addEventListener("input",calcPour);
 $("reloadBtn").onclick=()=> load();
