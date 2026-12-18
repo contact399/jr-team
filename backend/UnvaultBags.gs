@@ -188,11 +188,10 @@ var MOD_UVB = (function () {
     var allBags = read_('Bags'), days = read_('Days').filter(function (x) { return allBags.some(function (b) { return b.day === x.day; }); })
       .map(function (x) { var bs = allBags.filter(function (b) { return b.day === x.day; }); return { day: x.day, status: x.status === 'closed' ? 'closed' : 'open', open: bs.filter(function (b) { return b.status !== 'closed'; }).length }; })
       .sort(function (p, q) { return (p.status === q.status ? 0 : p.status === 'open' ? -1 : 1) || (p.day < q.day ? 1 : -1); }).slice(0, 30);
-    var dOpen = diffs().open.map(function (o) { return { id: o.id, day: o.day, team: o.team, customer: o.customer, expItems: o.expItems, items: o.items, diff: o.diff, diffNote: o.diffNote, diffBy: o.diffBy, diffAt: o.diffAt }; });
     var cm = {}, have = {}; list.forEach(function (o) { if (!o.code) have[o.id] = 1; });   // known barcodes for this page's orders: decoded on the phone, no server trip
     var allc = codes_(); Object.keys(allc).forEach(function (c) { if (have[allc[c]]) cm[c] = allc[c]; });
     var rm = null; try { rm = JSON.parse(PropertiesService.getScriptProperties().getProperty('uvb.retMailLast') || 'null'); } catch (e) {}
-    return { me: me_(), karan: karan_(), today: today, day: day, blocked: false, openDays: od, days: days, diffOpen: dOpen, retMail: rm, codeMap: cm, dayStatus: d ? d.status : 'open',
+    return { me: me_(), karan: karan_(), today: today, day: day, blocked: false, openDays: od, days: days, diffOpen: [], retMail: rm, codeMap: cm, dayStatus: d ? d.status : 'open',
              dayClosedAt: d ? d.closedAt : '', bags: bags, orders: list, teams: TEAMS,
              night: nightRows_().map(function (r) { return { key: r.key, label: r.label }; }) };   // places to count tonight (no numbers: a blind count)
   }
@@ -379,13 +378,13 @@ var MOD_UVB = (function () {
       if (it < 1) throw new Error('Count the items in ' + o.id + ' and type the exact number.');
       if (n < 0 || n > it) throw new Error(o.id + ' has ' + it + ' items, so it can\u2019t have ' + n + ' NA items.');
       var exp = num_(o.expItems, 0), dn = exp > 0 ? it - exp : 0, why = String(diffNote || '').trim().slice(0, 200);
-      if (dn && !why) throw new Error(o.id + ': Unvault\u2019s list says ' + exp + ', you counted ' + it + ' (' + diffWord_(dn) + '). Write what is ' + (dn < 0 ? 'missing' : 'extra') + ' before filing.');
+      // A count different from Unvault's list is only noted (Karan, Dec 18): the note is optional, no alert, nothing to settle.
       o.items = it; o.na = n; o.status = 'filed'; o.filedAt = stamp_(); o.filedBy = me_();
-      if (dn) { o.diff = dn; o.diffNote = why; o.diffState = 'open'; o.diffBy = me_(); o.diffAt = o.filedAt; o.diffFix = ''; }
+      if (dn) { o.diff = dn; o.diffNote = why; o.diffState = ''; o.diffBy = me_(); o.diffAt = o.filedAt; o.diffFix = ''; }
       else { o.diff = ''; o.diffNote = ''; o.diffState = ''; o.diffBy = ''; o.diffAt = ''; o.diffFix = ''; }
       put_('Orders', o);
       var diff = dn ? ' \u00b7 ' + diffWord_(dn) + ' vs Unvault\u2019s list of ' + exp : '';
-      if (dn) { log_(o.id, dn < 0 ? 'Items missing' : 'Extra items', 'Unvault list ' + exp + ', counted ' + it + ': ' + why); diffAlert_(o, exp); }
+      if (dn) { log_(o.id, dn < 0 ? 'Items missing' : 'Extra items', 'Unvault list ' + exp + ', counted ' + it + (why ? ': ' + why : '')); }
       var where = n === 0 ? it + ' items in the team bag' : n === it ? 'whole order (' + it + ') NA, in the NA folder' : (it - n) + ' in the team bag, ' + n + ' NA in its own bag in the NA folder';
       log_(o.id, 'Filed', tn_(team) + ': ' + where + diff);
       return after_(o.id + ' filed: ' + where + diff + '.', { printNa: n > 0 ? o.id : '' });
