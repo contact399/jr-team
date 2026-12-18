@@ -189,7 +189,10 @@ var MOD_UVB = (function () {
       .map(function (x) { var bs = allBags.filter(function (b) { return b.day === x.day; }); return { day: x.day, status: x.status === 'closed' ? 'closed' : 'open', open: bs.filter(function (b) { return b.status !== 'closed'; }).length }; })
       .sort(function (p, q) { return (p.status === q.status ? 0 : p.status === 'open' ? -1 : 1) || (p.day < q.day ? 1 : -1); }).slice(0, 30);
     var dOpen = diffs().open.map(function (o) { return { id: o.id, day: o.day, team: o.team, customer: o.customer, expItems: o.expItems, items: o.items, diff: o.diff, diffNote: o.diffNote, diffBy: o.diffBy, diffAt: o.diffAt }; });
-    return { me: me_(), karan: karan_(), today: today, day: day, blocked: false, openDays: od, days: days, diffOpen: dOpen, dayStatus: d ? d.status : 'open',
+    var cm = {}, have = {}; list.forEach(function (o) { if (!o.code) have[o.id] = 1; });   // known barcodes for this page's orders: decoded on the phone, no server trip
+    var allc = codes_(); Object.keys(allc).forEach(function (c) { if (have[allc[c]]) cm[c] = allc[c]; });
+    var rm = null; try { rm = JSON.parse(PropertiesService.getScriptProperties().getProperty('uvb.retMailLast') || 'null'); } catch (e) {}
+    return { me: me_(), karan: karan_(), today: today, day: day, blocked: false, openDays: od, days: days, diffOpen: dOpen, retMail: rm, codeMap: cm, dayStatus: d ? d.status : 'open',
              dayClosedAt: d ? d.closedAt : '', bags: bags, orders: list, teams: TEAMS,
              night: nightRows_().map(function (r) { return { key: r.key, label: r.label }; }) };   // places to count tonight (no numbers: a blind count)
   }
@@ -633,13 +636,12 @@ var MOD_UVB = (function () {
         var trk = String(r.tracking || '').trim().slice(0, 60), d = day_(r.date), cnt = num_(r.count, 0), fresh = !o.retState && o.sortState === 'folder';
         var b = base_(o), na = n_(o, 'na'), back = fresh ? (cnt > 0 ? Math.max(0, Math.min(cnt - na, b)) : b) : n_(o, 'ret'), keep = fresh ? b - back : n_(o, 'keep');
         // the returns list counts every item that went back (NA ones too); the rest of the order was accepted and goes to Sort
-        var split = keep > 0 ? ' \u00b7 ' + (back + na) + ' returned, ' + keep + ' to Sort' : '';
+        var split = keep > 0 && fresh ? ' \u00b7 ' + (back + na) + ' returned, ' + keep + ' stay in the folder until taken out to Sort' : keep > 0 ? ' \u00b7 ' + (back + na) + ' returned, ' + keep + ' to Sort' : '';
         var odd = fresh && cnt > b + na ? ' \u00b7 list says ' + cnt + ' back, bag has ' + (b + na) : '';
         (o.retState === 'bin' || o.retState === 'urgent' ? res.ship : res.ok).push(label + split + (trk ? ' \u00b7 ' + trk : '') + odd);
         if (!apply) return;
         var at = d ? d + ' 00:00' : stamp_();
-        if (fresh) { o.ret = back; o.keep = keep; o.decision = keep === 0 ? 'declined' : (back + na) === 0 ? 'accepted' : 'partial';
-          if (keep > 0) { o.sortState = 'sorted'; o.sortAt = at; o.sortBy = me_(); } }
+        if (fresh) { o.ret = back; o.keep = keep; o.decision = keep === 0 ? 'declined' : (back + na) === 0 ? 'accepted' : 'partial'; }   // the rest waits in the folder for Karan's take-out to Sort
         o.retState = 'shipped'; o.retAt = at; o.retBy = me_(); if (trk) o.tracking = trk;
         put_('Orders', o); log_(o.id, 'Return shipped', 'From returns list' + split + (trk ? ' \u00b7 ' + trk : '') + (d ? ' \u00b7 ' + d : ''));
       });
@@ -651,13 +653,63 @@ var MOD_UVB = (function () {
       return after_(nOk + ' order' + (nOk === 1 ? '' : 's') + ' marked returned from your list.', { returnsList: res });
     });
   }
+  /** Unvault's evening "Returns Completed" email (to contact@): every order on it marked returned, the rest of the order to Sort.
+   *  Each email is read once (its id is remembered). Runs on a timer (uvbReturnsEmail) or from the Take out tab. */
+  function returnsEmailRows_(html) {
+    var dec = function (t) { return String(t).replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&rsquo;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim(); };
+    var rows = [], head = null, oc = -1, dc = -1, cc = -1, tc = -1;
+    (String(html).match(/<tr[\s\S]*?<\/tr>/gi) || []).forEach(function (tr) {
+      var cells = (tr.match(/<t[dh][\s\S]*?<\/t[dh]>/gi) || []).map(function (c) {
+        var m = /tracking(?:numbers?)?(?:=|%3D)([0-9A-Za-z]{8,40})/i.exec(c.replace(/&amp;/g, '&')); return m ? m[1] : dec(c); });
+      if (!head) { var l = cells.map(function (x) { return x.toLowerCase(); }); oc = l.findIndex(function (x) { return /order/.test(x); });
+        if (oc >= 0) { head = l; dc = l.findIndex(function (x) { return /complet/.test(x); }); cc = l.findIndex(function (x) { return /count/.test(x); }); tc = l.findIndex(function (x) { return /track/.test(x); }); } return; }
+      var id = norm_(cells[oc]); if (!id) return;
+      var trk = tc >= 0 ? cells[tc] : ''; if (/^track$/i.test(trk)) trk = '';
+      rows.push({ id: id, date: dc >= 0 ? cells[dc] : '', count: cc >= 0 ? cells[cc] : '', tracking: trk });
+    });
+    return rows;
+  }
+  function returnsEmail(force) {
+    if (typeof GmailApp === 'undefined') throw new Error('Gmail isn\u2019t connected to the app yet.');
+    var P = PropertiesService.getScriptProperties(), seen = JSON.parse(P.getProperty('uvb.retMail') || '[]'), out = [];
+    GmailApp.search('from:jupiterrain@unvault.co subject:"Returns Completed" newer_than:4d').forEach(function (th) {
+      th.getMessages().forEach(function (m) {
+        if (!/Returns Completed/i.test(m.getSubject()) || (!force && seen.indexOf(m.getId()) >= 0)) return;
+        var rows = returnsEmailRows_(m.getBody()), r = markReturned(rows, true, true), x = r.returnsList || {};
+        var nOk = (x.ok || []).length + (x.ship || []).length;
+        out.push({ subject: m.getSubject(), orders: rows.length, marked: nOk, already: (x.already || []).length, check: (x.sorted || []).concat(x.blocked || []), missing: x.missing || [] });
+        log_('', 'Returns email read', m.getSubject() + ': ' + nOk + ' marked returned, ' + (x.missing || []).length + ' not on any team sheet');
+        if (seen.indexOf(m.getId()) < 0) seen.push(m.getId());
+      });
+    });
+    P.setProperty('uvb.retMail', JSON.stringify(seen.slice(-60)));
+    if (out.length) P.setProperty('uvb.retMailLast', JSON.stringify({ at: stamp_(), subject: out[out.length - 1].subject, orders: out[out.length - 1].orders, marked: out[out.length - 1].marked, missing: out[out.length - 1].missing.length, check: out[out.length - 1].check.length }));
+    out.forEach(function (o) {
+      if (typeof MOD_PUSH === 'undefined') return;
+      var body = o.marked + ' marked returned' + (o.already ? ', ' + o.already + ' already' : '') + (o.check.length ? '. Check: ' + o.check.join('; ') : '') + (o.missing.length ? '. Not on any team sheet: ' + o.missing.length : '') + '.';
+      try { MOD_PUSH._notify('Karan', [{ title: 'Unvault returns: ' + o.marked + ' of ' + o.orders, body: body.slice(0, 400), tag: 'uvb-retmail', url: 'unvault.html#returns' }]); } catch (e) {}
+    });
+    return out;
+  }
+  function checkReturnsEmail() {
+    if (!karan_()) throw new Error('Only Karan can run this.');
+    var r = returnsEmail(false);
+    return after_(r.length ? r.map(function (o) { return o.subject + ': ' + o.marked + ' marked returned' + (o.missing.length ? ', ' + o.missing.length + ' not on any team sheet' : ''); }).join(' \u00b7 ') : 'No new Returns Completed email.');
+  }
   /** Saturday: every order in the bin marked shipped at once. */
   /** Take a bag out of its closed folder and record where it went (Karan, Dec 17: no customer-decision tracking here).
    *  dest: 'return' (all back), 'sort' (all to Sort) or 'split' (nBack go back, the rest to Sort). NA items always go back. */
   function takeOut2_(o, dest, nBack, urgent) {
+    if ((dest === 'sort' || dest === 'split') && !karan_()) throw new Error('Only Karan takes orders out to Sort. Leave ' + o.id + ' in its folder.');
     if (o.status !== 'filed') throw new Error(o.id + ' isn\u2019t filed in a folder yet.');
     if (!bagClosed_(o)) throw new Error('Locked: ' + tn_(o.team) + '\u2019s ' + md_(o.day) + ' bag isn\u2019t closed yet. Close the bag first.');
     if (o.outWhy) throw new Error(o.id + ' is out for ' + o.outWhy + '. Scan it back in first (Pull to review).');
+    if (o.retState && o.sortState === 'folder' && n_(o, 'keep') > 0) {      // returned already (returns email); the rest is still in the folder
+      if (dest !== 'sort') throw new Error(o.id + ': ' + n_(o, 'ret') + ' already went back. The other ' + n_(o, 'keep') + ' can only go to Sort.');
+      o.sortState = 'sorted'; o.sortAt = stamp_(); o.sortBy = me_(); put_('Orders', o);
+      log_(o.id, 'Taken out of folder', 'Rest to Sort: ' + n_(o, 'keep') + ' (the return went earlier)');
+      return [n_(o, 'keep') + ' to Sort'];
+    }
     if (o.retState || o.sortState !== 'folder') throw new Error(o.id + ' was already taken out: ' + (o.retState === 'shipped' ? 'returned' : o.retState ? 'in the return bin' : 'at Sort') + '.');
     var b = base_(o), back;
     if (dest === 'return') back = b; else if (dest === 'sort') back = 0;
@@ -793,7 +845,7 @@ var MOD_UVB = (function () {
     return body;
   }
 
-  return { boot: boot, find: find, diffs: diffs, resolveDiff: resolveDiff, markReturned: markReturned, addLate: addLate, lateToTeam: lateToTeam, clearDay: clearDay, _pickDay: pickDay, linkCode: linkCode, importCodes: importCodes, takeFor: takeFor, undoTake: undoTake, moveDay: moveDay, shipAll: shipAll, folders: folders, folder: folder, outs: outs, reviewLog: reviewLog, upload: upload, uploadAll: uploadAll, removeOrder: removeOrder, assignCarry: assignCarry, fileOrder: fileOrder, unfile: unfile,
+  return { boot: boot, find: find, checkReturnsEmail: checkReturnsEmail, _returnsEmail: returnsEmail, _retRows: returnsEmailRows_, diffs: diffs, resolveDiff: resolveDiff, markReturned: markReturned, addLate: addLate, lateToTeam: lateToTeam, clearDay: clearDay, _pickDay: pickDay, linkCode: linkCode, importCodes: importCodes, takeFor: takeFor, undoTake: undoTake, moveDay: moveDay, shipAll: shipAll, folders: folders, folder: folder, outs: outs, reviewLog: reviewLog, upload: upload, uploadAll: uploadAll, removeOrder: removeOrder, assignCarry: assignCarry, fileOrder: fileOrder, unfile: unfile,
            takeOut: takeOut, backIn: backIn, closeBag: closeBag, noOrders: noOrders, reopenBag: reopenBag, closeDay: closeDay,
            decide: decide, setUrgent: setUrgent, pullReturn: pullReturn, shipped: shipped, scanOut: scanOut, toSort: toSort,
            _norm: norm_, _night: nightCheck, _ss: ss_, _who: WHO };
@@ -801,7 +853,7 @@ var MOD_UVB = (function () {
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_UVB_MOD_ = { who: MOD_UVB._who,
-  pub: ['boot', 'find', 'diffs', 'resolveDiff', 'markReturned', 'addLate', 'lateToTeam', 'clearDay', 'linkCode', 'importCodes', 'takeFor', 'undoTake', 'moveDay', 'shipAll', 'folders', 'folder', 'outs', 'reviewLog', 'upload', 'uploadAll', 'removeOrder', 'assignCarry', 'fileOrder', 'unfile', 'takeOut', 'backIn', 'closeBag', 'noOrders', 'reopenBag',
+  pub: ['boot', 'find', 'checkReturnsEmail', 'diffs', 'resolveDiff', 'markReturned', 'addLate', 'lateToTeam', 'clearDay', 'linkCode', 'importCodes', 'takeFor', 'undoTake', 'moveDay', 'shipAll', 'folders', 'folder', 'outs', 'reviewLog', 'upload', 'uploadAll', 'removeOrder', 'assignCarry', 'fileOrder', 'unfile', 'takeOut', 'backIn', 'closeBag', 'noOrders', 'reopenBag',
         'closeDay', 'decide', 'setUrgent', 'pullReturn', 'shipped', 'scanOut', 'toSort'] };
 JR_MODS.uvbags = JR_UVB_MOD_;
 var JR_route_before_uvb_ = JR_route_;
@@ -836,6 +888,16 @@ function uvbFixDec16() { JR__name = 'Karan'; Logger.log(MOD_UVB.moveDay('2026-12
 /** 7 PM daily: phone alert to Karan if the day isn't closed. */
 function uvbNightCheck() { try { MOD_UVB._night(); } catch (e) { Logger.log('Unvault Bags 7 PM check: ' + e.message); } }
 
+/** Evening timer: read Unvault's Returns Completed email (to contact@) and mark those orders returned. */
+function uvbReturnsEmail() { JR__name = 'Returns email'; try { MOD_UVB._returnsEmail(false); } catch (e) { Logger.log('Unvault returns email: ' + e.message); } }
+/** Run once from the editor: asks Google for Gmail access, reads tonight's email, then checks at 8 PM and 11 PM New York time daily. */
+function uvbSetupReturns() {
+  JR__name = 'Returns email';
+  var r = MOD_UVB._returnsEmail(false);
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'uvbReturnsEmail') ScriptApp.deleteTrigger(t); });
+  [20, 23].forEach(function (h) { ScriptApp.newTrigger('uvbReturnsEmail').timeBased().atHour(h).nearMinute(5).everyDays(1).inTimezone('America/New_York').create(); });
+  Logger.log('Returns email: ' + JSON.stringify(r));
+}
 /** Run once from the editor after adding this file. */
 function uvbSetup() {
   JR__name = 'Karan';
