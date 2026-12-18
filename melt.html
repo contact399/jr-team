@@ -71,6 +71,16 @@
   .check{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--line);border-radius:10px;margin-top:6px}
   .check input{width:auto}
   .hidden{display:none}
+  .seg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+  .seg button{padding:12px 0;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-size:16px;font-weight:700}
+  .seg button.on{background:var(--gold);border-color:var(--gold);color:#fff}
+  .seg button .c{display:block;font-size:11px;font-weight:600;opacity:.8}
+  .bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin:4px 0 2px}
+  .bar i{display:block;height:100%;background:var(--ok)}
+  .bar i.over{background:var(--bad)}
+  .kt{margin-top:12px} .kt td,.kt th{padding:6px 4px}
+  .kt tr.tot td{font-weight:700;border-top:2px solid var(--line)}
+  .kgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
 
 /* Phone-friendly */
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
@@ -164,19 +174,26 @@ main{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px))}
       <h2>Fill a setter bag</h2>
       <label>Setter bag ID (scan the JR-S label or keep the suggested one)</label>
       <input id="sBatch" class="scan" autocomplete="off">
+      <label>Karat pile you're scanning now (tap the next one when this pile is done)</label>
+      <div class="seg" id="sKg"></div>
       <label>Scan item SKUs (scanner adds each one on Enter)</label>
       <div style="display:flex;gap:8px"><input id="sSku" class="scan" placeholder="Scan or type SKU, press Enter" autocomplete="off" autocapitalize="off"><button class="btn camBtn" data-target="sSku" style="margin:0;width:auto;padding:0 16px">Camera</button></div>
       <div id="sScanMsg"></div>
+      <div id="sCount" style="margin-top:12px"></div>
+      <div id="sExpected"></div>
       <div class="chips" id="sChips"></div>
       <div class="calc" id="sCalc"></div>
       <div class="row">
-        <div><label>Whole bag weight on scale (g)</label><input id="sWeight" type="number" inputmode="decimal" step="0.01"></div>
+        <div><label>Whole bag weight on scale (g)</label><input id="sWeight" type="number" inputmode="decimal" step="0.01" placeholder="Optional"></div>
         <div><label>Note (optional)</label><input id="sNote"></div>
       </div>
-      <button class="btn" id="sSend">Close bag &amp; send to setter</button>
+      <div class="small muted" style="margin-top:4px">Left blank, the expected weight is saved and printed on the ticket.</div>
+      <button class="btn" id="sSend">Close bag &amp; print setter ticket</button>
       <button class="btn ghost" id="sClear">Clear this bag</button>
       <div id="sMsg"></div>
     </div>
+    <div class="card"><h2>Setter bags sent</h2><div class="tbl"><table id="sTable"><thead><tr><th>Bag</th><th>Sent</th><th>Pieces</th><th>Karat piles</th><th>Gross g</th><th>Gold g</th><th>Bag g</th><th>Stage</th><th>Export</th></tr></thead><tbody></tbody></table></div>
+      <div class="small muted" style="margin-top:8px">Gross and gold are Unvault's weights for the pieces in the bag. Bag g is the scale weight, or the expected weight when the bag wasn't weighed.</div></div>
   </section>
 
   <!-- P2 SHIP -->
@@ -223,6 +240,7 @@ main{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px))}
       <label>Setter bag (scan the JR-S label or pick)</label>
       <input id="rScan" class="scan" placeholder="Scan JR-S-…" autocomplete="off">
       <select id="rBatch"></select>
+      <div id="rKgWrap" class="hidden"><label>Gold back for each karat pile (g), as the setter wrote on the ticket</label><div class="kgrid" id="rKg"></div></div>
       <div class="row">
         <div><label>Melt bag gold (g)</label><input id="rGold" type="number" inputmode="decimal" step="0.01"></div>
         <div><label>Stone bag weight (g)</label><input id="rStoneG" type="number" inputmode="decimal" step="0.01"></div>
@@ -287,9 +305,11 @@ main{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px))}
 
 <script>
 const LOSS_FLAG = 1; // percent
+const KG = ["10K","12K","14K","18K"];   // the setter keeps each karat pile separate
+const BAG_TARGET = 100;                  // pieces per setter bag (a target, not a limit)
 let S = { p2:{}, uuid:{}, items:{}, master:new Set(), prescanned:{}, batches:{}, returns:{}, melt:{}, pours:[] };
 let sess = []; // [{sku,result,list,gross}]
-let draft = { batch:"", skus:[] };
+let draft = { batch:"", skus:[], kg:{}, cur:"" };
 let p2draft = { id:"", skus:[] };
 
 const $ = id => document.getElementById(id);
@@ -322,7 +342,7 @@ async function load(){
   $("statusTxt").textContent = "Loading sheet…"; $("dot").className="dot";
   try{
     const [items, sb, sr, mb, pb, master, scans, p2] = await Promise.all([
-      read("Items!A:O"), read("Setter_Batches!A:I"), read("Setter_Returns!A:L"), read("Melt_Bags!A:G"), read("Pours_Bars!A:K"),
+      read("Items!A:O"), read("Setter_Batches!A:K"), read("Setter_Returns!A:P"), read("Melt_Bags!A:G"), read("Pours_Bars!A:K"),
       read("Master!C:D"), read("Scans!A:F"), read("P2_Shipments!A:I")
     ]);
     const st = { p2:{}, items:{}, master:new Set(), prescanned:{}, batches:{}, returns:{}, melt:{}, pours:[] };
@@ -333,13 +353,14 @@ async function load(){
     for(const r of scans){ if(r[1]==="PRE-SCAN" && r[3] && /^MATCHED/.test(r[5]||"")) st.prescanned[String(r[3]).trim()] = r[0]; }
     for(const r of sb){
       const id=r[1]; if(!id) continue;
-      const b = st.batches[id] ||= {id, skus:[], sent:null, sentAt:"", count:0, itemGross:0, missing:0};
-      if(r[2]==="SKU IN"){ b.skus.push(String(r[3]||"")); const g=num(r[5]); if(g==null) b.missing++; else b.itemGross+=g; }
-      if(r[2]==="SENT"){ b.sent=num(r[6]); b.sentAt=r[0]; b.count=num(r[7])||0; }
+      const b = st.batches[id] ||= {id, skus:[], kg:{}, sent:null, sentAt:"", count:0, itemGross:0, missing:0, wsrc:"", note:""};
+      if(r[2]==="SKU IN"){ const k=String(r[3]||""); b.skus.push(k); if(r[9]) b.kg[k]=String(r[9]).trim(); const g=num(r[5]); if(g==null) b.missing++; else b.itemGross+=g; }
+      if(r[2]==="SENT"){ b.sent=num(r[6]); b.sentAt=r[0]; b.count=num(r[7])||0; b.note=r[8]||""; b.wsrc=r[10]||""; }
     }
     st.p2={}; for(const r of p2){ const id=r[1]; if(!id) continue; const x=st.p2[id] ||= {id, skus:[], at:"", count:0, note:""};
       if(r[2]==="ITEM IN") x.skus.push(String(r[3]||"").trim()); if(r[2]==="SHIPPED"){ x.at=r[0]; x.count=num(r[7])||0; x.note=r[8]||""; } }
-    for(const r of sr){ if(r[1]) st.returns[r[1]] = {at:r[0], meltBag:r[2], gold:num(r[3]), stoneBag:r[4], stoneG:num(r[5]), ct:num(r[6]), n:num(r[7]), sent:num(r[8]), loss:num(r[9]), lossPct:num(r[10])}; }
+    for(const r of sr){ if(r[1]) st.returns[r[1]] = {at:r[0], meltBag:r[2], gold:num(r[3]), stoneBag:r[4], stoneG:num(r[5]), ct:num(r[6]), n:num(r[7]), sent:num(r[8]), loss:num(r[9]), lossPct:num(r[10]),
+      kg:Object.fromEntries(KG.map((k,i)=>[k, num(r[12+i])]).filter(([,v])=>v!=null))}; }
     for(const r of mb){
       const id=r[1]; if(!id) continue;
       const m = st.melt[id] ||= {id, batch:r[2], returned:null, pre:null, poured:null, bar:""};
@@ -388,7 +409,7 @@ function renderOverview(){
       <td>${r?lossCell(r.loss,r.lossPct):"–"}</td><td>${f2(m.pre)}</td>
       <td>${pr?esc(pr.bar):"–"}${pr&&pr.alloc==="ALLOCATED"?`<div class="small muted">ALLOCATED</div>`:""}</td>
       <td>${pr?f2(pr.barForBag):"–"}</td><td>${pr?lossCell(pr.loss,pr.lossPct):"–"}</td>
-      <td><div style="display:flex;gap:4px"><button class="btn ghost csvBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px" data-batch="${esc(id)}">CSV</button> <button class="btn ghost pdfBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px" data-batch="${esc(id)}">PDF</button></div></td></tr>`;
+      <td><div style="display:flex;gap:4px"><button class="btn ghost tktBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px" data-batch="${esc(id)}">Ticket</button> <button class="btn ghost csvBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px" data-batch="${esc(id)}">CSV</button> <button class="btn ghost pdfBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px" data-batch="${esc(id)}">PDF</button></div></td></tr>`;
   });
   $("ovTable").querySelector("tbody").innerHTML = rows.join("") || `<tr><td colspan="12" class="muted" style="text-align:left">No bags yet. Start with “1 · Send”.</td></tr>`;
   $("cSetter").textContent=c["AT SETTER"]; $("cBack").textContent=c["BACK"]; $("cPre").textContent=c["PRE-MELT"]; $("cPoured").textContent=c["POURED"];
@@ -398,17 +419,57 @@ function renderSend(){
   if(!draft.batch || S.batches[draft.batch]) { draft.batch = nextId("JR-S-", Object.keys(S.batches), 4); }
   if(document.activeElement!==$("sBatch")) $("sBatch").value = draft.batch;
   $("sChips").innerHTML = draft.skus.map((s,i)=>{
-    const it=S.items[s]; return `<span class="chip"><b>${esc(s)}</b><span class="muted">${it&&it.gross!=null?f2(it.gross)+" g":"gross MISSING"}</span><button class="x" data-i="${i}" aria-label="Remove">×</button></span>`;
+    const it=S.items[s]; return `<span class="chip"><b>${esc(s)}</b><span class="muted">${esc((draft.kg&&draft.kg[s])||"no pile")} · ${it&&it.gross!=null?f2(it.gross)+" g":"gross MISSING"}</span><button class="x" data-i="${i}" aria-label="Remove">×</button></span>`;
   }).join("");
-  let known=0, missing=0; for(const s of draft.skus){ const g=S.items[s]&&S.items[s].gross; if(g==null) missing++; else known+=g; }
+  draft.kg ||= {};
+  const cnt = {}; for(const s of draft.skus){ const k=draft.kg[s]||"Not set"; cnt[k]=(cnt[k]||0)+1; }
+  $("sKg").innerHTML = KG.map(k=>`<button type="button" data-k="${k}" class="${draft.cur===k?"on":""}">${k}<span class="c">${cnt[k]||0} pcs</span></button>`).join("");
+  const n = draft.skus.length, over = n > BAG_TARGET;
+  $("sCount").innerHTML = `<div style="display:flex;justify-content:space-between;font-size:14px"><span class="muted">Pieces in this bag</span><b class="${over?"flag":""}">${n} / ${BAG_TARGET}</b></div>
+    <div class="bar"><i class="${over?"over":""}" style="width:${Math.min(n/BAG_TARGET*100,100)}%"></i></div>
+    ${over?`<div class="small flag">Over ${BAG_TARGET} pieces. You can still close it.</div>`:""}`;
+  const ex = expectedByKarat(draft.skus, s=>draft.kg[s]);
+  $("sExpected").innerHTML = n ? expectedTable(ex) : "";
   const w=num($("sWeight").value);
-  let h = `<span class="k">SKUs scanned</span><span class="v">${draft.skus.length}</span>
-           <span class="k">Item gross from tracker</span><span class="v">${f2(known)} g${missing?` <span class="flag">(${missing} MISSING)</span>`:""}</span>`;
-  if(w!=null && !missing && draft.skus.length) h += `<span class="k total">Scale vs items</span><span class="v total">${f2(w-known)} g</span>`;
-  if(draft.skus.length) h += `<span class="k total">Makeup by lot</span><span class="v total"></span>` + lotMakeup(draft.skus);
+  let h = "";
+  if(w!=null && !ex.tot.miss && n) h += `<span class="k">Scale vs expected</span><span class="v">${f2(w-ex.tot.g)} g</span>`;
+  if(w==null && ex.tot.miss && n) h += `<span class="k flag">Weigh the bag: ${ex.tot.miss} piece${ex.tot.miss>1?"s have":" has"} no gross on file</span><span class="v"></span>`;
+  if(n) h += `<span class="k total">Makeup by lot</span><span class="v total"></span>` + lotMakeup(draft.skus);
   $("sCalc").innerHTML = h;
-  $("sSend").disabled = !draft.skus.length || w==null || w<=0;
+  $("sWeight").placeholder = n && !ex.tot.miss ? `Optional · ${f2(ex.tot.g)} g expected` : "Optional";
+  $("sSend").disabled = !n || (w!=null && w<=0) || (w==null && ex.tot.miss>0);
   try{ localStorage.setItem("jr_bag_draft", JSON.stringify(draft)); }catch(e){}
+  renderSentBags();
+}
+function renderSentBags(){
+  const sb = 'style="margin:0;padding:6px 10px;width:auto;font-size:12px"';
+  const rows = Object.values(S.batches).filter(b=>b.sentAt).sort((a,b)=>a.id<b.id?1:-1).map(b=>{
+    const ex = expectedByKarat(b.skus, s=>b.kg[s]), [stg,cls] = stageOf(b.id);
+    const piles = ex.keys.map(k=>`${esc(k==="Not set"?"No pile":k)} ${ex.by[k].n}`).join(" · ");
+    return `<tr><td><b>${esc(b.id)}</b></td><td>${esc(String(b.sentAt).slice(0,16))}</td><td>${b.skus.length}</td><td style="text-align:left">${piles}</td>
+      <td>${f2(ex.tot.g)}${ex.tot.miss?` <span class="flag">+${ex.tot.miss}?</span>`:""}</td><td>${f2(ex.tot.net)}</td><td>${f2(b.sent)}${b.wsrc==="EXPECTED"?'<div class="small muted">expected</div>':""}</td>
+      <td><span class="pill ${cls}">${stg}</span></td>
+      <td><div style="display:flex;gap:4px"><button class="btn ghost tktBtn" ${sb} data-batch="${esc(b.id)}">Ticket</button> <button class="btn ghost csvBtn" ${sb} data-batch="${esc(b.id)}">CSV</button> <button class="btn ghost pdfBtn" ${sb} data-batch="${esc(b.id)}">PDF</button></div></td></tr>`;
+  });
+  $("sTable").querySelector("tbody").innerHTML = rows.join("") || `<tr><td colspan="9" class="muted" style="text-align:left">No setter bags yet.</td></tr>`;
+}
+
+/* ---------- Karat piles (pre-separated by the team: 10K / 12K / 14K / 18K) ---------- */
+// One entry per pile: pieces, Unvault gross, Unvault net (= gold expected back), fine gold at tested purity.
+function expectedByKarat(skus, kgOf){
+  const by = {}, tot = {n:0,g:0,net:0,fine:0,miss:0,netMiss:0};
+  for(const s of skus){
+    const k = kgOf(s) || "Not set", it = S.items[s] || {}, o = by[k] ||= {n:0,g:0,net:0,fine:0,miss:0,netMiss:0};
+    for(const x of [o,tot]){ x.n++; if(it.gross==null) x.miss++; else x.g+=it.gross; if(it.net==null) x.netMiss++; else x.net+=it.net; const f=fine(it); if(f!=null) x.fine+=f; }
+  }
+  const keys = [...KG.filter(k=>by[k]), ...Object.keys(by).filter(k=>!KG.includes(k))];
+  return {by, keys, tot};
+}
+function expectedTable(ex){
+  const row = (k,o,cls="") => `<tr class="${cls}"><td>${esc(k)}</td><td>${o.n}</td><td>${f2(o.g)}${o.miss?` <span class="flag">+${o.miss}?</span>`:""}</td><td>${f2(o.net)}${o.netMiss?` <span class="flag">+${o.netMiss}?</span>`:""}</td><td>${f2(o.fine)}</td></tr>`;
+  return `<div class="tbl"><table class="kt"><thead><tr><th>Expected</th><th>Pcs</th><th>Gross g</th><th>Gold g</th><th>Fine g</th></tr></thead><tbody>
+    ${ex.keys.map(k=>row(k,ex.by[k])).join("")}${row("Total",ex.tot,"tot")}</tbody></table></div>
+    <div class="small muted">Gold g is Unvault's net weight: what the setter should hand back for each pile.</div>`;
 }
 
 function addSku(raw){
@@ -421,9 +482,10 @@ function addSku(raw){
   if(shipped) return msg("sScanMsg","bad",`${esc(s)} already went out in P2 shipment ${esc(shipped.id)}. Not added.`);
   const other = Object.values(S.batches).find(b=>b.skus.includes(s));
   if(other) return msg("sScanMsg","bad",`${esc(s)} was already sent in ${esc(other.id)}. Not added.`);
-  draft.skus.push(s);
-  const it=S.items[s];
-  msg("sScanMsg", it?"ok":"warn", it ? `Added ${esc(s)}${it.lot?` · lot ${esc(it.lot)}`:""}` : `Added ${esc(s)} · not in the Items tab yet, gross MISSING`);
+  if(!draft.cur) return msg("sScanMsg","bad",`Tap the karat pile you're scanning (10K, 12K, 14K or 18K) first. ${esc(s)} not added.`);
+  draft.skus.push(s); (draft.kg ||= {})[s] = draft.cur;
+  const it=S.items[s], tk=karat(it.karat), off = tk!=null && Math.abs(tk-parseInt(draft.cur,10))>2.5;
+  msg("sScanMsg", off?"warn":"ok", `Added ${esc(s)} to ${draft.cur}${it.lot?` · lot ${esc(it.lot)}`:""}${off?` · tested ${karatLabel(it.karat)}, check it belongs in the ${draft.cur} pile`:""}`);
   renderSend();
 }
 
@@ -433,12 +495,27 @@ function renderReturn(){
   $("rBatch").innerHTML = open.length ? open.map(id=>`<option ${id===cur?"selected":""}>${esc(id)}</option>`).join("") : `<option value="">No bags at the setter</option>`;
   calcReturn();
 }
+function bagPiles(b){ return KG.filter(k=>b && b.skus.some(s=>b.kg[s]===k)); }
+function renderReturnPiles(){
+  const b=S.batches[$("rBatch").value], piles=bagPiles(b);
+  const have = $("rKg").dataset.bag === (b?b.id:"");
+  $("rKgWrap").classList.toggle("hidden", !piles.length); $("rGold").readOnly = piles.length>0;
+  if(!have){ $("rKg").dataset.bag = b?b.id:"";
+    $("rKg").innerHTML = piles.map(k=>`<div><label>${k} gold back (g)</label><input data-k="${k}" type="number" inputmode="decimal" step="0.01"></div>`).join(""); }
+}
+function returnPiles(){ const o={}; let all=true, sum=0; $("rKg").querySelectorAll("input[data-k]").forEach(i=>{ const v=num(i.value); if(v==null) all=false; else { o[i.dataset.k]=v; sum+=v; } }); return {o, all, sum}; }
 function calcReturn(){
   const id=$("rBatch").value, b=S.batches[id];
+  renderReturnPiles();
+  const piles=bagPiles(b);
+  if(piles.length){ const rp=returnPiles(); $("rGold").value = rp.all ? r2(rp.sum) : ""; }
   const g=num($("rGold").value), sg=num($("rStoneG").value);
   if(!b){ $("rCalc").innerHTML=""; $("rSave").disabled=true; return; }
-  let h=`<span class="k">Sent (whole bag)</span><span class="v">${f2(b.sent)} g · ${b.skus.length} SKUs</span>
-         <span class="k">Melt bag ID</span><span class="v">${esc(meltId(id))}</span>
+  let h=`<span class="k">Sent (whole bag)</span><span class="v">${f2(b.sent)} g · ${b.skus.length} SKUs${b.wsrc==="EXPECTED"?" · expected":""}</span>`;
+  if(piles.length){ const ex=expectedByKarat(b.skus, s=>b.kg[s]), rp=returnPiles();
+    for(const k of piles){ const e=ex.by[k].net, got=rp.o[k];
+      h+=`<span class="k">${k} gold: expected ${f2(e)} g</span><span class="v">${got==null?"–":`${f2(got)} g · <span class="${got<e?"flag":""}">${got-e>0?"+":""}${f2(got-e)} g</span>`}</span>`; } }
+  h+=`<span class="k">Melt bag ID</span><span class="v">${esc(meltId(id))}</span>
          <span class="k">Stone bag ID</span><span class="v">${esc(stoneId(id))}</span>`;
   if(g!=null && sg!=null){ const loss=b.sent-(g+sg), p=pct(loss,b.sent);
     h+=`<span class="k total">Setter loss</span><span class="v total">${lossCell(loss,p)}</span>`;
@@ -612,29 +689,39 @@ $("sSend").onclick = () => guarded("sSend","sMsg", async ()=>{
   if(S.batches[id]) throw {message:`${id} already exists in the sheet. Use a new bag ID.`};
   const dup = draft.skus.filter(s=>Object.values(S.batches).some(b=>b.skus.includes(s)));
   if(dup.length) throw {message:`Already sent in another bag: ${dup.join(", ")}`};
-  const t=now(), w=r2(num($("sWeight").value)), note=$("sNote").value.trim();
-  const sbRows = draft.skus.map(s=>{ const it=S.items[s]; return [t, txt(id), "SKU IN", txt(s), it?it.lot:"", it&&it.gross!=null?r2(it.gross):"MISSING", "", "", ""]; });
-  sbRows.push([t, txt(id), "SENT", "", "", "", w, draft.skus.length, note]);
+  const t=now(), note=$("sNote").value.trim(), kg={...(draft.kg||{})};
+  const scale=num($("sWeight").value), ex=expectedByKarat(draft.skus, s=>kg[s]);
+  if(scale==null && ex.tot.miss) throw {message:"Some pieces have no gross on file, so weigh the bag and enter the scale weight."};
+  const w = r2(scale!=null ? scale : ex.tot.g), src = scale!=null ? "SCALE" : "EXPECTED";
+  // col J = karat pile of each piece, col K = where the bag weight came from (scale, or expected from Unvault gross)
+  const sbRows = draft.skus.map(s=>{ const it=S.items[s]; return [t, txt(id), "SKU IN", txt(s), it?it.lot:"", it&&it.gross!=null?r2(it.gross):"MISSING", "", "", "", kg[s]||""]; });
+  sbRows.push([t, txt(id), "SENT", "", "", "", w, draft.skus.length, note, "", src]);
   const scanRows = draft.skus.map(s=>[t, "SEND TO SETTER", txt(id), txt(s), txt(id), ""]);
   await writeAll([["Setter_Batches", sbRows], ["Scans", scanRows]]);
-  msg("sMsg","ok",`${esc(id)} closed and sent: ${draft.skus.length} SKUs, ${f2(w)} g.<br><button class="btn csvBtn" style="margin-top:8px" data-batch="${esc(id)}">Download setter CSV for ${esc(id)}</button><button class="btn ghost pdfBtn" style="margin-top:8px" data-batch="${esc(id)}">Download PDF for ${esc(id)}</button>`);
+  const bag = {id, skus:[...draft.skus], kg, sent:w, sentAt:t, wsrc:src};
+  draft = {batch:"", skus:[], kg:{}, cur:""}; $("sWeight").value=""; $("sNote").value=""; msg("sScanMsg","","");
+  msg("sMsg","ok",`${esc(id)} closed and sent: ${bag.skus.length} pieces, ${f2(w)} g${src==="EXPECTED"?" (expected, not weighed)":""}.<br>
+    <button class="btn tktBtn" style="margin-top:8px" data-batch="${esc(id)}">Print setter ticket for ${esc(id)}</button>
+    <button class="btn ghost csvBtn" style="margin-top:8px" data-batch="${esc(id)}">Download setter CSV</button><button class="btn ghost pdfBtn" style="margin-top:8px" data-batch="${esc(id)}">Download PDF list</button>`);
+  try{ await makeTicket(bag); }catch(e){ msg("sMsg","warn",`${esc(id)} was saved, but the ticket didn't print: ${esc(e&&e.message||e)}. Use the Ticket button on the Bags tab.`); }
   { const cb=document.querySelector("#sMsg .csvBtn"); if(cb) makeCsv(cb); }
-  draft = {batch:"", skus:[]}; $("sWeight").value=""; $("sNote").value=""; msg("sScanMsg","","");
 });
 
 $("rSave").onclick = () => guarded("rSave","rMsg", async ()=>{
   if(!await load()) throw {message:"Couldn\u2019t read the sheet, so nothing was saved."};
   const id=$("rBatch").value, b=S.batches[id];
   if(!b || S.returns[id]) throw {message:`${id} is not waiting at the setter.`};
-  const g=r2(num($("rGold").value)), sg=r2(num($("rStoneG").value)), ct=num($("rStoneCt").value), n=num($("rStoneN").value);
+  const piles=bagPiles(b), rp=returnPiles();
+  if(piles.length && !rp.all) throw {message:"Enter the gold back for every karat pile."};
+  const g=r2(piles.length ? rp.sum : num($("rGold").value)), sg=r2(num($("rStoneG").value)), ct=num($("rStoneCt").value), n=num($("rStoneN").value);
   const loss=r2(b.sent-(g+sg)), p=r2(pct(b.sent-(g+sg), b.sent)), t=now(), note=$("rNote").value.trim();
   await writeAll([
-    ["Setter_Returns", [[t, txt(id), txt(meltId(id)), g, txt(stoneId(id)), sg, ct==null?"":r2(ct), n==null?"":n, r2(b.sent), loss, p, note]]],
+    ["Setter_Returns", [[t, txt(id), txt(meltId(id)), g, txt(stoneId(id)), sg, ct==null?"":r2(ct), n==null?"":n, r2(b.sent), loss, p, note, ...KG.map(k=>rp.o[k]!=null?r2(rp.o[k]):"")]]],   // M:P = gold back per karat pile
     ["Melt_Bags", [[t, txt(meltId(id)), txt(id), "RETURNED", g, 0, note]]],
     ["Scans", [[t, "SETTER RETURN", txt(id), "", txt(meltId(id)), `stone bag ${stoneId(id)}`]]]
   ]);
   msg("rMsg", p>LOSS_FLAG?"warn":"ok", `${esc(id)} back: ${f2(g)} g gold, ${f2(sg)} g stones. Setter loss ${f2(loss)} g (${f2(p)}%)${p>LOSS_FLAG?" is over 1%.":"."}`);
-  ["rGold","rStoneG","rStoneCt","rStoneN","rNote"].forEach(i=>$(i).value="");
+  ["rGold","rStoneG","rStoneCt","rStoneN","rNote"].forEach(i=>$(i).value=""); $("rKg").dataset.bag="";
 });
 
 $("pSave").onclick = () => guarded("pSave","pMsg", async ()=>{
@@ -873,7 +960,70 @@ function makePdf(btn){
     return `<b>${esc(name)}</b> downloaded: ${body.length} pieces · ${f2(tg)} g gross · ${f2(tn)} g net · $${f2(tp)}.`;
   });
 }
+/* ---------- Setter ticket (printed, goes in the bag; the setter writes what he hands back) ---------- */
+let qrLib = null;
+function loadQr(){
+  if(window.qrcode) return Promise.resolve();
+  return qrLib ||= new Promise((ok,no)=>{ const sc=document.createElement("script"); sc.src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"; sc.onload=ok; sc.onerror=()=>{ qrLib=null; no(); }; document.head.appendChild(sc); });
+}
+async function makeTicket(b){
+  if(!b) throw {message:"Bag not found. Tap Refresh and try again."};
+  await loadPdfLib();
+  let qr=null; try{ await loadQr(); const q=qrcode(0,"M"); q.addData(b.id); q.make(); qr=q.createDataURL(6,2); }catch(e){}
+  const kgOf = s => (b.kg && b.kg[s]) || (Object.keys(b.kg||{}).length ? "Not set" : "All");
+  const ex = expectedByKarat(b.skus, kgOf);
+  const lots = [...new Set(b.skus.map(s=>(S.items[s]||{}).lot).filter(Boolean))];
+  const { jsPDF } = window.jspdf, doc = new jsPDF({unit:"pt", format:"letter"}), W = doc.internal.pageSize.getWidth();
+  const navy=[31,56,100], cream=[246,236,212], line=[60,60,60];
+  doc.setFont(undefined,"bold"); doc.setFontSize(12); doc.text("Jupiter Rain, Inc.  ·  Setter ticket", 40, 44);
+  doc.setFontSize(30); doc.text(b.id, 40, 80);
+  doc.setFont(undefined,"normal"); doc.setFontSize(10.5);
+  doc.text(`Sent ${String(b.sentAt||"").slice(0,16)}  ·  ${b.skus.length} pieces${Object.keys(b.kg||{}).length?"  ·  keep each karat pile separate":""}`, 40, 100);
+  if(lots.length) doc.text(doc.splitTextToSize("Lot: "+lots.join(", "), W-180), 40, 115);
+  if(qr) doc.addImage(qr, "PNG", W-130, 28, 90, 90);
+  const blank = "";
+  doc.autoTable({
+    startY: 138,
+    head: [["Karat pile","Pieces","Gross (g)","Expected gold (g)","Fine gold (g)","Gold back (g)\nsetter writes"]],
+    body: ex.keys.map(k=>{ const o=ex.by[k]; return [k, o.n, f2(o.g)+(o.miss?` (+${o.miss}?)`:""), f2(o.net)+(o.netMiss?` (+${o.netMiss}?)`:""), f2(o.fine), blank]; }),
+    foot: [["Total", ex.tot.n, f2(ex.tot.g), f2(ex.tot.net), f2(ex.tot.fine), blank]],
+    theme: "grid", styles:{fontSize:11, cellPadding:{top:9,bottom:9,left:6,right:6}, lineColor:[150,150,150], lineWidth:0.5, textColor:20},
+    headStyles:{fillColor:navy, textColor:255, fontSize:10}, footStyles:{fillColor:cream, textColor:20, fontStyle:"bold"},
+    columnStyles:{0:{fontStyle:"bold"}, 5:{cellWidth:130}}, margin:{left:40,right:40},
+    didParseCell: d=>{ if(d.column.index>=1 && d.column.index<=4) d.cell.styles.halign="right"; }
+  });
+  let y = doc.lastAutoTable.finalY + 26;
+  const wrote = (label, value, yy) => { doc.setFontSize(11); doc.text(label, 40, yy); if(value) { doc.setFont(undefined,"bold"); doc.text(value, 260, yy); doc.setFont(undefined,"normal"); }
+    doc.setDrawColor(...line); doc.setLineWidth(0.8); doc.line(W-220, yy+3, W-40, yy+3); doc.setFontSize(8); doc.setTextColor(120); doc.text("setter writes", W-220, yy+13); doc.setTextColor(0); };
+  wrote("Whole bag weight", `${f2(b.sent)} g ${b.wsrc==="EXPECTED"?"(expected)":"sent"}`, y);
+  wrote("Stone bag weight", ex.tot.miss ? "" : `about ${f2(Math.max(b.sent-ex.tot.net,0))} g`, y+=34);
+  wrote("Stones (carats and count)", "", y+=34);
+  y += 46; doc.setFontSize(11);
+  [["Setter name",40],["Date",250],["Signature",420]].forEach(([t,x])=>{ doc.line(x, y, x+150, y); doc.setFontSize(9); doc.setTextColor(110); doc.text(t, x, y+12); doc.setTextColor(0); });
+  doc.setFontSize(8.5); doc.setTextColor(110);
+  doc.text("Expected gold = Unvault net weight. Keep each karat pile in its own bag and write what comes back for each pile. Stone bag 'about' = whole bag minus expected gold.", 40, y+36, {maxWidth:W-80});
+  doc.setTextColor(0);
+  // page 2 onward: every piece, grouped by karat pile
+  doc.addPage();
+  doc.setFont(undefined,"bold"); doc.setFontSize(13); doc.text(`${b.id} · pieces by karat pile`, 40, 44); doc.setFont(undefined,"normal");
+  const order = ex.keys, rows = [];
+  for(const k of order){ for(const sku of b.skus.filter(x=>kgOf(x)===k)){ const it=S.items[sku]||{};
+    rows.push([k, sku, it.name||"", karatLabel(it.karat), it.gross==null?"MISSING":f2(it.gross), it.net==null?"":f2(it.net)]); } }
+  doc.autoTable({
+    startY: 58, head: [["Pile","SKU","Item","Tested","Gross (g)","Gold (g)"]], body: rows,
+    styles:{fontSize:8.5, cellPadding:3.5, overflow:"linebreak"}, headStyles:{fillColor:navy}, columnStyles:{2:{cellWidth:250}},
+    margin:{left:40,right:40}, didParseCell: d=>{ if(d.column.index>=3) d.cell.styles.halign="right"; },
+    didDrawPage: ()=>{ doc.setFontSize(8); doc.setTextColor(120); doc.text(`${b.id} · page ${doc.internal.getNumberOfPages()}`, W-110, doc.internal.pageSize.getHeight()-20); doc.setTextColor(0); }
+  });
+  saveFile(`${b.id}_setter-ticket.pdf`, doc.output("blob"));
+}
+async function ticketBtn(btn){
+  const id=btn.dataset.batch, t=btn.textContent; btn.disabled=true; btn.textContent="Making ticket…";
+  try{ await makeTicket(S.batches[id]); }catch(e){ msg("globalMsg","bad","Ticket didn't print: "+esc(e&&e.message||e)); window.scrollTo(0,0); }
+  finally{ btn.disabled=false; btn.textContent=t; }
+}
 document.addEventListener("click",e=>{
+  const tk=e.target.closest(".tktBtn"); if(tk) return ticketBtn(tk);
   const c=e.target.closest(".csvBtn"); if(c) return makeCsv(c);
   const p=e.target.closest(".pdfBtn"); if(p) return makePdf(p);
 });
@@ -967,16 +1117,17 @@ document.querySelectorAll("#nav button").forEach(b=>b.onclick=()=>{
 scanBox($("sSku"), v=>addSku(toSlug(v)));
 $("sBatch").addEventListener("change",()=>{ draft.batch=$("sBatch").value.trim(); renderSend(); });
 $("sBatch").addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); draft.batch=$("sBatch").value.trim(); $("sSku").focus(); }});
-$("sChips").addEventListener("click",e=>{ const i=e.target.dataset.i; if(i!=null){ draft.skus.splice(+i,1); renderSend(); }});
+$("sChips").addEventListener("click",e=>{ const i=e.target.dataset.i; if(i!=null){ const [s]=draft.skus.splice(+i,1); if(draft.kg) delete draft.kg[s]; renderSend(); }});
+$("sKg").addEventListener("click",e=>{ const b=e.target.closest("button[data-k]"); if(!b) return; draft.cur=b.dataset.k; msg("sScanMsg","ok",`Scanning the ${draft.cur} pile now.`); renderSend(); $("sSku").focus(); });
 $("sWeight").addEventListener("input",renderSend);
-$("sClear").onclick=()=>{ draft={batch:"",skus:[]}; msg("sScanMsg","",""); renderSend(); };
+$("sClear").onclick=()=>{ draft={batch:"",skus:[],kg:{},cur:""}; msg("sScanMsg","",""); renderSend(); };
 function scanPick(inputId, selId, transform, after){
   scanBox($(inputId), raw=>{ const v=transform(raw); const o=[...$(selId).options].find(o=>o.value===v);
     if(o){ $(selId).value=v; after(); } else { $(inputId).placeholder=`${v} is not waiting here`; } });
 }
 scanPick("rScan","rBatch", v=>v.replace(/-(G|ST)$/,""), calcReturn);
 scanPick("pScan","pBag", v=>/-G$/.test(v)?v:v.replace(/-ST$/,"")+"-G", calcPre);
-$("rBatch").onchange=calcReturn; ["rGold","rStoneG"].forEach(i=>$(i).addEventListener("input",calcReturn));
+$("rBatch").onchange=calcReturn; $("rKg").addEventListener("input",calcReturn); ["rGold","rStoneG"].forEach(i=>$(i).addEventListener("input",calcReturn));
 $("pBag").onchange=calcPre; $("pWeight").addEventListener("input",calcPre);
 $("bBags").addEventListener("change",calcPour); $("bWeight").addEventListener("input",calcPour);
 $("reloadBtn").onclick=()=> load();
