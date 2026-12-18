@@ -301,7 +301,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     var w = where(o)[0];
     if (o.retState === 'shipped') w = 'Returned ' + String(o.retAt || '').slice(5, 10) + (n(o.ret) && n(o.keep) ? ' (' + o.ret + ')' : '') + (o.tracking ? ' \u00b7 ' + o.tracking : '') + (n(o.keep) ? ' \u00b7 ' + o.keep + ' to Sort ' + String(o.sortAt || '').slice(5, 10) : '');
     else if ((o.retState === 'bin' || o.retState === 'urgent') && n(o.keep)) w += ' \u00b7 ' + o.keep + ' went to Sort';
-    if (n(o.diff)) w += ' \u00b7 ' + diffWord(o) + ' vs list' + (o.diffNote ? ': ' + o.diffNote : '') + (o.diffState === 'resolved' ? ' (settled)' : '');
+    if (n(o.diff)) w += ' \u00b7 ' + diffWord(o) + ' vs list' + (o.diffNote ? ': ' + o.diffNote : '');
     return w;
   }
   function printFolderData(day, team, os, closedTxt, win) {
@@ -352,7 +352,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     var tb = $('tabs'); tb.innerHTML = '';
     TABS.filter(function (t) { return !(noRet && t[0] === 'returns'); }).forEach(function (t) {
       var b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', TAB === t[0]);
-      var k = t[0] === 'returns' ? c.returns : t[0] === 'review' ? c.out : t[0] === 'day' ? (D.diffOpen || []).length : null;
+      var k = t[0] === 'returns' ? c.returns : t[0] === 'review' ? c.out : null;
       b.innerHTML = esc(t[1]) + (k ? '<span class="n">' + k + '</span>' : '');
       b.onclick = function () { TAB = t[0]; sessionStorage.setItem('uvb_tab', TAB); note(''); draw(); if (TAB !== 'bags' && TAB !== 'find') boot(); };   // fresh numbers for the checks
       tb.appendChild(b);
@@ -367,9 +367,23 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   }
 
   /* 1 · Team sheets */
+  /* Unvault's "Package split" email (Karan, Dec 18): read every 15 minutes, or now with the button (anyone). */
+  function splitCard() {
+    var m = D.splitMail;
+    var h = '<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Team split from Unvault\u2019s email</h2><button class="btn sm" type="button" id="bSplitNow">Check the split email</button></div>' +
+      '<p class="hint" style="margin-top:6px">After the packages are scanned in, Unvault emails the team split to contact@. The app reads it every 15 minutes and builds each team\u2019s list with every bag\u2019s barcode. Tap the button to read it now.</p>';
+    if (!m) return h + '<p class="hint">No split email read yet.</p></div>';
+    h += '<p style="margin:8px 0 4px"><b>' + esc(m.subject || '') + '</b></p><p class="hint" style="margin:0 0 6px">Read ' + esc(String(m.at || '').slice(5)) + ' \u00b7 ' + esc(nice(m.day)) + ' \u00b7 ' +
+      pill(m.added + ' added', 'ok') + ' ' + (m.moved ? pill(m.moved + ' moved to another team', 'warn') + ' ' : '') + pill(m.same + ' already on the list', 'info') + '</p>';
+    if (m.notes) h += '<div class="msg warn" style="white-space:pre-line">' + esc('Unvault\u2019s note: ' + m.notes) + '</div>';
+    if ((m.kept || []).length) h += '<div class="msg bad"><b>Check these:</b><br>' + m.kept.map(esc).join('<br>') + '</div>';
+    if ((m.notOn || []).length) h += '<p class="hint">On the ' + esc(nice(m.day)) + ' list but not in this email (still unopened): ' + esc(m.notOn.join(', ')) + '</p>';
+    return h + '</div>';
+  }
   function vSheets() {
     var h = '', today = true;   // the server checks dates (order date on the bags; earlier open days first)
     if (!UP.day) UP.day = D.dayStatus !== 'closed' ? D.day : D.today;
+    h += splitCard();
     h += '<div class="card"><h2>Upload a team\u2019s sheet</h2><p class="hint">Choose Unvault\u2019s daily package list PDF: it splits into the team bags by itself. Or pick a team and choose an Excel/CSV file or paste order numbers. Check what it finds before adding. Its orders become that team\u2019s night bag for ' + esc(nice(D.day)) + '.</p>';
     {
       h += '<div class="row" style="margin-bottom:10px"><div class="fld" style="flex:0 0 220px"><label for="upDay">Split date (the date on the PDF list)</label><input type="date" id="upDay" value="' + esc(UP.day) + '" max="' + esc(D.today) + '"></div>' +
@@ -534,7 +548,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       h += '<div class="card"><div class="row">' + scanBox('fId', 'Finished order #', '') +
         '<div class="fld small"><label for="fItems">Exact items</label><input id="fItems" inputmode="numeric"></div>' +
         '<div class="fld small"><label for="fNa">NA items</label><input id="fNa" inputmode="numeric" placeholder="0"></div></div>' +
-        '<div id="fDiffRow" class="msg warn" style="display:none;margin-top:8px"><b id="fDiffTxt"></b><div class="fld" style="margin-top:6px"><label for="fDiff">What is missing or extra? (required)</label><input id="fDiff" placeholder="e.g. 1 ring missing from the bag"></div></div>' +
+        '<div id="fDiffRow" class="msg warn" style="display:none;margin-top:8px"><b id="fDiffTxt"></b><div class="fld" style="margin-top:6px"><label for="fDiff">Note what is missing or extra (optional)</label><input id="fDiff" placeholder="e.g. 1 ring missing from the bag"></div></div>' +
         '<div class="row" style="margin-top:8px"><button class="btn" type="button" id="bFile">File order</button><button class="btn ghost" type="button" id="bFileNa">Whole order is NA</button></div>' +
         '<p class="hint" style="margin-top:8px">NA items go in their own identical order bag (same order #) in the NA folder, which stays out of the safe. The rest stay in the original bag in ' + esc(tn(TEAM)) + '\u2019s folder.</p></div>';
     }
@@ -589,7 +603,6 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   /* 3 · Close the day */
   function vDay() {
     var h = '', closed = D.dayStatus === 'closed';
-    h += diffCard();
     if (D.karan && !closed) h += '<p class="hint" style="text-align:right;margin:0 0 6px"><button class="btn ghost sm" type="button" id="bClear">Remove ' + esc(nice(D.day)) + ' (trial day)</button></p>';
     h += '<div class="card"><h2>Close out ' + esc(nice(D.day)) + '</h2><p class="hint">The day closes when every team\u2019s bag is closed, nothing is out to review, and the night check matches. If it\u2019s still open at 7 PM, Karan gets an alert. The next day\u2019s sheets can\u2019t be uploaded until this day is closed.</p>';
     h += '<div class="tw"><table><thead><tr><th>Team</th><th>Filed</th><th>Unopened</th><th>Status</th></tr></thead><tbody>';
@@ -881,7 +894,6 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       $('fId').addEventListener('change', function () { var o = byId(this.value); $('fItems').placeholder = o && n(o.expItems) ? 'list: ' + o.expItems : 'count'; });
       var file = function (na) { var id = norm($('fId').value); if (!id) { note('Scan or type the order #.', 'bad'); return; }
         var oo = byId(id), exp = oo ? n(oo.expItems) : 0, got = n($('fItems').value), why = $('fDiff') ? $('fDiff').value.trim() : '';
-        if (oo && exp > 0 && got > 0 && got !== exp && !why) { diffRow(); note(id + ': write what is ' + (got < exp ? 'missing' : 'extra') + ' before filing.', 'bad'); $('fDiff').focus(); return; }
         var it = n($('fItems').value), nn = na === 'all' ? it : n($('fNa').value);
         if (!oo) { note(id + ' isn\u2019t on this list.', 'bad'); return; }
         if (oo.day !== D.day || oo.team !== TEAM) { note(id + ' is on the ' + nice(oo.day) + ' ' + tn(oo.team) + ' list. Pick that date and bag at the top.', 'bad'); return; }
@@ -890,7 +902,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         if (it < 1) { note('Count the items in ' + id + ' and type the exact number.', 'bad'); $('fItems').focus(); return; }
         if (nn > it) { note(id + ' has ' + it + ' items, so it can\u2019t have ' + nn + ' NA items.', 'bad'); return; }
         var args = [id, TEAM, $('fItems').value, na === 'all' ? 'all' : $('fNa').value, why];
-        oo.status = 'filed'; oo.items = it; oo.na = nn; oo.filedBy = D.me; if (exp > 0 && it !== exp) { oo.diff = it - exp; oo.diffNote = why; oo.diffState = 'open'; }
+        oo.status = 'filed'; oo.items = it; oo.na = nn; oo.filedBy = D.me; if (exp > 0 && it !== exp) { oo.diff = it - exp; oo.diffNote = why; oo.diffState = ''; }
         PRINT_NA = nn > 0 ? id : '';
         note(id + ' filed: ' + (nn === 0 ? it + ' items in the team bag' : nn === it ? 'whole order (' + it + ') NA, in the NA folder' : (it - nn) + ' in the team bag, ' + nn + ' NA in the NA folder') + (exp > 0 && it !== exp ? ' \u00b7 ' + (it < exp ? (exp - it) + ' missing' : (it - exp) + ' extra') : '') + '. Saving\u2026', 'ok');
         $('fId').value = ''; $('fItems').value = ''; $('fNa').value = ''; if ($('fDiff')) $('fDiff').value = '';
@@ -968,6 +980,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if ($('bRlRead')) $('bRlRead').onclick = rlRead;
     on('[data-sortnow]', function (b) { act(b, 'takeFor', [b.dataset.sortnow, 'sort', '', false]); });
     if ($('bMailNow')) $('bMailNow').onclick = function () { act(this, 'checkReturnsEmail', []); };
+    if ($('bSplitNow')) $('bSplitNow').onclick = function () { act(this, 'checkSplitEmail', []); };
     on('[data-settle]', function (b) { var t = prompt('How was ' + b.dataset.settle + ' settled? (e.g. found it in the box, customer confirmed, told Unvault)'); if (t === null) return; if (!t.trim()) { note('Write how it was settled.', 'bad'); return; } act(b, 'resolveDiff', [b.dataset.settle, t], function (r) { if (DIFFS && r.diffs) DIFFS = r.diffs; }); });
     if ($('bDiffAll')) $('bDiffAll').onclick = function () { run('diffs').then(function (r) { DIFFS = r; draw(); }, function (e) { note(e.message, 'bad'); }); };
     if ($('bRlX')) $('bRlX').onclick = function () { RL = { rows: null, name: '', strict: false, prev: null }; draw(); };

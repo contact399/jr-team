@@ -188,11 +188,10 @@ var MOD_UVB = (function () {
     var allBags = read_('Bags'), days = read_('Days').filter(function (x) { return allBags.some(function (b) { return b.day === x.day; }); })
       .map(function (x) { var bs = allBags.filter(function (b) { return b.day === x.day; }); return { day: x.day, status: x.status === 'closed' ? 'closed' : 'open', open: bs.filter(function (b) { return b.status !== 'closed'; }).length }; })
       .sort(function (p, q) { return (p.status === q.status ? 0 : p.status === 'open' ? -1 : 1) || (p.day < q.day ? 1 : -1); }).slice(0, 30);
-    var dOpen = diffs().open.map(function (o) { return { id: o.id, day: o.day, team: o.team, customer: o.customer, expItems: o.expItems, items: o.items, diff: o.diff, diffNote: o.diffNote, diffBy: o.diffBy, diffAt: o.diffAt }; });
     var cm = {}, have = {}; list.forEach(function (o) { if (!o.code) have[o.id] = 1; });   // known barcodes for this page's orders: decoded on the phone, no server trip
     var allc = codes_(); Object.keys(allc).forEach(function (c) { if (have[allc[c]]) cm[c] = allc[c]; });
-    var rm = null; try { rm = JSON.parse(PropertiesService.getScriptProperties().getProperty('uvb.retMailLast') || 'null'); } catch (e) {}
-    return { me: me_(), karan: karan_(), today: today, day: day, blocked: false, openDays: od, days: days, diffOpen: dOpen, retMail: rm, codeMap: cm, dayStatus: d ? d.status : 'open',
+    var rm = null, sm = null; try { rm = JSON.parse(PropertiesService.getScriptProperties().getProperty('uvb.retMailLast') || 'null'); sm = JSON.parse(PropertiesService.getScriptProperties().getProperty('uvb.splitLast') || 'null'); } catch (e) {}
+    return { me: me_(), karan: karan_(), today: today, day: day, blocked: false, openDays: od, days: days, diffOpen: [], retMail: rm, splitMail: sm, codeMap: cm, dayStatus: d ? d.status : 'open',
              dayClosedAt: d ? d.closedAt : '', bags: bags, orders: list, teams: TEAMS,
              night: nightRows_().map(function (r) { return { key: r.key, label: r.label }; }) };   // places to count tonight (no numbers: a blind count)
   }
@@ -379,13 +378,13 @@ var MOD_UVB = (function () {
       if (it < 1) throw new Error('Count the items in ' + o.id + ' and type the exact number.');
       if (n < 0 || n > it) throw new Error(o.id + ' has ' + it + ' items, so it can\u2019t have ' + n + ' NA items.');
       var exp = num_(o.expItems, 0), dn = exp > 0 ? it - exp : 0, why = String(diffNote || '').trim().slice(0, 200);
-      if (dn && !why) throw new Error(o.id + ': Unvault\u2019s list says ' + exp + ', you counted ' + it + ' (' + diffWord_(dn) + '). Write what is ' + (dn < 0 ? 'missing' : 'extra') + ' before filing.');
+      // A count different from Unvault's list is only noted (Karan, Dec 18): the note is optional, no alert, nothing to settle.
       o.items = it; o.na = n; o.status = 'filed'; o.filedAt = stamp_(); o.filedBy = me_();
-      if (dn) { o.diff = dn; o.diffNote = why; o.diffState = 'open'; o.diffBy = me_(); o.diffAt = o.filedAt; o.diffFix = ''; }
+      if (dn) { o.diff = dn; o.diffNote = why; o.diffState = ''; o.diffBy = me_(); o.diffAt = o.filedAt; o.diffFix = ''; }
       else { o.diff = ''; o.diffNote = ''; o.diffState = ''; o.diffBy = ''; o.diffAt = ''; o.diffFix = ''; }
       put_('Orders', o);
       var diff = dn ? ' \u00b7 ' + diffWord_(dn) + ' vs Unvault\u2019s list of ' + exp : '';
-      if (dn) { log_(o.id, dn < 0 ? 'Items missing' : 'Extra items', 'Unvault list ' + exp + ', counted ' + it + ': ' + why); diffAlert_(o, exp); }
+      if (dn) { log_(o.id, dn < 0 ? 'Items missing' : 'Extra items', 'Unvault list ' + exp + ', counted ' + it + (why ? ': ' + why : '')); }
       var where = n === 0 ? it + ' items in the team bag' : n === it ? 'whole order (' + it + ') NA, in the NA folder' : (it - n) + ' in the team bag, ' + n + ' NA in its own bag in the NA folder';
       log_(o.id, 'Filed', tn_(team) + ': ' + where + diff);
       return after_(o.id + ' filed: ' + where + diff + '.', { printNa: n > 0 ? o.id : '' });
@@ -718,6 +717,93 @@ var MOD_UVB = (function () {
     var r = returnsEmail(false);
     return after_(r.length ? r.map(function (o) { return o.subject + ': ' + o.marked + ' marked returned' + (o.missing.length ? ', ' + o.missing.length + ' not on any team sheet' : ''); }).join(' \u00b7 ') : 'No new Returns Completed email.');
   }
+  /* ---------- Unvault's "Package split" email (to contact@, after the packages are scanned in): the day's team lists, with
+     each bag's long order ID. Read on a timer and from the "Check the split email" button (Karan, Dec 18). The newest email wins
+     for orders not filed yet; filed orders and other days never move. */
+  function splitDay_(subject, when) {
+    var m = /(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2})\b/i.exec(String(subject || '').replace(/^.*?split/i, ''));
+    if (!m) return '';
+    var mo = 'janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(m[1].slice(0, 3).toLowerCase()) / 3 + 1, d = when || new Date();
+    var ymd = Utilities.formatDate(d, TZ, 'yyyy-MM-dd').split('-'), y = Number(ymd[0]), cm = Number(ymd[1]);
+    if (mo > cm + 6) y--;                                  // a December list read in January
+    return y + '-' + ('0' + mo).slice(-2) + '-' + ('0' + m[2]).slice(-2);
+  }
+  function splitRows_(html) {
+    var dec = function (t) { return String(t).replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&rsquo;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&ndash;|&#8211;/g, '\u2013').replace(/\s+/g, ' ').trim(); };
+    var src = String(html || ''), rows = [], team = '', head = null, c = {}, re = /<tr[\s\S]*?<\/tr>|Team\s+([A-D])\s*(?:[\u2013\-:\u00b7]|&ndash;|&#8211;)/gi, m, first = -1;
+    while ((m = re.exec(src))) {
+      if (m[1]) { team = m[1].toUpperCase(); head = null; if (first < 0) first = m.index; continue; }
+      var cells = (m[0].match(/<t[dh][\s\S]*?<\/t[dh]>/gi) || []).map(dec);
+      var l = cells.map(function (x) { return x.toLowerCase(); });
+      var oc = l.findIndex(function (x) { return /order\s*(#|no|number)/.test(x) && !/long/.test(x); });
+      if (oc >= 0) { head = l; c = { o: oc, l: l.findIndex(function (x) { return /long|barcode/.test(x); }), c: l.findIndex(function (x) { return /customer|name/.test(x); }),
+                                    i: l.findIndex(function (x) { return /^(items?|pcs|pieces|qty)\b/.test(x); }) }; continue; }
+      if (!head || !team) continue;
+      var id = norm_(cells[c.o]); if (!id || !/^[A-Z0-9]{4,10}$/.test(id)) continue;
+      var code = c.l >= 0 ? cells[c.l] : (cells.filter(function (x) { return isCode_(x); })[0] || '');
+      rows.push({ id: id, team: team, code: isCode_(code) ? code_(code) : '', customer: c.c >= 0 ? cells[c.c] : '', items: c.i >= 0 ? cells[c.i] : '' });
+    }
+    var intro = first > 0 ? src.slice(0, first).replace(/<\/(div|p|tr|h\d)>|<br\s*\/?>/gi, '\u0001').split('\u0001').map(dec).filter(function (x) { return x; }) : [];
+    if (intro.length && /package split/i.test(intro[0])) intro.shift();          // the title line
+    intro = intro.join('\n');
+    return { rows: rows, notes: intro };
+  }
+  /** One split email onto its day. Called inside the lock. */
+  function applySplit_(day, rows) {
+    var r = { day: day, added: 0, moved: 0, same: 0, codes: 0, kept: [], notOn: [] };
+    var d = dayRow_(day);
+    if (d && d.status === 'closed') { r.kept.push(md_(day) + ' is already closed, so nothing was changed.'); return r; }
+    ensureDay_(day);
+    var seen = {}, codeOwner = {}; read_('Orders').forEach(function (o) { if (o.code) codeOwner[o.code] = o.id; });
+    rows.forEach(function (x) {
+      if (seen[x.id]) return; seen[x.id] = 1;
+      var o = find_(x.id), b = bag_(day, x.team);
+      if (!o) {
+        if (b && b.status === 'closed') { r.kept.push(x.id + ' not added: ' + tn_(x.team) + '\u2019s bag is closed'); return; }
+        addTeam_(x.team, [{ id: x.id, customer: x.customer, items: x.items }], day); r.added++; o = find_(x.id);
+      } else if (o.day !== day) { r.kept.push(x.id + ' is on the ' + md_(o.day) + ' ' + tn_(o.team) + ' list: it stays there'); }
+      else if (o.team === x.team) r.same++;
+      else if (o.status === 'unopened' && !o.outWhy && !(b && b.status === 'closed')) {
+        if (!b) put_('Bags', { day: day, team: x.team, status: 'open' });
+        log_(o.id, 'Moved by split email', md_(day) + ' ' + tn_(o.team) + ' \u2192 ' + tn_(x.team)); o.team = x.team; put_('Orders', o); r.moved++;
+      } else r.kept.push(x.id + ' stays on ' + tn_(o.team) + ' (' + (o.status === 'filed' ? 'already filed' : o.outWhy ? 'out to review' : 'bag closed') + '); the email says ' + tn_(x.team));
+      if (!o || o.day !== day) return;
+      var ch = false;
+      if (x.code && !o.code) { if (codeOwner[x.code] && codeOwner[x.code] !== o.id) r.kept.push(o.id + ': its bag barcode is already on ' + codeOwner[x.code]); else { o.code = x.code; codeOwner[x.code] = o.id; r.codes++; ch = true; } }
+      if (o.status === 'unopened') {
+        if (x.customer && !o.customer) { o.customer = String(x.customer).slice(0, 60); ch = true; }
+        var it = num_(x.items, ''); if (it !== '' && it > 0 && !num_(o.expItems, 0)) { o.expItems = it; o.items = it; ch = true; }
+      }
+      if (ch) put_('Orders', o);
+    });
+    read_('Orders').forEach(function (o) { if (o.day === day && o.team !== 'L' && !seen[o.id] && o.status === 'unopened') r.notOn.push(o.id); });
+    log_('', 'Split email read', md_(day) + ': ' + r.added + ' added, ' + r.moved + ' moved, ' + r.same + ' already there, ' + r.kept.length + ' to check');
+    return r;
+  }
+  function splitEmail(force) {
+    if (typeof GmailApp === 'undefined') throw new Error('Gmail isn\u2019t connected to the app yet.');
+    var P = PropertiesService.getScriptProperties(), seen = JSON.parse(P.getProperty('uvb.splitMail') || '[]'), msgs = [], out = [];
+    GmailApp.search('from:jupiterrain@unvault.co subject:"Package split" newer_than:3d').forEach(function (th) {
+      th.getMessages().forEach(function (m) { if (/Package split/i.test(m.getSubject()) && (force || seen.indexOf(m.getId()) < 0)) msgs.push(m); });
+    });
+    msgs.sort(function (a, b) { return a.getDate() - b.getDate(); });       // oldest first, so the newest email wins
+    msgs.forEach(function (m) {
+      var day = splitDay_(m.getSubject(), m.getDate()), p = splitRows_(m.getBody()), r;
+      if (!day || !p.rows.length) r = { day: day, added: 0, moved: 0, same: 0, codes: 0, kept: ['Couldn\u2019t read a team list in this email.'], notOn: [] };
+      else r = lock_(function () { return applySplit_(day, p.rows); });
+      r.subject = m.getSubject(); r.at = stamp_(); r.rows = p.rows.length; r.notes = String(p.notes || '').trim().slice(0, 600);
+      out.push(r); if (seen.indexOf(m.getId()) < 0) seen.push(m.getId());
+    });
+    P.setProperty('uvb.splitMail', JSON.stringify(seen.slice(-60)));
+    if (out.length) P.setProperty('uvb.splitLast', JSON.stringify(out[out.length - 1]));
+    return out;
+  }
+  /** "Check the split email" button (Karan, DD, Leo). */
+  function checkSplitEmail() {
+    var r = splitEmail(false);
+    if (r.length) _pick = r[r.length - 1].day;
+    return after_(r.length ? r.map(function (o) { return md_(o.day) + ' split: ' + o.added + ' added, ' + o.moved + ' moved to another team, ' + o.same + ' already on the list' + (o.kept.length ? ', ' + o.kept.length + ' to check' : ''); }).join(' \u00b7 ') + '.' : 'No new split email from Unvault.');
+  }
   /** Saturday: every order in the bin marked shipped at once. */
   /** Take a bag out of its closed folder and record where it went (Karan, Dec 17: no customer-decision tracking here).
    *  dest: 'return' (all back), 'sort' (all to Sort) or 'split' (nBack go back, the rest to Sort). NA items always go back. */
@@ -867,7 +953,7 @@ var MOD_UVB = (function () {
     return body;
   }
 
-  return { boot: boot, find: find, checkReturnsEmail: checkReturnsEmail, _returnsEmail: returnsEmail, _retRows: returnsEmailRows_, diffs: diffs, resolveDiff: resolveDiff, markReturned: markReturned, addLate: addLate, lateInfo: lateInfo, lateToTeam: lateToTeam, findMany: findMany, clearDay: clearDay, _pickDay: pickDay, linkCode: linkCode, importCodes: importCodes, takeFor: takeFor, undoTake: undoTake, moveDay: moveDay, shipAll: shipAll, folders: folders, folder: folder, outs: outs, reviewLog: reviewLog, upload: upload, uploadAll: uploadAll, removeOrder: removeOrder, assignCarry: assignCarry, fileOrder: fileOrder, unfile: unfile,
+  return { boot: boot, find: find, checkReturnsEmail: checkReturnsEmail, _returnsEmail: returnsEmail, checkSplitEmail: checkSplitEmail, _splitEmail: splitEmail, _splitRows: splitRows_, _retRows: returnsEmailRows_, diffs: diffs, resolveDiff: resolveDiff, markReturned: markReturned, addLate: addLate, lateInfo: lateInfo, lateToTeam: lateToTeam, findMany: findMany, clearDay: clearDay, _pickDay: pickDay, linkCode: linkCode, importCodes: importCodes, takeFor: takeFor, undoTake: undoTake, moveDay: moveDay, shipAll: shipAll, folders: folders, folder: folder, outs: outs, reviewLog: reviewLog, upload: upload, uploadAll: uploadAll, removeOrder: removeOrder, assignCarry: assignCarry, fileOrder: fileOrder, unfile: unfile,
            takeOut: takeOut, backIn: backIn, closeBag: closeBag, noOrders: noOrders, reopenBag: reopenBag, closeDay: closeDay,
            decide: decide, setUrgent: setUrgent, pullReturn: pullReturn, shipped: shipped, scanOut: scanOut, toSort: toSort,
            _norm: norm_, _night: nightCheck, _ss: ss_, _who: WHO };
@@ -875,7 +961,7 @@ var MOD_UVB = (function () {
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_UVB_MOD_ = { who: MOD_UVB._who,
-  pub: ['boot', 'find', 'checkReturnsEmail', 'diffs', 'resolveDiff', 'markReturned', 'addLate', 'lateInfo', 'lateToTeam', 'findMany', 'clearDay', 'linkCode', 'importCodes', 'takeFor', 'undoTake', 'moveDay', 'shipAll', 'folders', 'folder', 'outs', 'reviewLog', 'upload', 'uploadAll', 'removeOrder', 'assignCarry', 'fileOrder', 'unfile', 'takeOut', 'backIn', 'closeBag', 'noOrders', 'reopenBag',
+  pub: ['boot', 'find', 'checkReturnsEmail', 'checkSplitEmail', 'diffs', 'resolveDiff', 'markReturned', 'addLate', 'lateInfo', 'lateToTeam', 'findMany', 'clearDay', 'linkCode', 'importCodes', 'takeFor', 'undoTake', 'moveDay', 'shipAll', 'folders', 'folder', 'outs', 'reviewLog', 'upload', 'uploadAll', 'removeOrder', 'assignCarry', 'fileOrder', 'unfile', 'takeOut', 'backIn', 'closeBag', 'noOrders', 'reopenBag',
         'closeDay', 'decide', 'setUrgent', 'pullReturn', 'shipped', 'scanOut', 'toSort'] };
 JR_MODS.uvbags = JR_UVB_MOD_;
 var JR_route_before_uvb_ = JR_route_;
@@ -919,6 +1005,21 @@ function uvbSetupReturns() {
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'uvbReturnsEmail') ScriptApp.deleteTrigger(t); });
   [20, 23].forEach(function (h) { ScriptApp.newTrigger('uvbReturnsEmail').timeBased().atHour(h).nearMinute(5).everyDays(1).inTimezone('America/New_York').create(); });
   Logger.log('Returns email: ' + JSON.stringify(r));
+}
+/** Every 15 minutes, 7 AM to 10 PM New York time: read Unvault's "Package split" email and build the day's team lists. */
+function uvbSplitEmail() {
+  var h = Number(Utilities.formatDate(new Date(), 'America/New_York', 'H')); if (h < 7 || h >= 22) return;
+  JR__name = 'Split email'; try { MOD_UVB._splitEmail(false); } catch (e) { Logger.log('Unvault split email: ' + e.message); }
+}
+/** Run once from the editor: split emails already in the inbox are skipped (their lists are in already); new ones are read every 15 minutes. */
+function uvbSetupSplit() {
+  var ids = []; GmailApp.search('from:jupiterrain@unvault.co subject:"Package split" newer_than:3d').forEach(function (th) { th.getMessages().forEach(function (m) { ids.push(m.getId()); }); });
+  var P = PropertiesService.getScriptProperties(), seen = JSON.parse(P.getProperty('uvb.splitMail') || '[]');
+  ids.forEach(function (i) { if (seen.indexOf(i) < 0) seen.push(i); }); P.setProperty('uvb.splitMail', JSON.stringify(seen.slice(-60)));
+  var r = ids.length + ' earlier split emails skipped';
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'uvbSplitEmail') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('uvbSplitEmail').timeBased().everyMinutes(15).create();
+  Logger.log('Split email: ' + JSON.stringify(r));
 }
 /** Run once from the editor after adding this file. */
 function uvbSetup() {
