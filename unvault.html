@@ -137,6 +137,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function where(o) {
     if (o.status === 'unopened') return [o.day < D.day ? 'Unopened box · from ' + nice(o.day) : 'Unopened box', 'warn'];
     if (o.outWhy) return ['Out: ' + o.outWhy + ' · ' + o.outBy, 'bad'];
+    if (o.retState === 'shipped' && n(o.keep) > 0 && o.sortState === 'folder') return [(n(o.ret) + n(o.na)) + ' returned ' + String(o.retAt || '').slice(5, 10) + ' · ' + o.keep + ' still in folder' + (D.karan ? ' for Sort' : ', waiting for Karan to take out to Sort'), 'warn'];
     if (o.retState === 'shipped') return ['Returned' + (o.tracking ? ' · ' + o.tracking : ''), 'ok'];
     if (o.retState === 'urgent') return ['Urgent: ship today', 'bad'];
     if (o.retState === 'bin') return ['In Saturday return bin', 'ok'];
@@ -228,7 +229,17 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     }).catch(function (e) { say('Couldn\u2019t load it: ' + (e && e.message || e)); });
   }
   function tn(t) { return t === 'L' ? 'Late' : 'Team ' + t; }
-  function byCode(c) { return (D.orders || []).filter(function (o) { return o.code === c; })[0] || null; }
+  function byCode(c) { var o = (D.orders || []).filter(function (x) { return x.code === c; })[0]; if (o) return o; var id = D.codeMap && D.codeMap[c]; return id ? byId(id) : null; }
+  /* Saves that don't need to wait: the page updates now and the server catches up in order. A refusal shows and reloads the page. */
+  var BG = Promise.resolve(), BGN = 0;
+  function bg(f, a) {
+    BGN++;
+    BG = BG.then(function () { return run(f, a); }).then(function (r) {
+      BGN--; if (r && r.conflicts && r.conflicts.length) note(r.msg, 'warn');
+      if (!BGN && r && r.orders) { D = r; if (!document.activeElement || !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) draw(); }
+    }, function (e) { BGN--; note(e.message + ' (not saved, page reloaded)', 'bad'); boot(); });
+    return BG;
+  }
   /* A bag's barcode holds Unvault's long ID, not the order #: linked once, then every scan finds the order. */
   function linkDialog(code, then) {
     var dlg = $('dLink'), cands = (D.orders || []).filter(function (o) { return !o.code && !o.done; })
@@ -239,9 +250,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     $('bLkX').onclick = function () { dlg.close(); };
     $('bLkGo').onclick = function () {
       var id = norm($('lkId').value); if (!id) { $('lkMsg').textContent = 'Type or pick the order # on this bag.'; return; }
-      var b = this; b.disabled = true;
-      run('linkCode', [code, id]).then(function (r) { b.disabled = false; dlg.close(); D = r; note(r.msg); draw(); then(r.linked); },
-        function (e) { b.disabled = false; $('lkMsg').textContent = e.message; });
+      var o = byId(id); if (!o) { $('lkMsg').textContent = id + ' isn\u2019t on any team sheet.'; return; }
+      o.code = code; dlg.close(); note(id + ' linked to this bag.'); bg('linkCode', [code, id]); then(id);
     };
   }
   function wireScan(id, fn, rawCodes) {
@@ -760,7 +770,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   }
   function vReturns() {
     var urg = D.orders.filter(function (o) { return o.retState === 'urgent'; }), bin = D.orders.filter(function (o) { return o.retState === 'bin'; });
-    var h = retListCard() + '<div class="card"><h2>Take an order out of its folder</h2><p class="hint">Scan the bag, then tap where the whole order goes. Returns wait in the Saturday bin (or ship today if urgent). Scan a bag in the bin again to mark it shipped.</p><div class="row">' + scanBox('rId', 'Scan the bag', 'Go') + '</div>';
+    var rm = D.retMail, mail = '<div class="card"><h2>Returns email</h2><p style="margin:0">' + (rm ? esc(rm.subject) + '<br>Read ' + esc(String(rm.at).slice(5, 16)) + ': ' + rm.orders + ' orders, ' + rm.marked + ' marked returned' + (D.karan && rm.missing ? ', ' + rm.missing + ' not on any team sheet' : '') + (D.karan && rm.check ? ', ' + rm.check + ' to check' : '') + '.' : 'Not read yet. The app reads Unvault\u2019s Returns Completed email every evening at 8 PM and 11 PM.') + '</p>' +
+      (D.karan ? '<p style="margin-top:8px"><button class="btn ghost sm" type="button" id="bMailNow">Check the email now</button></p>' : '') + '</div>';
+    var h = mail + retListCard() + '<div class="card"><h2>Take an order out of its folder</h2><p class="hint">Scan the bag, then tap where the whole order goes. Returns wait in the Saturday bin (or ship today if urgent). Scan a bag in the bin again to mark it shipped.</p><div class="row">' + scanBox('rId', 'Scan the bag', 'Go') + '</div>';
     var o = RT.id ? byId(RT.id) : null;
     if (o) {
       var head = '<div style="margin-top:12px"><b style="font-size:18px">' + esc(o.id) + '</b>' + (o.customer ? ' \u00b7 ' + esc(o.customer) : '') +
@@ -768,6 +780,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       if (o.retState === 'bin' || o.retState === 'urgent') {
         h += head + '<p style="margin:8px 0">' + pill(o.retState === 'urgent' ? 'Urgent: ship today' : 'In the Saturday bin', o.retState === 'urgent' ? 'bad' : 'ok') + '</p>' +
           '<div class="row"><div class="fld"><label for="rTrk">Tracking # (optional)</label><input id="rTrk"></div><button class="btn" type="button" id="bRtShip" style="min-height:48px">Mark shipped</button></div>';
+      } else if (o.retState === 'shipped' && n(o.keep) > 0 && o.sortState === 'folder') {
+        h += head + '<p style="margin:8px 0">' + pill(where(o)[0], 'warn') + '</p>' + (D.karan && !o.outWhy ? '<button class="btn" type="button" data-take="sort" style="min-height:56px;width:100%;font-size:17px;background:var(--ok);border-color:var(--ok)">Rest to Sort (' + esc(o.keep) + ' item' + (n(o.keep) === 1 ? '' : 's') + ')</button>' : '<p class="hint">Leave it in the folder.</p>');
       } else if (o.retState === 'shipped' || o.sortState !== 'folder') {
         h += head + '<p style="margin:8px 0">' + pill(where(o)[0], 'ok') + '</p>';
       } else if (takeBlock(o)) {
@@ -776,14 +790,20 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         var all = base(o) === 0;
         h += head + '<div class="row" style="margin-top:10px;gap:10px">' +
           '<button class="btn" type="button" data-take="return" style="min-height:64px;flex:1 1 200px;font-size:17px;background:var(--bad);border-color:var(--bad)">All back to customer</button>' +
-          (all ? '' : '<button class="btn" type="button" data-take="sort" style="min-height:64px;flex:1 1 200px;font-size:17px;background:var(--ok);border-color:var(--ok)">All to Sort (accepted)</button>') + '</div>' +
-          (base(o) > 1 ? '<div class="row" style="margin-top:10px;align-items:flex-end;gap:10px"><div class="fld small" style="flex:0 0 220px"><label for="rBack">Part accepted, part returned: how many go back?</label><input id="rBack" inputmode="numeric" placeholder="1 to ' + (base(o) - 1) + ' of ' + base(o) + '"></div>' +
+          (all || !D.karan ? '' : '<button class="btn" type="button" data-take="sort" style="min-height:64px;flex:1 1 200px;font-size:17px;background:var(--ok);border-color:var(--ok)">All to Sort (accepted)</button>') + '</div>' +
+          (base(o) > 1 && D.karan ? '<div class="row" style="margin-top:10px;align-items:flex-end;gap:10px"><div class="fld small" style="flex:0 0 220px"><label for="rBack">Part accepted, part returned: how many go back?</label><input id="rBack" inputmode="numeric" placeholder="1 to ' + (base(o) - 1) + ' of ' + base(o) + '"></div>' +
             '<button class="btn ghost" type="button" data-take="split" style="min-height:48px">Split: rest to Sort</button></div>' : '') +
           '<label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:15px;color:var(--ink)"><input type="checkbox" id="rUrg" style="width:22px;min-height:22px"' + (RT.urg ? ' checked' : '') + '> Urgent return (ships today)</label>' +
           (n(o.na) ? '<p class="hint" style="margin-top:6px">Its NA bag always goes back: take it from the NA folder too.</p>' : '');
       }
     }
     h += '</div>';
+    var wait = D.orders.filter(function (x) { return x.status === 'filed' && x.bagClosed && !x.outWhy && x.sortState === 'folder' && ((x.retState === 'shipped' && n(x.keep) > 0) || (!x.retState && base(x) > 0)); })
+      .sort(function (a, c) { return (a.retState ? 0 : 1) - (c.retState ? 0 : 1) || (a.day < c.day ? -1 : 1); });
+    if (D.karan) h += '<div class="card"><h2>Waiting in folders for Sort (' + wait.length + ')</h2><p class="hint">Only your login sees these buttons. Orders with a return come first.</p>' + (wait.length ? '<div class="tw"><table><tbody>' + wait.map(function (x) {
+        var part = x.retState === 'shipped';
+        return '<tr><td class="id">' + esc(x.id) + cust(x) + '</td><td>' + esc(nice(x.day)) + ' \u00b7 ' + esc(tn(x.team)) + '<div class="cu">' + (part ? esc(x.keep) + ' item' + (n(x.keep) === 1 ? '' : 's') + ' \u00b7 ' + (n(x.ret) + n(x.na)) + ' returned ' + esc(String(x.retAt || '').slice(5, 10)) : esc(base(x)) + ' item' + (base(x) === 1 ? '' : 's') + ' \u00b7 nothing returned') + '</div></td>' +
+          '<td><button class="btn ghost sm" type="button" data-sortnow="' + esc(x.id) + '">' + (part ? 'Rest to Sort' : 'All to Sort') + '</button></td></tr>'; }).join('') + '</tbody></table></div>' : '<p class="empty">Nothing waiting.</p>') + '</div>';
     var row = function (x, btn) { return '<tr><td class="id">' + esc(x.id) + cust(x) + '</td><td>' + esc(nice(x.day)) + ' \u00b7 ' + esc(tn(x.team)) + '<div class="cu">' + esc((n(x.ret) ? x.ret + ' back' : '') + (n(x.ret) && n(x.na) ? ' + ' : '') + (n(x.na) ? x.na + ' NA' : '') + (n(x.keep) ? ' \u00b7 ' + x.keep + ' went to Sort' : '')) + ' \u00b7 out ' + esc(String(x.retAt || '').slice(5)) + ' ' + esc(x.retBy || '') + '</div></td><td><div class="acts">' + btn(x) + '</div></td></tr>'; };
     var ship = function (y) { return '<button class="btn ghost sm" type="button" data-shipq="' + esc(y.id) + '">Shipped\u2026</button><button class="btn ghost sm" type="button" data-undo="' + esc(y.id) + '">Undo</button>'; };
     if (urg.length) h += '<div class="sec">Urgent: ship today (' + urg.length + ')</div><div class="tw"><table><tbody>' + urg.map(function (x) { return row(x, ship); }).join('') + '</tbody></table></div>';
@@ -836,7 +856,19 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       var file = function (na) { var id = norm($('fId').value); if (!id) { note('Scan or type the order #.', 'bad'); return; }
         var oo = byId(id), exp = oo ? n(oo.expItems) : 0, got = n($('fItems').value), why = $('fDiff') ? $('fDiff').value.trim() : '';
         if (oo && exp > 0 && got > 0 && got !== exp && !why) { diffRow(); note(id + ': write what is ' + (got < exp ? 'missing' : 'extra') + ' before filing.', 'bad'); $('fDiff').focus(); return; }
-        act(na === 'all' ? $('bFileNa') : $('bFile'), 'fileOrder', [id, TEAM, $('fItems').value, na === 'all' ? 'all' : $('fNa').value, why], function (r) { if (!r.printNa) PRINT_NA = ''; }); };
+        var it = n($('fItems').value), nn = na === 'all' ? it : n($('fNa').value);
+        if (!oo) { note(id + ' isn\u2019t on this list.', 'bad'); return; }
+        if (oo.day !== D.day || oo.team !== TEAM) { note(id + ' is on the ' + nice(oo.day) + ' ' + tn(oo.team) + ' list. Pick that date and bag at the top.', 'bad'); return; }
+        if (oo.status === 'filed') { note(id + ' is already filed.', 'bad'); return; }
+        if (bag(TEAM) && bag(TEAM).status === 'closed') { note(tn(TEAM) + '\u2019s bag is closed.', 'bad'); return; }
+        if (it < 1) { note('Count the items in ' + id + ' and type the exact number.', 'bad'); $('fItems').focus(); return; }
+        if (nn > it) { note(id + ' has ' + it + ' items, so it can\u2019t have ' + nn + ' NA items.', 'bad'); return; }
+        var args = [id, TEAM, $('fItems').value, na === 'all' ? 'all' : $('fNa').value, why];
+        oo.status = 'filed'; oo.items = it; oo.na = nn; oo.filedBy = D.me; if (exp > 0 && it !== exp) { oo.diff = it - exp; oo.diffNote = why; oo.diffState = 'open'; }
+        PRINT_NA = nn > 0 ? id : '';
+        note(id + ' filed: ' + (nn === 0 ? it + ' items in the team bag' : nn === it ? 'whole order (' + it + ') NA, in the NA folder' : (it - nn) + ' in the team bag, ' + nn + ' NA in the NA folder') + (exp > 0 && it !== exp ? ' \u00b7 ' + (it < exp ? (exp - it) + ' missing' : (it - exp) + ' extra') : '') + '. Saving\u2026', 'ok');
+        $('fId').value = ''; $('fItems').value = ''; $('fNa').value = ''; if ($('fDiff')) $('fDiff').value = '';
+        draw(); bg('fileOrder', args).then(function () { if (!BGN && /Saving/.test(($('note') || {}).textContent || '')) note(id + ' saved.', 'ok'); }); };
       var diffRow = function () { var oo = byId(norm($('fId').value)), exp = oo ? n(oo.expItems) : 0, got = n($('fItems').value), d = got - exp, show = !!(oo && exp > 0 && got > 0 && d);
         $('fDiffRow').style.display = show ? '' : 'none'; if (show) $('fDiffTxt').textContent = oo.id + ': Unvault\u2019s list says ' + exp + ', you counted ' + got + ' \u2192 ' + (d < 0 ? (-d) + ' missing' : d + ' extra') + '.'; };
       $('fItems').addEventListener('input', diffRow); $('fId').addEventListener('change', diffRow);
@@ -902,6 +934,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       });
     }
     if ($('bRlRead')) $('bRlRead').onclick = rlRead;
+    on('[data-sortnow]', function (b) { act(b, 'takeFor', [b.dataset.sortnow, 'sort', '', false]); });
+    if ($('bMailNow')) $('bMailNow').onclick = function () { act(this, 'checkReturnsEmail', []); };
     on('[data-settle]', function (b) { var t = prompt('How was ' + b.dataset.settle + ' settled? (e.g. found it in the box, customer confirmed, told Unvault)'); if (t === null) return; if (!t.trim()) { note('Write how it was settled.', 'bad'); return; } act(b, 'resolveDiff', [b.dataset.settle, t], function (r) { if (DIFFS && r.diffs) DIFFS = r.diffs; }); });
     if ($('bDiffAll')) $('bDiffAll').onclick = function () { run('diffs').then(function (r) { DIFFS = r; draw(); }, function (e) { note(e.message, 'bad'); }); };
     if ($('bRlX')) $('bRlX').onclick = function () { RL = { rows: null, name: '', strict: false, prev: null }; draw(); };
