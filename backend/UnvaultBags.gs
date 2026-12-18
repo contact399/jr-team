@@ -25,7 +25,8 @@ var MOD_UVB = (function () {
     Orders: ['id', 'day', 'team', 'status', 'items', 'na', 'outWhy', 'outBy', 'outAt', 'decision', 'keep', 'ret', 'urgent',
              'retState', 'retAt', 'retBy', 'tracking', 'sortState', 'sortAt', 'sortBy', 'filedAt', 'filedBy', 'added', 'note',
              'customer', 'kit', 'expItems', 'pkgNote',   // from Unvault's daily package list (PDF)
-             'code'],                                    // the bag's barcode (Unvault's long ID), linked on first scan
+             'code',                                     // the bag's barcode (Unvault's long ID), linked on first scan
+             'diff', 'diffNote', 'diffState', 'diffBy', 'diffAt', 'diffFix'],   // items missing (-) or extra (+) vs Unvault's list, and how it was settled
     Bags: ['day', 'team', 'status', 'closedAt', 'closedBy', 'noOrders'],
     Days: ['day', 'status', 'closedAt', 'closedBy', 'boxes', 'naBags'],
     Log: ['at', 'who', 'order', 'action', 'detail'],
@@ -187,7 +188,8 @@ var MOD_UVB = (function () {
     var allBags = read_('Bags'), days = read_('Days').filter(function (x) { return allBags.some(function (b) { return b.day === x.day; }); })
       .map(function (x) { var bs = allBags.filter(function (b) { return b.day === x.day; }); return { day: x.day, status: x.status === 'closed' ? 'closed' : 'open', open: bs.filter(function (b) { return b.status !== 'closed'; }).length }; })
       .sort(function (p, q) { return (p.status === q.status ? 0 : p.status === 'open' ? -1 : 1) || (p.day < q.day ? 1 : -1); }).slice(0, 30);
-    return { me: me_(), karan: karan_(), today: today, day: day, blocked: false, openDays: od, days: days, dayStatus: d ? d.status : 'open',
+    var dOpen = diffs().open.map(function (o) { return { id: o.id, day: o.day, team: o.team, customer: o.customer, expItems: o.expItems, items: o.items, diff: o.diff, diffNote: o.diffNote, diffBy: o.diffBy, diffAt: o.diffAt }; });
+    return { me: me_(), karan: karan_(), today: today, day: day, blocked: false, openDays: od, days: days, diffOpen: dOpen, dayStatus: d ? d.status : 'open',
              dayClosedAt: d ? d.closedAt : '', bags: bags, orders: list, teams: TEAMS,
              night: nightRows_().map(function (r) { return { key: r.key, label: r.label }; }) };   // places to count tonight (no numbers: a blind count)
   }
@@ -341,7 +343,7 @@ var MOD_UVB = (function () {
   }
 
   /* ---------- night bags ---------- */
-  function fileOrder(id, team, items, na) {
+  function fileOrder(id, team, items, na, diffNote) {
     team = team_(team);
     return lock_(function () {
       var o = need_(id), day = workDay_();
@@ -351,9 +353,14 @@ var MOD_UVB = (function () {
       var it = num_(items, 0), n = na === 'all' ? it : num_(na, 0);   // exact count, typed at filing (the list is only a guide)
       if (it < 1) throw new Error('Count the items in ' + o.id + ' and type the exact number.');
       if (n < 0 || n > it) throw new Error(o.id + ' has ' + it + ' items, so it can\u2019t have ' + n + ' NA items.');
-      o.items = it; o.na = n; o.status = 'filed'; o.filedAt = stamp_(); o.filedBy = me_(); put_('Orders', o);
-      var exp = num_(o.expItems, 0), diff = exp > 0 && it !== exp ? ' \u00b7 list said ' + exp + ' (' + (it > exp ? '+' : '') + (it - exp) + ')' : '';
-      if (diff) log_(o.id, 'Item count differs', 'Unvault list ' + exp + ', counted ' + it);
+      var exp = num_(o.expItems, 0), dn = exp > 0 ? it - exp : 0, why = String(diffNote || '').trim().slice(0, 200);
+      if (dn && !why) throw new Error(o.id + ': Unvault\u2019s list says ' + exp + ', you counted ' + it + ' (' + diffWord_(dn) + '). Write what is ' + (dn < 0 ? 'missing' : 'extra') + ' before filing.');
+      o.items = it; o.na = n; o.status = 'filed'; o.filedAt = stamp_(); o.filedBy = me_();
+      if (dn) { o.diff = dn; o.diffNote = why; o.diffState = 'open'; o.diffBy = me_(); o.diffAt = o.filedAt; o.diffFix = ''; }
+      else { o.diff = ''; o.diffNote = ''; o.diffState = ''; o.diffBy = ''; o.diffAt = ''; o.diffFix = ''; }
+      put_('Orders', o);
+      var diff = dn ? ' \u00b7 ' + diffWord_(dn) + ' vs Unvault\u2019s list of ' + exp : '';
+      if (dn) { log_(o.id, dn < 0 ? 'Items missing' : 'Extra items', 'Unvault list ' + exp + ', counted ' + it + ': ' + why); diffAlert_(o, exp); }
       var where = n === 0 ? it + ' items in the team bag' : n === it ? 'whole order (' + it + ') NA, in the NA folder' : (it - n) + ' in the team bag, ' + n + ' NA in its own bag in the NA folder';
       log_(o.id, 'Filed', tn_(team) + ': ' + where + diff);
       return after_(o.id + ' filed: ' + where + diff + '.', { printNa: n > 0 ? o.id : '' });
@@ -364,7 +371,7 @@ var MOD_UVB = (function () {
       var o = need_(id);
       if (o.status !== 'filed') throw new Error(o.id + ' isn\u2019t filed.');
       if (bagClosed_(o)) throw new Error(tn_(o.team) + '\u2019s bag is closed. Karan can reopen it.');
-      o.status = 'unopened'; o.na = 0; o.filedAt = ''; o.filedBy = ''; put_('Orders', o);
+      o.status = 'unopened'; o.na = 0; o.filedAt = ''; o.filedBy = ''; o.diff = ''; o.diffNote = ''; o.diffState = ''; o.diffBy = ''; o.diffAt = ''; o.diffFix = ''; put_('Orders', o);
       log_(o.id, 'Unfiled', 'Back to unopened'); return after_(o.id + ' is back to unopened.');
     });
   }
@@ -416,6 +423,29 @@ var MOD_UVB = (function () {
   }
   /** Phone alert that stays up while an order is out; scanning it back in replaces it (same tag).
    *  Goes to whoever pulled it, and to Karan. */
+  function diffWord_(d) { d = Number(d) || 0; return d < 0 ? (-d) + ' missing' : d + ' extra'; }
+  function diffAlert_(o, exp) {
+    if (typeof MOD_PUSH === 'undefined') return;
+    var msg = { title: 'Unvault ' + o.id + ': ' + diffWord_(o.diff), body: md_(o.day) + ' ' + tn_(o.team) + (o.customer ? ' \u00b7 ' + o.customer : '') + ' \u00b7 list ' + exp + ', counted ' + o.items + ' \u00b7 ' + o.diffNote + ' (' + me_() + ')', tag: 'uvb-diff-' + o.id, url: 'unvault.html#day' };
+    try { MOD_PUSH._notify('Karan', [msg]); } catch (e) {}
+  }
+  /** Every order whose count didn't match Unvault's list: open ones first, then the last 60 settled. */
+  function diffs() {
+    var all = read_('Orders').filter(function (o) { return num_(o.diff, 0) !== 0; });
+    var open = all.filter(function (o) { return o.diffState !== 'resolved'; }), done = all.filter(function (o) { return o.diffState === 'resolved'; });
+    done.sort(function (a, b) { return String(b.diffAt) < String(a.diffAt) ? -1 : 1; });
+    return { open: open, done: done.slice(0, 60) };
+  }
+  /** Settle a missing/extra count: what happened (found it, customer confirmed, Unvault told). */
+  function resolveDiff(id, how) {
+    var t = String(how || '').trim().slice(0, 200); if (!t) throw new Error('Write how it was settled.');
+    return lock_(function () {
+      var o = need_(id); if (!num_(o.diff, 0)) throw new Error(o.id + ' has no missing or extra items.');
+      o.diffState = 'resolved'; o.diffFix = t + ' (' + me_() + ' ' + stamp_().slice(5, 16) + ')'; put_('Orders', o);
+      log_(o.id, 'Count settled', diffWord_(o.diff) + ': ' + t);
+      return after_(o.id + ': ' + diffWord_(o.diff) + ' settled.', { diffs: diffs() });
+    });
+  }
   function outAlert_(x, back) {
     if (typeof MOD_PUSH === 'undefined') return;
     var to = [x.by, x.login, me_(), 'Karan'].filter(function (w, i, arr) { return w && arr.indexOf(w) === i; });   // whoever has it, the login used, Karan
@@ -752,7 +782,7 @@ var MOD_UVB = (function () {
     return body;
   }
 
-  return { boot: boot, find: find, markReturned: markReturned, addLate: addLate, lateToTeam: lateToTeam, clearDay: clearDay, _pickDay: pickDay, linkCode: linkCode, importCodes: importCodes, takeFor: takeFor, undoTake: undoTake, moveDay: moveDay, shipAll: shipAll, folders: folders, folder: folder, outs: outs, reviewLog: reviewLog, upload: upload, uploadAll: uploadAll, removeOrder: removeOrder, assignCarry: assignCarry, fileOrder: fileOrder, unfile: unfile,
+  return { boot: boot, find: find, diffs: diffs, resolveDiff: resolveDiff, markReturned: markReturned, addLate: addLate, lateToTeam: lateToTeam, clearDay: clearDay, _pickDay: pickDay, linkCode: linkCode, importCodes: importCodes, takeFor: takeFor, undoTake: undoTake, moveDay: moveDay, shipAll: shipAll, folders: folders, folder: folder, outs: outs, reviewLog: reviewLog, upload: upload, uploadAll: uploadAll, removeOrder: removeOrder, assignCarry: assignCarry, fileOrder: fileOrder, unfile: unfile,
            takeOut: takeOut, backIn: backIn, closeBag: closeBag, noOrders: noOrders, reopenBag: reopenBag, closeDay: closeDay,
            decide: decide, setUrgent: setUrgent, pullReturn: pullReturn, shipped: shipped, scanOut: scanOut, toSort: toSort,
            _norm: norm_, _night: nightCheck, _ss: ss_, _who: WHO };
@@ -760,7 +790,7 @@ var MOD_UVB = (function () {
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_UVB_MOD_ = { who: MOD_UVB._who,
-  pub: ['boot', 'find', 'markReturned', 'addLate', 'lateToTeam', 'clearDay', 'linkCode', 'importCodes', 'takeFor', 'undoTake', 'moveDay', 'shipAll', 'folders', 'folder', 'outs', 'reviewLog', 'upload', 'uploadAll', 'removeOrder', 'assignCarry', 'fileOrder', 'unfile', 'takeOut', 'backIn', 'closeBag', 'noOrders', 'reopenBag',
+  pub: ['boot', 'find', 'diffs', 'resolveDiff', 'markReturned', 'addLate', 'lateToTeam', 'clearDay', 'linkCode', 'importCodes', 'takeFor', 'undoTake', 'moveDay', 'shipAll', 'folders', 'folder', 'outs', 'reviewLog', 'upload', 'uploadAll', 'removeOrder', 'assignCarry', 'fileOrder', 'unfile', 'takeOut', 'backIn', 'closeBag', 'noOrders', 'reopenBag',
         'closeDay', 'decide', 'setUrgent', 'pullReturn', 'shipped', 'scanOut', 'toSort'] };
 JR_MODS.uvbags = JR_UVB_MOD_;
 var JR_route_before_uvb_ = JR_route_;
