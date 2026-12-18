@@ -64,6 +64,11 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .hist{font-size:13px;margin:0;padding-left:18px}.hist li{margin:2px 0}
 .sec{font:700 12px "Public Sans",sans-serif;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:16px 2px 6px}
 @media (prefers-reduced-motion:reduce){.spin{animation:none}}
+#prSheet{position:fixed;inset:0;z-index:9999;background:#fff;color:#111;overflow:auto;padding:16px 18px 40px;font:12pt system-ui,sans-serif}
+#prSheet h1{font-size:22pt;margin:6px 0 0}#prSheet .s{font-size:12pt;margin:4px 0 14px}#prSheet table{width:100%;border-collapse:collapse}#prSheet th,#prSheet td{border:1px solid #444;padding:5px 7px;text-align:left}
+#prSheet th{background:#eee;font-size:10pt}#prSheet .f{margin-top:16px;font-size:11pt;white-space:pre-line}#prSheet .sig{display:flex;gap:30px;margin-top:28px}#prSheet .sig div{flex:1;border-top:1px solid #000;padding-top:4px;font-size:10pt}
+#prSheet .prbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+@media print{body>*:not(#prSheet){display:none!important}#prSheet{position:static;padding:0;overflow:visible}#prSheet .prbar{display:none}@page{margin:14mm}}
 </style>
 </head>
 <body>
@@ -272,16 +277,21 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   }
 
   /* ---------- folder sheets (print) ---------- */
-  function printSheet(title, sub, cols, rows, foot, win) {
-    var w = win || window.open('', '_blank'); if (!w) { note('Allow pop-ups for this site to print.', 'bad'); return; }
+  /* Print sheets open on this page (not a pop-up), so printing works on phones, tablets and the installed app (Dec 18). */
+  function printSheet(title, sub, cols, rows, foot) {
+    var old = document.getElementById('prSheet'); if (old) old.remove();
     var head = '<tr>' + cols.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr>';
     var body = rows.length ? rows.map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>'; }).join('') : '<tr><td colspan="' + cols.length + '">None</td></tr>';
-    w.document.write('<!doctype html><html><head><title>' + esc(title) + '</title><style>body{font:12pt system-ui,sans-serif;margin:14mm;color:#111}' +
-      'h1{font-size:22pt;margin:0}.s{font-size:12pt;margin:4px 0 14px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #444;padding:5px 7px;text-align:left}' +
-      'th{background:#eee;font-size:10pt}.f{margin-top:16px;font-size:11pt;white-space:pre-line}.sig{display:flex;gap:30px;margin-top:28px}.sig div{flex:1;border-top:1px solid #000;padding-top:4px;font-size:10pt}' +
-      '</style></head><body><h1>' + esc(title) + '</h1><div class="s">' + esc(sub) + '</div><table>' + head + body + '</table><div class="f">' + esc(foot || '') + '</div>' +
-      '<div class="sig"><div>Filed by</div><div>Checked by</div><div>Date / time</div></div><script>setTimeout(function(){print()},300)<\/script></body></html>');
-    w.document.close();
+    var d = document.createElement('div'); d.id = 'prSheet';
+    d.innerHTML = '<div class="prbar"><button class="btn" type="button" id="prGo">Print</button><button class="btn ghost" type="button" id="prX">Close</button><span class="hint">To save a PDF, pick \u201cSave as PDF\u201d in the print window.</span></div>' +
+      '<h1>' + esc(title) + '</h1><div class="s">' + esc(sub) + '</div><table>' + head + body + '</table><div class="f">' + esc(foot || '') + '</div>' +
+      '<div class="sig"><div>Filed by</div><div>Checked by</div><div>Date / time</div></div>';
+    document.body.appendChild(d); window.scrollTo(0, 0);
+    var t0 = document.title; document.title = title;                                  // the PDF's file name
+    var close = function () { d.remove(); document.title = t0; };
+    $('prX').onclick = close;
+    $('prGo').onclick = function () { try { window.print(); } catch (e) { note('Printing isn\u2019t available here. Use the browser\u2019s Share or Print menu.', 'bad'); } };
+    setTimeout(function () { try { window.print(); } catch (e) {} }, 350);
   }
   /* Folder sheet with each order's state NOW (in folder / out / return bin / returned with date / at Sort). */
   function diffWord(o) { var d = n(o.diff); return d < 0 ? (-d) + ' missing' : d + ' extra'; }
@@ -868,9 +878,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       var p = k.split('|'); run('folder', [p[0], p[1]]).then(function (r) { FOLD.open = k; FOLD.orders = r.orders; draw(); }, function (e) { note(e.message, 'bad'); });
     });
     on('[data-fprint]', function (b) {
-      var p = b.dataset.fprint.split('|'), w = window.open('', '_blank');   // open now (pop-up rules), fill when the data arrives
-      if (w) w.document.write('Loading the folder\u2026');
-      run('folder', [p[0], p[1]]).then(function (r) { w.document.open(); printFolderData(p[0], p[1], r.orders, '', w); }, function (e) { if (w) w.close(); note(e.message, 'bad'); });
+      var p = b.dataset.fprint.split('|'); note('Getting the folder\u2026');
+      run('folder', [p[0], p[1]]).then(function (r) { note(''); printFolderData(p[0], p[1], r.orders, ''); }, function (e) { note(e.message, 'bad'); });
     });
     on('[data-upx]', function (b) { UP.list.splice(n(b.dataset.upx), 1); draw(); });
     if ($('cdFile')) $('cdFile').onchange = function (e) { loadCodes([].slice.call(e.target.files || [])); };
