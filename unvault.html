@@ -558,6 +558,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       h += '<div class="card"><div class="row">' + scanBox('fId', 'Finished order #', '') +
         '<div class="fld small"><label for="fItems">Exact items</label><input id="fItems" inputmode="numeric"></div>' +
         '<div class="fld small"><label for="fNa">NA items</label><input id="fNa" inputmode="numeric" placeholder="0"></div></div>' +
+        '<div id="fWho" class="msg info" style="display:none;margin-top:8px"></div>' +
         '<div id="fDiffRow" class="msg warn" style="display:none;margin-top:8px"><b id="fDiffTxt"></b><div class="fld" style="margin-top:6px"><label for="fDiff">Note what is missing or extra (optional)</label><input id="fDiff" placeholder="e.g. 1 ring missing from the bag"></div></div>' +
         '<div class="row" style="margin-top:8px"><button class="btn" type="button" id="bFile">File order</button><button class="btn ghost" type="button" id="bFileNa">Whole order is NA</button></div>' +
         '<p class="hint" style="margin-top:8px">NA items go in their own identical order bag (same order #) in the NA folder, which stays out of the safe. The rest stay in the original bag in ' + esc(tn(TEAM)) + '\u2019s folder.</p></div>';
@@ -894,13 +895,22 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     /* bags */
     on('[data-team]', function (b) { TEAM = b.dataset.team; sessionStorage.setItem('uvb_team', TEAM); PRINT_NA = ''; note(''); draw(); });
     if ($('fId')) {
-      var pre = function (v) {                                   // exact count is typed at filing; the list number is only a hint
+      var who = function (v) {                                   // customer name under the box while DD counts (Karan, Dec 18)
+        var o = v ? byId(norm(v)) : null, el = $('fWho'); if (!el) return;
+        if (!o) { el.style.display = 'none'; el.innerHTML = ''; return; }
+        var here = o.day === D.day && o.team === TEAM;
+        el.className = 'msg ' + (here ? 'info' : 'warn'); el.style.display = '';
+        el.innerHTML = '<div style="font-size:20px;font-weight:600">' + esc(o.customer || 'No customer name') + '</div><div>' + esc(o.id) + ' \u00b7 ' + esc(tn(o.team)) + ' folder \u00b7 ' + esc(nice(o.day)) +
+          ' \u00b7 ' + (n(o.expItems) ? 'Unvault list: ' + esc(o.expItems) + ' items' : '0 declared') + (here ? '' : ' \u00b7 not this bag') + '</div>';
+      };
+      var pre = function (v) {
+        who(v);                                   // exact count is typed at filing; the list number is only a hint
         var o = byId(v), f = $('fItems'); f.value = ''; f.placeholder = o && n(o.expItems) ? 'list: ' + o.expItems : 'count';
         if (o) note(o.id + (o.customer ? ' \u00b7 ' + o.customer : '') + ' \u00b7 goes in the ' + nice(o.day) + ' ' + tn(o.team) + ' folder (split date; the label may show a later auth date, that\u2019s normal) \u00b7 ' + (n(o.expItems) ? 'Unvault list: ' + o.expItems + ' items' : '0 declared') + '. Count the items and type the exact number.', o.day === D.day && o.team === TEAM ? 'info' : 'warn');
         f.focus();
       };
       wireScan('fId', pre);
-      $('fId').addEventListener('change', function () { var o = byId(this.value); $('fItems').placeholder = o && n(o.expItems) ? 'list: ' + o.expItems : 'count'; });
+      $('fId').addEventListener('change', function () { who(this.value); var o = byId(this.value); $('fItems').placeholder = o && n(o.expItems) ? 'list: ' + o.expItems : 'count'; });
       var file = function (na) { var id = norm($('fId').value); if (!id) { note('Scan or type the order #.', 'bad'); return; }
         var oo = byId(id), exp = oo ? n(oo.expItems) : 0, got = n($('fItems').value), why = $('fDiff') ? $('fDiff').value.trim() : '';
         var it = n($('fItems').value), nn = na === 'all' ? it : n($('fNa').value);
@@ -914,7 +924,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         oo.status = 'filed'; oo.items = it; oo.na = nn; oo.filedBy = D.me; if (exp > 0 && it !== exp) { oo.diff = it - exp; oo.diffNote = why; oo.diffState = ''; }
         PRINT_NA = nn > 0 ? id : '';
         note(id + ' filed: ' + (nn === 0 ? it + ' items in the team bag' : nn === it ? 'whole order (' + it + ') NA, in the NA folder' : (it - nn) + ' in the team bag, ' + nn + ' NA in the NA folder') + (exp > 0 && it !== exp ? ' \u00b7 ' + (it < exp ? (exp - it) + ' missing' : (it - exp) + ' extra') : '') + '. Saving\u2026', 'ok');
-        $('fId').value = ''; $('fItems').value = ''; $('fNa').value = ''; if ($('fDiff')) $('fDiff').value = '';
+        $('fId').value = ''; $('fItems').value = ''; $('fNa').value = ''; if ($('fDiff')) $('fDiff').value = ''; if ($('fWho')) $('fWho').style.display = 'none';
         draw(); bg('fileOrder', args).then(function () { if (!BGN && /Saving/.test(($('note') || {}).textContent || '')) note(id + ' saved.', 'ok'); }); };
       var diffRow = function () { var oo = byId(norm($('fId').value)), exp = oo ? n(oo.expItems) : 0, got = n($('fItems').value), d = got - exp, show = !!(oo && exp > 0 && got > 0 && d);
         $('fDiffRow').style.display = show ? '' : 'none'; if (show) $('fDiffTxt').textContent = oo.id + ': Unvault\u2019s list says ' + exp + ', you counted ' + got + ' \u2192 ' + (d < 0 ? (-d) + ' missing' : d + ' extra') + '.'; };
@@ -923,7 +933,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       $('fNa').addEventListener('keydown', function (e) { if (e.key === 'Enter') file(); });
       setTimeout(function () { $('fId') && $('fId').focus(); }, 50);
     }
-    on('[data-pick]', function (b) { var o = byId(b.dataset.pick); $('fId').value = o.id; $('fItems').value = ''; $('fItems').placeholder = n(o.expItems) ? 'list: ' + o.expItems : 'count'; $('fNa').value = ''; $('fItems').focus(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+    on('[data-pick]', function (b) { var o = byId(b.dataset.pick); $('fId').value = o.id; $('fId').dispatchEvent(new Event('change')); $('fItems').value = ''; $('fItems').placeholder = n(o.expItems) ? 'list: ' + o.expItems : 'count'; $('fNa').value = ''; $('fItems').focus(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
     on('[data-rm]', function (b) { if (confirm('Take ' + b.dataset.rm + ' off ' + tn(TEAM) + '\u2019s sheet?')) act(b, 'removeOrder', [b.dataset.rm]); });
     on('[data-unfile]', function (b) { act(b, 'unfile', [b.dataset.unfile]); });
     on('[data-back]', function (b) { act(b, 'backIn', [b.dataset.back], function () { if (TAB === 'find' && FOUND && FOUND.order) openOrder(FOUND.order.id); }); });
