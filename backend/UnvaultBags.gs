@@ -721,7 +721,7 @@ var MOD_UVB = (function () {
      each bag's long order ID. Read on a timer and from the "Check the split email" button (Karan, Dec 18). The newest email wins
      for orders not filed yet; filed orders and other days never move. */
   function splitDay_(subject, when) {
-    var m = /(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2})\b/i.exec(String(subject || '').replace(/^.*?split/i, ''));
+    var m = /(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2})\b/i.exec(String(subject || '').replace(/^.*?(split|team list)/i, ''));
     if (!m) return '';
     var mo = 'janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(m[1].slice(0, 3).toLowerCase()) / 3 + 1, d = when || new Date();
     var ymd = Utilities.formatDate(d, TZ, 'yyyy-MM-dd').split('-'), y = Number(ymd[0]), cm = Number(ymd[1]);
@@ -735,7 +735,7 @@ var MOD_UVB = (function () {
       if (m[1]) { team = m[1].toUpperCase(); head = null; if (first < 0) first = m.index; continue; }
       var cells = (m[0].match(/<t[dh][\s\S]*?<\/t[dh]>/gi) || []).map(dec);
       var l = cells.map(function (x) { return x.toLowerCase(); });
-      var oc = l.findIndex(function (x) { return /order\s*(#|no|number)/.test(x) && !/long/.test(x); });
+      var oc = l.findIndex(function (x) { return (/^order\b/.test(x) || /order\s*(#|no|number)/.test(x)) && !/long|date/.test(x); });
       if (oc >= 0) { head = l; c = { o: oc, l: l.findIndex(function (x) { return /long|barcode/.test(x); }), c: l.findIndex(function (x) { return /customer|name/.test(x); }),
                                     i: l.findIndex(function (x) { return /^(items?|pcs|pieces|qty)\b/.test(x); }) }; continue; }
       if (!head || !team) continue;
@@ -744,7 +744,7 @@ var MOD_UVB = (function () {
       rows.push({ id: id, team: team, code: isCode_(code) ? code_(code) : '', customer: c.c >= 0 ? cells[c.c] : '', items: c.i >= 0 ? cells[c.i] : '' });
     }
     var intro = first > 0 ? src.slice(0, first).replace(/<\/(div|p|tr|h\d)>|<br\s*\/?>/gi, '\u0001').split('\u0001').map(dec).filter(function (x) { return x; }) : [];
-    if (intro.length && /package split/i.test(intro[0])) intro.shift();          // the title line
+    if (intro.length && /package split|team list/i.test(intro[0])) intro.shift();          // the title line
     intro = intro.join('\n');
     return { rows: rows, notes: intro };
   }
@@ -783,8 +783,8 @@ var MOD_UVB = (function () {
   function splitEmail(force) {
     if (typeof GmailApp === 'undefined') throw new Error('Gmail isn\u2019t connected to the app yet.');
     var P = PropertiesService.getScriptProperties(), seen = JSON.parse(P.getProperty('uvb.splitMail') || '[]'), msgs = [], out = [];
-    GmailApp.search('from:jupiterrain@unvault.co subject:"Package split" newer_than:3d').forEach(function (th) {
-      th.getMessages().forEach(function (m) { if (/Package split/i.test(m.getSubject()) && (force || seen.indexOf(m.getId()) < 0)) msgs.push(m); });
+    GmailApp.search('from:jupiterrain@unvault.co subject:("Package split" OR "Team List") newer_than:3d').forEach(function (th) {
+      th.getMessages().forEach(function (m) { if (/Package split|Team List/i.test(m.getSubject()) && (force || seen.indexOf(m.getId()) < 0)) msgs.push(m); });
     });
     msgs.sort(function (a, b) { return a.getDate() - b.getDate(); });       // oldest first, so the newest email wins
     msgs.forEach(function (m) {
@@ -1013,7 +1013,7 @@ function uvbSplitEmail() {
 }
 /** Run once from the editor: split emails already in the inbox are skipped (their lists are in already); new ones are read every 15 minutes. */
 function uvbSetupSplit() {
-  var ids = []; GmailApp.search('from:jupiterrain@unvault.co subject:"Package split" newer_than:3d').forEach(function (th) { th.getMessages().forEach(function (m) { ids.push(m.getId()); }); });
+  var ids = []; GmailApp.search('from:jupiterrain@unvault.co subject:("Package split" OR "Team List") newer_than:3d').forEach(function (th) { th.getMessages().forEach(function (m) { ids.push(m.getId()); }); });
   var P = PropertiesService.getScriptProperties(), seen = JSON.parse(P.getProperty('uvb.splitMail') || '[]');
   ids.forEach(function (i) { if (seen.indexOf(i) < 0) seen.push(i); }); P.setProperty('uvb.splitMail', JSON.stringify(seen.slice(-60)));
   var r = ids.length + ' earlier split emails skipped';
