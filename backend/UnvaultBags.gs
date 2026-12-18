@@ -574,6 +574,42 @@ var MOD_UVB = (function () {
     });
   }
 
+  /** Karan's list of completed returns (Dec 17): mark every order on it returned, so returns are kept in one place.
+   *  rows: [{id, tracking, date}]. apply=false only previews. strict: the ids came from an order column, so unknown ones are reported. */
+  function day_(v) {
+    var t = String(v || '').trim(), m;
+    if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(t))) return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
+    if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/.exec(t))) return (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + ('0' + m[1]).slice(-2) + '-' + ('0' + m[2]).slice(-2);
+    return '';
+  }
+  function markReturned(rows, apply, strict) {
+    var run = function () {
+      var seen = {}, res = { ok: [], ship: [], already: [], sorted: [], blocked: [], missing: [] };
+      (rows || []).forEach(function (r) {
+        var raw = r && r.id, id = isCode_(raw) ? ((byCode_(raw) || {}).id || '') : norm_(raw);
+        if (!id || seen[id]) return; seen[id] = 1;
+        var o = find_(id);
+        if (!o) { if (strict) res.missing.push(String(raw).slice(0, 40)); return; }
+        var label = o.id + (o.customer ? ' (' + o.customer + ')' : '') + ' \u00b7 ' + md_(o.day) + ' ' + tn_(o.team);
+        if (o.retState === 'shipped') { res.already.push(label); return; }
+        if (o.outWhy) { res.blocked.push(label + ': out for ' + o.outWhy + ', scan it back first'); return; }
+        if (o.status !== 'filed') { res.blocked.push(label + ': not filed yet (unopened box)'); return; }
+        if (!o.retState && o.sortState === 'sorted' && !n_(o, 'na')) { res.sorted.push(label + ': went to Sort in the app'); return; }
+        var trk = String(r.tracking || '').trim().slice(0, 60), d = day_(r.date);
+        (o.retState === 'bin' || o.retState === 'urgent' ? res.ship : res.ok).push(label + (trk ? ' \u00b7 ' + trk : ''));
+        if (!apply) return;
+        if (!o.retState && o.sortState === 'folder') { var b = base_(o); o.decision = 'declined'; o.keep = 0; o.ret = b; }
+        o.retState = 'shipped'; o.retAt = d ? d + ' 00:00' : stamp_(); o.retBy = me_(); if (trk) o.tracking = trk;
+        put_('Orders', o); log_(o.id, 'Return shipped', 'From returns list' + (trk ? ' \u00b7 ' + trk : '') + (d ? ' \u00b7 ' + d : ''));
+      });
+      return res;
+    };
+    if (!apply) return { preview: run() };
+    return lock_(function () {
+      var res = run(), nOk = res.ok.length + res.ship.length;
+      return after_(nOk + ' order' + (nOk === 1 ? '' : 's') + ' marked returned from your list.', { returnsList: res });
+    });
+  }
   /** Saturday: every order in the bin marked shipped at once. */
   /** Take a bag out of its closed folder and record where it went (Karan, Dec 17: no customer-decision tracking here).
    *  dest: 'return' (all back), 'sort' (all to Sort) or 'split' (nBack go back, the rest to Sort). NA items always go back. */
@@ -716,7 +752,7 @@ var MOD_UVB = (function () {
     return body;
   }
 
-  return { boot: boot, find: find, addLate: addLate, lateToTeam: lateToTeam, clearDay: clearDay, _pickDay: pickDay, linkCode: linkCode, importCodes: importCodes, takeFor: takeFor, undoTake: undoTake, moveDay: moveDay, shipAll: shipAll, folders: folders, folder: folder, outs: outs, reviewLog: reviewLog, upload: upload, uploadAll: uploadAll, removeOrder: removeOrder, assignCarry: assignCarry, fileOrder: fileOrder, unfile: unfile,
+  return { boot: boot, find: find, markReturned: markReturned, addLate: addLate, lateToTeam: lateToTeam, clearDay: clearDay, _pickDay: pickDay, linkCode: linkCode, importCodes: importCodes, takeFor: takeFor, undoTake: undoTake, moveDay: moveDay, shipAll: shipAll, folders: folders, folder: folder, outs: outs, reviewLog: reviewLog, upload: upload, uploadAll: uploadAll, removeOrder: removeOrder, assignCarry: assignCarry, fileOrder: fileOrder, unfile: unfile,
            takeOut: takeOut, backIn: backIn, closeBag: closeBag, noOrders: noOrders, reopenBag: reopenBag, closeDay: closeDay,
            decide: decide, setUrgent: setUrgent, pullReturn: pullReturn, shipped: shipped, scanOut: scanOut, toSort: toSort,
            _norm: norm_, _night: nightCheck, _ss: ss_, _who: WHO };
@@ -724,7 +760,7 @@ var MOD_UVB = (function () {
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_UVB_MOD_ = { who: MOD_UVB._who,
-  pub: ['boot', 'find', 'addLate', 'lateToTeam', 'clearDay', 'linkCode', 'importCodes', 'takeFor', 'undoTake', 'moveDay', 'shipAll', 'folders', 'folder', 'outs', 'reviewLog', 'upload', 'uploadAll', 'removeOrder', 'assignCarry', 'fileOrder', 'unfile', 'takeOut', 'backIn', 'closeBag', 'noOrders', 'reopenBag',
+  pub: ['boot', 'find', 'markReturned', 'addLate', 'lateToTeam', 'clearDay', 'linkCode', 'importCodes', 'takeFor', 'undoTake', 'moveDay', 'shipAll', 'folders', 'folder', 'outs', 'reviewLog', 'upload', 'uploadAll', 'removeOrder', 'assignCarry', 'fileOrder', 'unfile', 'takeOut', 'backIn', 'closeBag', 'noOrders', 'reopenBag',
         'closeDay', 'decide', 'setUrgent', 'pullReturn', 'shipped', 'scanOut', 'toSort'] };
 JR_MODS.uvbags = JR_UVB_MOD_;
 var JR_route_before_uvb_ = JR_route_;

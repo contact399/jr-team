@@ -659,9 +659,67 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if (o.outWhy) return 'Out for ' + o.outWhy + ': put it back first (Pull to review)';
     return '';
   }
+  /* Daily completed-returns list (Karan, Dec 17): upload it and every order on it is marked returned. */
+  var RL = { rows: null, name: '', strict: false, prev: null, done: null };
+  function retListCard() {
+    var h = '<div class="card"><h2>Upload the daily completed returns list</h2><p class="hint">Spreadsheet, CSV or PDF of returns that went out, or paste the order numbers. Tracking and date columns are picked up if they\u2019re there. You see the list before anything changes.</p>' +
+      '<div class="row" style="align-items:flex-end"><div class="fld"><label for="rlFile">Returns list file</label><input type="file" id="rlFile" accept=".csv,.xlsx,.xls,.pdf,.txt"></div>' +
+      '<div class="fld" style="flex:1 1 260px"><label for="rlPaste">Or paste order numbers</label><textarea id="rlPaste" rows="2" placeholder="NNCV3L, A96WJH"></textarea></div>' +
+      '<button class="btn ghost" type="button" id="bRlRead">Check list</button></div>';
+    var p = RL.prev;
+    if (p) {
+      var sec = function (title, arr, cls) { return arr.length ? '<div class="sec">' + esc(title) + ' (' + arr.length + ')</div><ul class="hint" style="margin:4px 0 8px 18px">' + arr.map(function (x) { return '<li' + (cls ? ' style="color:var(--' + cls + ')"' : '') + '>' + esc(x) + '</li>'; }).join('') + '</ul>' : ''; };
+      var nOk = p.ok.length + p.ship.length;
+      h += '<div style="margin-top:12px"><b>' + esc(RL.name || 'Pasted list') + '</b>' + sec('Will be marked returned', p.ok.concat(p.ship)) + sec('Already returned', p.already) +
+        sec('Check these: the app says they went to Sort', p.sorted, 'warn') + sec('Can\u2019t mark yet', p.blocked, 'bad') + sec('Not on any team sheet', p.missing, 'bad') +
+        (nOk ? '<button class="btn" type="button" id="bRlApply" style="min-height:48px">Mark ' + nOk + ' order' + (nOk === 1 ? '' : 's') + ' returned</button> ' : '<p class="hint">Nothing new to mark.</p>') +
+        '<button class="btn ghost sm" type="button" id="bRlX">Clear</button></div>';
+    }
+    return h + '</div>';
+  }
+  function rlFromRows(rows) {                                 // spreadsheet rows -> [{id, tracking, date}] using the header row
+    var hi = -1, oc = -1, tc = -1, dc = -1;
+    for (var i = 0; i < Math.min(rows.length, 15); i++) {
+      var r = rows[i].map(function (x) { return String(x).toLowerCase(); });
+      var j = r.findIndex(function (x) { return /order/.test(x); });
+      if (j >= 0) { hi = i; oc = j; tc = r.findIndex(function (x) { return /track/.test(x); }); dc = r.findIndex(function (x) { return /date|returned|shipped/.test(x) && !/order/.test(x); }); break; }
+    }
+    if (oc < 0) return null;
+    return rows.slice(hi + 1).map(function (r) { return { id: String(r[oc] || '').trim(), tracking: tc >= 0 ? String(r[tc] || '') : '', date: dc >= 0 ? String(r[dc] || '') : '' }; }).filter(function (x) { return x.id; });
+  }
+  function rlLoose(text) {                                    // free text: every 5-12 letter/number word; the server keeps only real orders
+    var out = [], seen = {};
+    (String(text).match(UUID_RX) || []).forEach(function (u) { if (!seen[u]) { seen[u] = 1; out.push({ id: u }); } });
+    String(text).toUpperCase().split(/[^A-Z0-9]+/).forEach(function (t) { if (/^[A-Z0-9]{5,12}$/.test(t) && /[A-Z]/.test(t) && !seen[t]) { seen[t] = 1; out.push({ id: t }); } });
+    return out;
+  }
+  var UUID_RX = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/ig;
+  function rlRead() {
+    var f = $('rlFile') && $('rlFile').files && $('rlFile').files[0], paste = $('rlPaste') ? $('rlPaste').value : '';
+    var got = function (rows, strict, name) {
+      if (!rows || !rows.length) { note('No order numbers found' + (name ? ' in ' + name : '') + '.', 'bad'); return; }
+      RL.rows = rows; RL.strict = strict; RL.name = name;
+      run('markReturned', [rows, false, strict]).then(function (r) { RL.prev = r.preview; draw(); }, function (e) { note(e.message, 'bad'); });
+    };
+    if (!f) { got(rlLoose(paste), false, ''); return; }
+    if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') {
+      load(LIB.pdf).then(function () { pdfjsLib.GlobalWorkerOptions.workerSrc = LIB.pdfw; return f.arrayBuffer(); })
+        .then(function (buf) { return pdfjsLib.getDocument({ data: buf }).promise; })
+        .then(function (pdf) { var ps = []; for (var i = 1; i <= pdf.numPages; i++) ps.push(pdf.getPage(i).then(function (pg) { return pg.getTextContent(); })); return Promise.all(ps); })
+        .then(function (cs) { got(rlLoose(cs.map(function (tc) { return tc.items.map(function (it) { return it.str; }).join(' '); }).join('\n')), false, f.name); }, function (e) { note('Couldn\u2019t read ' + f.name + ': ' + (e && e.message || e), 'bad'); });
+      return;
+    }
+    if (/\.txt$/i.test(f.name)) { f.text().then(function (t) { got(rlLoose(t), false, f.name); }); return; }
+    load(LIB.xlsx).then(function () { return f.arrayBuffer(); }).then(function (buf) {
+      var wb = XLSX.read(buf, { type: 'array' }), rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' });
+      var byHead = rlFromRows(rows);
+      if (byHead && byHead.length) got(byHead, true, f.name);
+      else got(rlLoose(rows.map(function (r) { return r.join(' '); }).join('\n')), false, f.name);
+    }, function (e) { note('Couldn\u2019t read ' + f.name + ': ' + (e && e.message || e), 'bad'); });
+  }
   function vReturns() {
     var urg = D.orders.filter(function (o) { return o.retState === 'urgent'; }), bin = D.orders.filter(function (o) { return o.retState === 'bin'; });
-    var h = '<div class="card"><h2>Take an order out of its folder</h2><p class="hint">Scan the bag, then tap where the whole order goes. Returns wait in the Saturday bin (or ship today if urgent). Scan a bag in the bin again to mark it shipped.</p><div class="row">' + scanBox('rId', 'Scan the bag', 'Go') + '</div>';
+    var h = retListCard() + '<div class="card"><h2>Take an order out of its folder</h2><p class="hint">Scan the bag, then tap where the whole order goes. Returns wait in the Saturday bin (or ship today if urgent). Scan a bag in the bin again to mark it shipped.</p><div class="row">' + scanBox('rId', 'Scan the bag', 'Go') + '</div>';
     var o = RT.id ? byId(RT.id) : null;
     if (o) {
       var head = '<div style="margin-top:12px"><b style="font-size:18px">' + esc(o.id) + '</b>' + (o.customer ? ' \u00b7 ' + esc(o.customer) : '') +
@@ -799,6 +857,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         run('find', [v]).then(function (r) { if (r.missing) { note(r.id + ' isn\u2019t on any team sheet.', 'bad'); return; } var i = D.orders.findIndex(function (x) { return x.id === r.order.id; }); if (i >= 0) D.orders[i] = r.order; else D.orders.push(r.order); RT.id = r.order.id; note(''); draw(); }, function (e) { note(e.message, 'bad'); });
       });
     }
+    if ($('bRlRead')) $('bRlRead').onclick = rlRead;
+    if ($('bRlX')) $('bRlX').onclick = function () { RL = { rows: null, name: '', strict: false, prev: null }; draw(); };
+    if ($('bRlApply')) $('bRlApply').onclick = function () { act(this, 'markReturned', [RL.rows, true, RL.strict], function (r) { RL.prev = null; RL.rows = null; var x = r.returnsList;
+      if (x && (x.blocked.length || x.missing.length || x.sorted.length)) note(r.msg + ' Not marked: ' + x.blocked.concat(x.sorted, x.missing).join('; '), 'warn'); }); };
     on('[data-take]', function (b) { var id = RT.id; act(b, 'takeFor', [id, b.dataset.take, $('rBack') ? $('rBack').value : '', $('rUrg') && $('rUrg').checked], function () { RT = { id: '', urg: false }; }); });
     if ($('rUrg')) $('rUrg').onchange = function () { RT.urg = this.checked; };
     on('[data-undo]', function (b) { if (confirm('Put ' + b.dataset.undo + ' back in its folder?')) act(b, 'undoTake', [b.dataset.undo]); });
