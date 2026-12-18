@@ -83,16 +83,6 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 </dialog>
 
 
-<dialog id="dLink" aria-labelledby="dLinkH">
-  <div class="dh"><h2 id="dLinkH">Link this bag</h2><button class="btn ghost sm" type="button" id="bLkX">Cancel</button></div>
-  <div class="db">
-    <p class="hint">This bag’s barcode (<span id="lkCode" style="font-family:monospace"></span>) isn’t linked yet. Type or pick the order # printed on the bag. After this, scanning the bag finds the order.</p>
-    <div class="fld"><label for="lkId">Order # (or start typing the customer)</label><input id="lkId" list="lkList" autocomplete="off" autocapitalize="characters"><datalist id="lkList"></datalist></div>
-    <p class="hint" id="lkMsg" style="color:var(--bad)"></p>
-    <div class="row"><button class="btn" type="button" id="bLkGo">Link and continue</button></div>
-  </div>
-</dialog>
-
 <script>
 (function () {
   var FOLD = { list: null, open: '', orders: null }, RV = { id: '', why: '' }, LOG = null, D = null, TAB = (location.hash === '#review' ? 'review' : '') || sessionStorage.getItem('uvb_tab') || 'bags', TEAM = sessionStorage.getItem('uvb_team') || '', UP = { team: '', list: [], name: '' }, FOUND = null, PRINT_NA = '';
@@ -213,7 +203,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     var since = new Date(Date.now() - 120 * 864e5).toISOString().slice(0, 10);   // last ~4 months of orders
     Promise.all(files.map(function (f) { return f.text(); })).then(function (texts) {
       var r = codePairs(texts, since);
-      if (!r.pairs.length) { say('No order IDs found. Use Unvault\u2019s master export (it has an "Order Short ID" column).'); return; }
+      if (!r.pairs.length) { say('No order IDs found. Use the split CSV from Unvault\u2019s email, or the master export.'); return; }
       var chunks = [], i, tot = { added: 0, filled: 0, ok: 0, bad: [] };
       for (i = 0; i < r.pairs.length; i += 4000) chunks.push(r.pairs.slice(i, i + 4000));
       var src = files.map(function (f) { return f.name; }).join(', ').slice(0, 80);
@@ -240,20 +230,6 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     }, function (e) { BGN--; note(e.message + ' (not saved, page reloaded)', 'bad'); boot(); });
     return BG;
   }
-  /* A bag's barcode holds Unvault's long ID, not the order #: linked once, then every scan finds the order. */
-  function linkDialog(code, then) {
-    var dlg = $('dLink'), cands = (D.orders || []).filter(function (o) { return !o.code && !o.done; })
-      .sort(function (a, b) { return (a.day === D.day ? 0 : 1) - (b.day === D.day ? 0 : 1) || (a.team === TEAM ? 0 : 1) - (b.team === TEAM ? 0 : 1) || String(a.customer).localeCompare(String(b.customer)); });
-    $('lkCode').textContent = code;
-    $('lkList').innerHTML = cands.map(function (o) { return '<option value="' + esc(o.id) + '">' + esc(o.id + ' \u00b7 ' + (o.customer || '') + ' \u00b7 ' + tn(o.team)) + '</option>'; }).join('');
-    $('lkId').value = ''; dlg.showModal(); setTimeout(function () { $('lkId').focus(); }, 50);
-    $('bLkX').onclick = function () { dlg.close(); };
-    $('bLkGo').onclick = function () {
-      var id = norm($('lkId').value); if (!id) { $('lkMsg').textContent = 'Type or pick the order # on this bag.'; return; }
-      var o = byId(id); if (!o) { $('lkMsg').textContent = id + ' isn\u2019t on any team sheet.'; return; }
-      o.code = code; dlg.close(); note(id + ' linked to this bag.'); bg('linkCode', [code, id]); then(id);
-    };
-  }
   function wireScan(id, fn, rawCodes) {
     var inp = $(id); if (!inp) return;
     var go = function () {
@@ -266,8 +242,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         run('find', [c]).then(function (r) {
           if (r && r.order) { inp.value = r.order.id; fn(r.order.id, inp); return; }
           inp.value = c;
-          note('Can\u2019t decode this barcode yet: it isn\u2019t in the Unvault export loaded on Team sheets. Load a newer export, or link it by hand.', 'bad');
-          linkDialog(c, function (oid) { var el = $(id) || inp; el.value = oid; fn(oid, el); });
+          note('This barcode isn\u2019t on any list yet. Type the order # from the bag label, or load today\u2019s split file on Team sheets.', 'bad');
         }, function (e) { inp.value = c; note(e.message, 'bad'); });
         return;
       }
@@ -418,8 +393,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         '</div>';
     });
     h += '</div>';
-    h += '<div class="card"><h2>Barcode decoding</h2><p class="hint">Bag barcodes hold Unvault\u2019s long order ID. The app decodes them from Unvault\u2019s master export (the unvault-master CSV files, all parts at once). Load a fresh export when new orders come in: every bag on the sheets is then decoded automatically.</p>' +
-      '<div class="row"><div class="fld"><label for="cdFile">Unvault export (CSV, choose all parts)</label><input type="file" id="cdFile" multiple accept=".csv,text/csv"></div></div><p class="hint" id="cdMsg" style="margin-top:6px">' + esc(CD.msg || '') + '</p></div>';
+    h += '<div class="card"><h2>Barcode decoding</h2><p class="hint">Bag barcodes hold Unvault\u2019s long order ID. Load the split CSV from Unvault\u2019s \u201cPackage split\u201d email (it has the Long order ID column), or the master export (all parts at once). Every bag on that list then scans straight to its order.</p>' +
+      '<div class="row"><div class="fld"><label for="cdFile">Split CSV or Unvault export</label><input type="file" id="cdFile" multiple accept=".csv,text/csv"></div></div><p class="hint" id="cdMsg" style="margin-top:6px">' + esc(CD.msg || '') + '</p></div>';
     h += '<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Folders, kept up to date</h2><button class="btn ghost sm" type="button" id="bFolders">' + (FOLD.list ? 'Refresh' : 'Show folders') + '</button></div>';
     if (FOLD.list) {
       h += '<p class="hint" style="margin-top:6px">Every date\u2019s team folder and where its orders are now, as returns and Sort happen.</p>' + (FOLD.list.length ? '<div class="tw"><table><thead><tr><th>Folder</th><th>Filed</th><th>Still in folder</th><th>Out</th><th>Return bin</th><th>Returned</th><th>At Sort</th><th>NA bags</th><th></th></tr></thead><tbody>' +
