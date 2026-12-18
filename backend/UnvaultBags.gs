@@ -100,7 +100,9 @@ var MOD_UVB = (function () {
     var toks = s.split(/[\s,;|]+/).filter(function (t) { return /^[A-Z0-9][A-Z0-9-]{2,24}$/.test(t); });
     return toks.length ? toks[toks.length - 1] : '';
   }
-  function team_(t) { t = String(t || '').replace(/^TEAM\s*/i, '').trim().toUpperCase(); if (TEAMS.indexOf(t) < 0) throw new Error('Pick a team (A-D).'); return t; }
+  function team_(t) { t = String(t || '').replace(/^TEAM\s*/i, '').trim().toUpperCase(); if (t === 'LATE') t = 'L'; if (TEAMS.indexOf(t) < 0 && t !== 'L') throw new Error('Pick a team (A-D).'); return t; }
+  /** 'L' is the day's Late bag: packages FedEx delivers after the team split (Karan, Dec 17). */
+  function tn_(t) { return t === 'L' ? 'Late' : 'Team ' + t; }
   function num_(v, d) { var n = parseInt(v, 10); return isNaN(n) ? d : n; }
 
   /* ---------- the day ---------- */
@@ -201,7 +203,7 @@ var MOD_UVB = (function () {
   /** One team's orders onto today's sheet. Called inside the lock. list: [{id, items, customer, kit, note}] */
   function addTeam_(team, list, today) {
     var b = bag_(today, team);
-    if (b && b.status === 'closed') throw new Error('Team ' + team + '\u2019s bag is already closed for today.');
+    if (b && b.status === 'closed') throw new Error(tn_(team) + '\u2019s bag is already closed for today.');
     if (!b) put_('Bags', { day: today, team: team, status: 'open' });
     var added = 0, carried = [], conflicts = [], seen = {};
     (list || []).forEach(function (r) {
@@ -215,11 +217,11 @@ var MOD_UVB = (function () {
         added++; return;
       }
       if (o.day === today && o.team === team) return;
-      if (o.day === today) { conflicts.push(id + ' is already on Team ' + o.team + '\u2019s sheet'); return; }
+      if (o.day === today) { conflicts.push(id + ' is already on ' + tn_(o.team) + '\u2019s sheet'); return; }
       // The day/team split is final (Karan, Dec 17): an order never moves to another day or team.
-      conflicts.push(id + ' is already on the ' + md_(o.day) + ' Team ' + o.team + ' list' + (o.status === 'unopened' ? ' (unopened): it stays there' : ' (filed)'));
+      conflicts.push(id + ' is already on the ' + md_(o.day) + ' ' + tn_(o.team) + ' list' + (o.status === 'unopened' ? ' (unopened): it stays there' : ' (filed)'));
     });
-    log_('', 'Sheet uploaded', 'Team ' + team + ': ' + added + ' new, ' + carried.length + ' carried over, ' + conflicts.length + ' not added');
+    log_('', 'Sheet uploaded', tn_(team) + ': ' + added + ' new, ' + carried.length + ' carried over, ' + conflicts.length + ' not added');
     return { team: team, added: added, carried: carried.length, conflicts: conflicts };
   }
   function codeFor_(id) {                              // a new order's barcode, if the export already has it
@@ -262,7 +264,7 @@ var MOD_UVB = (function () {
     _pick = d0;                                          // show the day just loaded
     return d0;
   }
-  function sumMsg_(r) { return 'Team ' + r.team + ': ' + r.added + ' order' + (r.added === 1 ? '' : 's') + ' added' + (r.carried ? ', ' + r.carried + ' carried over from earlier' : ''); }
+  function sumMsg_(r) { return tn_(r.team) + ': ' + r.added + ' order' + (r.added === 1 ? '' : 's') + ' added' + (r.carried ? ', ' + r.carried + ' carried over from earlier' : ''); }
   /** list: [{id, items, customer, kit, note}] from the team's sheet (or pasted). */
   function upload(team, list, day) {
     team = team_(team);
@@ -277,13 +279,31 @@ var MOD_UVB = (function () {
       return after_(md_(d) + ' \u00b7 ' + res.map(sumMsg_).join(' \u00b7 ') + '.', { conflicts: [].concat.apply([], res.map(function (r) { return r.conflicts; })) });
     });
   }
+  /** Add a package that arrived after the split to the picked day's Late bag. A scanned bag barcode works when the export decodes it. */
+  function addLate(v, customer, items) {
+    return lock_(function () {
+      var day = workDay_(), d = dayRow_(day);
+      if (!d || d.status === 'closed') throw new Error(md_(day) + ' is closed. Pick an open date at the top.');
+      var id = norm_(v);
+      if (isCode_(v)) { var dec = codes_()[code_(v)]; if (!dec) throw new Error('Can\u2019t decode that barcode yet. Type the order # instead.'); id = dec; }
+      if (!id) throw new Error('Scan or type the order #.');
+      var o = find_(id);
+      if (o) throw new Error(id + ' is already on the ' + md_(o.day) + ' ' + tn_(o.team) + ' list.');
+      var b = bag_(day, 'L');
+      if (b && b.status === 'closed') { b.status = 'open'; b.closedAt = ''; b.closedBy = ''; put_('Bags', b); log_('', 'Bag reopened', md_(day) + ' Late bag: late package ' + id); }
+      var r = addTeam_('L', [{ id: id, customer: customer, items: items }], day);
+      if (isCode_(v)) { var no = find_(id); if (no && !no.code) { no.code = code_(v); put_('Orders', no); } }
+      log_(id, 'Late package', 'Added to the ' + md_(day) + ' Late bag');
+      return after_(id + ' added to the ' + md_(day) + ' Late bag. File it there when it\u2019s done.', { late: id, added: r.added });
+    });
+  }
   function removeOrder(id) {
     return lock_(function () {
       var o = need_(id);
       if (o.status !== 'unopened') throw new Error(o.id + ' is already filed. Only unopened orders can be taken off a sheet.');
-      if (bagClosed_(o)) throw new Error('Team ' + o.team + '\u2019s bag is closed.');
-      sh_('Orders').deleteRow(o._row); log_(o.id, 'Removed from sheet', o.day + ' Team ' + o.team);
-      return after_(o.id + ' taken off Team ' + o.team + '\u2019s sheet.');
+      if (bagClosed_(o)) throw new Error(tn_(o.team) + '\u2019s bag is closed.');
+      sh_('Orders').deleteRow(o._row); log_(o.id, 'Removed from sheet', o.day + ' ' + tn_(o.team));
+      return after_(o.id + ' taken off ' + tn_(o.team) + '\u2019s sheet.');
     });
   }
   /** Put a carried-over unopened box on a team for today. */
@@ -293,11 +313,11 @@ var MOD_UVB = (function () {
       var o = need_(id), today = workDay_();                          // the open folder date
       var dd = dayRow_(today); if (dd && dd.status === 'closed') throw new Error(md_(today) + ' is already closed.');
       if (o.status !== 'unopened') throw new Error(o.id + ' is already filed.');
-      var b = bag_(today, team); if (b && b.status === 'closed') throw new Error('Team ' + team + '\u2019s bag is already closed.');
+      var b = bag_(today, team); if (b && b.status === 'closed') throw new Error(tn_(team) + '\u2019s bag is already closed.');
       ensureDay_(today); if (!b) put_('Bags', { day: today, team: team, status: 'open' });
-      var from = o.day + ' Team ' + o.team; o.day = today; o.team = team; put_('Orders', o);
-      log_(o.id, 'Carried over', 'From ' + from + ' to ' + today + ', Team ' + team);
-      return after_(o.id + ' moved to Team ' + team + ' for ' + md_(today) + '.');
+      var from = o.day + ' ' + tn_(o.team); o.day = today; o.team = team; put_('Orders', o);
+      log_(o.id, 'Carried over', 'From ' + from + ' to ' + today + ', ' + tn_(team));
+      return after_(o.id + ' moved to ' + tn_(team) + ' for ' + md_(today) + '.');
     });
   }
 
@@ -306,9 +326,9 @@ var MOD_UVB = (function () {
     team = team_(team);
     return lock_(function () {
       var o = need_(id), day = workDay_();
-      if (o.day !== day || o.team !== team) throw new Error(o.id + (o.day === day ? ' belongs in Team ' + o.team + '\u2019s bag, not Team ' + team + '\u2019s. Hand it to Team ' + o.team + '.' : ' is on the ' + md_(o.day) + ' Team ' + o.team + ' sheet. Switch to ' + md_(o.day) + ' at the top of the page to file it.'));
+      if (o.day !== day || o.team !== team) throw new Error(o.id + (o.day === day ? ' belongs in ' + tn_(o.team) + '\u2019s bag, not ' + tn_(team) + '\u2019s. Hand it to ' + tn_(o.team) + '.' : ' is on the ' + md_(o.day) + ' ' + tn_(o.team) + ' sheet. Switch to ' + md_(o.day) + ' at the top of the page to file it.'));
       if (o.status === 'filed') throw new Error(o.id + ' is already filed.');
-      if (bagClosed_(o)) throw new Error('Team ' + team + '\u2019s bag is closed.');
+      if (bagClosed_(o)) throw new Error(tn_(team) + '\u2019s bag is closed.');
       var it = num_(items, 0), n = na === 'all' ? it : num_(na, 0);   // exact count, typed at filing (the list is only a guide)
       if (it < 1) throw new Error('Count the items in ' + o.id + ' and type the exact number.');
       if (n < 0 || n > it) throw new Error(o.id + ' has ' + it + ' items, so it can\u2019t have ' + n + ' NA items.');
@@ -316,7 +336,7 @@ var MOD_UVB = (function () {
       var exp = num_(o.expItems, 0), diff = exp > 0 && it !== exp ? ' \u00b7 list said ' + exp + ' (' + (it > exp ? '+' : '') + (it - exp) + ')' : '';
       if (diff) log_(o.id, 'Item count differs', 'Unvault list ' + exp + ', counted ' + it);
       var where = n === 0 ? it + ' items in the team bag' : n === it ? 'whole order (' + it + ') NA, in the NA folder' : (it - n) + ' in the team bag, ' + n + ' NA in its own bag in the NA folder';
-      log_(o.id, 'Filed', 'Team ' + team + ': ' + where + diff);
+      log_(o.id, 'Filed', tn_(team) + ': ' + where + diff);
       return after_(o.id + ' filed: ' + where + diff + '.', { printNa: n > 0 ? o.id : '' });
     });
   }
@@ -324,7 +344,7 @@ var MOD_UVB = (function () {
     return lock_(function () {
       var o = need_(id);
       if (o.status !== 'filed') throw new Error(o.id + ' isn\u2019t filed.');
-      if (bagClosed_(o)) throw new Error('Team ' + o.team + '\u2019s bag is closed. Karan can reopen it.');
+      if (bagClosed_(o)) throw new Error(tn_(o.team) + '\u2019s bag is closed. Karan can reopen it.');
       o.status = 'unopened'; o.na = 0; o.filedAt = ''; o.filedBy = ''; put_('Orders', o);
       log_(o.id, 'Unfiled', 'Back to unopened'); return after_(o.id + ' is back to unopened.');
     });
@@ -382,7 +402,7 @@ var MOD_UVB = (function () {
     var to = [x.by, x.login, me_(), 'Karan'].filter(function (w, i, arr) { return w && arr.indexOf(w) === i; });   // whoever has it, the login used, Karan
     var msg = back
       ? { title: 'Back in its bag: ' + x.id, body: 'Scanned back in by ' + me_() + ' at ' + stamp_().slice(11) + '. (Was out for ' + x.why + ', ' + x.by + ' since ' + x.at.slice(11) + '.)', tag: 'uvb-out-' + x.id, url: 'unvault.html#review' }
-      : { title: 'Out to review: ' + x.id, body: x.day.slice(5) + ' Team ' + x.team + ' \u00b7 ' + x.why + ' \u00b7 ' + x.by + ' at ' + x.at.slice(11) + '. Scan it back in on Unvault Bags.', tag: 'uvb-out-' + x.id, url: 'unvault.html#review', sticky: true };
+      : { title: 'Out to review: ' + x.id, body: x.day.slice(5) + ' ' + tn_(x.team) + ' \u00b7 ' + x.why + ' \u00b7 ' + x.by + ' at ' + x.at.slice(11) + '. Scan it back in on Unvault Bags.', tag: 'uvb-out-' + x.id, url: 'unvault.html#review', sticky: true };
     to.forEach(function (w) { try { MOD_PUSH._notify(w, [msg]); } catch (e) {} });
   }
   /** Every pull to review and its return, newest first. */
@@ -399,26 +419,26 @@ var MOD_UVB = (function () {
     team = team_(team);
     return lock_(function () {
       var day = workDay_(), b = bag_(day, team);
-      if (!b) throw new Error('Team ' + team + ' has no sheet for ' + day + '.');
-      if (b.status === 'closed') throw new Error('Team ' + team + '\u2019s bag is already closed.');
+      if (!b) throw new Error(tn_(team) + ' has no sheet for ' + day + '.');
+      if (b.status === 'closed') throw new Error(tn_(team) + '\u2019s bag is already closed.');
       var mine = read_('Orders').filter(function (o) { return o.day === day && o.team === team; });
       var out = mine.filter(function (o) { return o.outWhy; });
       if (out.length) throw new Error('Scan back in first: ' + out.map(function (o) { return o.id; }).join(', ') + '.');
       var filed = mine.filter(function (o) { return o.status === 'filed'; }).length, boxes = mine.length - filed;
       if (boxes) { var un = mine.filter(function (o) { return o.status !== 'filed'; }).map(function (o) { return o.id; });
-        throw new Error('Team ' + team + '\u2019s ' + md_(day) + ' bag stays open until every order on its list is filed. Still unopened (' + boxes + '): ' + un.join(', ') + '. If a box never came, take it off the sheet.'); }
+        throw new Error(tn_(team) + '\u2019s ' + md_(day) + ' bag stays open until every order on its list is filed. Still unopened (' + boxes + '): ' + un.join(', ') + '. If a box never came, take it off the sheet.'); }
       b.status = 'closed'; b.closedAt = stamp_(); b.closedBy = me_(); put_('Bags', b);
-      log_('', 'Bag closed', day + ' Team ' + team + ': ' + filed + ' filed, ' + boxes + ' unopened');
-      return after_('Team ' + team + '\u2019s ' + md_(day) + ' bag closed: all ' + filed + ' orders filed.');
+      log_('', 'Bag closed', day + ' ' + tn_(team) + ': ' + filed + ' filed, ' + boxes + ' unopened');
+      return after_(tn_(team) + '\u2019s ' + md_(day) + ' bag closed: all ' + filed + ' orders filed.');
     });
   }
   function noOrders(team) {
     team = team_(team);
     return lock_(function () {
       var day = workDay_(); ensureDay_(day);
-      if (bag_(day, team)) throw new Error('Team ' + team + ' already has a sheet for ' + day + '.');
+      if (bag_(day, team)) throw new Error(tn_(team) + ' already has a sheet for ' + day + '.');
       put_('Bags', { day: day, team: team, status: 'closed', closedAt: stamp_(), closedBy: me_(), noOrders: 'yes' });
-      log_('', 'No orders', day + ' Team ' + team); return after_('Team ' + team + ' marked as no orders.');
+      log_('', 'No orders', day + ' ' + tn_(team)); return after_(tn_(team) + ' marked as no orders.');
     });
   }
   function reopenBag(team) {
@@ -426,10 +446,10 @@ var MOD_UVB = (function () {
     if (!karan_()) throw new Error('Only Karan can reopen a bag.');
     return lock_(function () {
       var day = workDay_(), b = bag_(day, team);
-      if (!b || b.status !== 'closed') throw new Error('Team ' + team + '\u2019s bag isn\u2019t closed.');
-      if (b.noOrders === 'yes') { sh_('Bags').deleteRow(b._row); log_('', 'Bag reopened', day + ' Team ' + team + ' (was no orders)'); return after_('Team ' + team + ' reopened.'); }
+      if (!b || b.status !== 'closed') throw new Error(tn_(team) + '\u2019s bag isn\u2019t closed.');
+      if (b.noOrders === 'yes') { sh_('Bags').deleteRow(b._row); log_('', 'Bag reopened', day + ' ' + tn_(team) + ' (was no orders)'); return after_(tn_(team) + ' reopened.'); }
       b.status = 'open'; b.closedAt = ''; b.closedBy = ''; put_('Bags', b);
-      log_('', 'Bag reopened', day + ' Team ' + team); return after_('Team ' + team + '\u2019s bag is open again.');
+      log_('', 'Bag reopened', day + ' ' + tn_(team)); return after_(tn_(team) + '\u2019s bag is open again.');
     });
   }
   /** boxes / naBags: what the person counted on the shelf and in the NA folder. */
@@ -451,7 +471,7 @@ var MOD_UVB = (function () {
     read_('Orders').forEach(function (o) {
       if (o.status === 'unopened') { rows.box.ids.push(o.id); return; }
       if (o.status !== 'filed' || o.outWhy) return;                       // out to review blocks the close on its own
-      if (inSafe_(o) > 0) add('f:' + o.day + ':' + o.team, md_(o.day) + ' \u00b7 Team ' + o.team + ' folder (safe)', '1' + o.day + o.team, o);
+      if (inSafe_(o) > 0) add('f:' + o.day + ':' + o.team, md_(o.day) + ' \u00b7 ' + tn_(o.team) + ' folder (safe)', '1' + o.day + o.team, o);
       if (n_(o, 'na') > 0 && !o.retState) add('na:' + o.day, md_(o.day) + ' \u00b7 NA folder (not in safe)', '2' + o.day, o);
       if (o.sortState === 'out') add('sortout', 'Scanned out, waiting to go to Sort', '7', o);
       if (o.retState === 'bin') rows.bin.ids.push(o.id);
@@ -467,7 +487,7 @@ var MOD_UVB = (function () {
       var dr = dayRow_(day); if (dr && dr.status === 'closed') throw new Error(day + ' is already closed.');
       if (!bags.length) throw new Error('No team sheets for ' + day + ' yet.');
       var open = bags.filter(function (b) { return b.status !== 'closed'; });
-      if (open.length) throw new Error('Close these bags first: ' + open.map(function (b) { return 'Team ' + b.team; }).join(', ') + '.');
+      if (open.length) throw new Error('Close these bags first: ' + open.map(function (b) { return tn_(b.team); }).join(', ') + '.');
       var out = read_('Orders').filter(function (o) { return o.outWhy; });
       if (out.length) throw new Error('Every bag must be back before the night check. Still out: ' + out.map(function (o) { return o.id + ' (' + o.outBy + ')'; }).join(', ') + '.');
       var rows = nightRows_(), bad = [], missing = [];
@@ -517,7 +537,7 @@ var MOD_UVB = (function () {
       var o = need_(id);
       if (o.status !== 'filed' || !retNeed_(o)) throw new Error(o.id + ' has nothing to return.');
       if (!decided_(o)) throw new Error(o.id + ': waiting on the customer\u2019s decision.');
-      if (!bagClosed_(o)) throw new Error('Locked: Team ' + o.team + '\u2019s ' + o.day + ' bag isn\u2019t closed yet.');
+      if (!bagClosed_(o)) throw new Error('Locked: ' + tn_(o.team) + '\u2019s ' + o.day + ' bag isn\u2019t closed yet.');
       if (o.outWhy) throw new Error(o.id + ' is out for ' + o.outWhy + '. Scan it back in first.');
       if (o.retState) throw new Error(o.id + ' was already pulled.');
       if (n_(o, 'keep') > 0 && o.sortState === 'folder') throw new Error(o.id + ': scan the kept items out to Sort first.');
@@ -540,7 +560,7 @@ var MOD_UVB = (function () {
    *  dest: 'return' (all back), 'sort' (all to Sort) or 'split' (nBack go back, the rest to Sort). NA items always go back. */
   function takeOut2_(o, dest, nBack, urgent) {
     if (o.status !== 'filed') throw new Error(o.id + ' isn\u2019t filed in a folder yet.');
-    if (!bagClosed_(o)) throw new Error('Locked: Team ' + o.team + '\u2019s ' + md_(o.day) + ' bag isn\u2019t closed yet. Close the bag first.');
+    if (!bagClosed_(o)) throw new Error('Locked: ' + tn_(o.team) + '\u2019s ' + md_(o.day) + ' bag isn\u2019t closed yet. Close the bag first.');
     if (o.outWhy) throw new Error(o.id + ' is out for ' + o.outWhy + '. Scan it back in first (Pull to review).');
     if (o.retState || o.sortState !== 'folder') throw new Error(o.id + ' was already taken out: ' + (o.retState === 'shipped' ? 'returned' : o.retState ? 'in the return bin' : 'at Sort') + '.');
     var b = base_(o), back;
@@ -573,7 +593,7 @@ var MOD_UVB = (function () {
       if (!o.retState && o.sortState === 'folder') throw new Error(o.id + ' is still in its folder.');
       o.retState = ''; o.retAt = ''; o.retBy = ''; o.sortState = 'folder'; o.sortAt = ''; o.sortBy = ''; o.decision = ''; o.keep = ''; o.ret = ''; o.urgent = '';
       put_('Orders', o); log_(o.id, 'Take-out undone', 'Back in its folder');
-      return after_(o.id + ' is back in its ' + md_(o.day) + ' Team ' + o.team + ' folder.');
+      return after_(o.id + ' is back in its ' + md_(o.day) + ' ' + tn_(o.team) + ' folder.');
     });
   }
   function shipAll() {
@@ -611,7 +631,7 @@ var MOD_UVB = (function () {
     return lock_(function () {
       var o = need_(id);
       if (!(n_(o, 'keep') > 0)) throw new Error(o.id + ' has nothing kept for Sort.');
-      if (!bagClosed_(o)) throw new Error('Locked: Team ' + o.team + '\u2019s ' + o.day + ' bag isn\u2019t closed yet.');
+      if (!bagClosed_(o)) throw new Error('Locked: ' + tn_(o.team) + '\u2019s ' + o.day + ' bag isn\u2019t closed yet.');
       if (o.outWhy) throw new Error(o.id + ' is out for ' + o.outWhy + '. Scan it back in first.');
       if (o.sortState !== 'folder') throw new Error(o.id + ' was already scanned out.');
       o.sortState = 'out'; o.sortAt = stamp_(); o.sortBy = me_(); put_('Orders', o);
@@ -665,7 +685,7 @@ var MOD_UVB = (function () {
     _cache = {}; _pick = '';
     var days = openDays_(), parts = [];
     days.forEach(function (day) {
-      var open = read_('Bags').filter(function (b) { return b.day === day && b.status !== 'closed'; }).map(function (b) { return 'Team ' + b.team; });
+      var open = read_('Bags').filter(function (b) { return b.day === day && b.status !== 'closed'; }).map(function (b) { return tn_(b.team); });
       parts.push(md_(day) + ': ' + (open.length ? 'open bags ' + open.join(', ') : 'all bags closed, counts not done'));
     });
     var dayOpen = days.length > 0;
@@ -677,7 +697,7 @@ var MOD_UVB = (function () {
     return body;
   }
 
-  return { boot: boot, find: find, clearDay: clearDay, _pickDay: pickDay, linkCode: linkCode, importCodes: importCodes, takeFor: takeFor, undoTake: undoTake, moveDay: moveDay, shipAll: shipAll, folders: folders, folder: folder, outs: outs, reviewLog: reviewLog, upload: upload, uploadAll: uploadAll, removeOrder: removeOrder, assignCarry: assignCarry, fileOrder: fileOrder, unfile: unfile,
+  return { boot: boot, find: find, addLate: addLate, clearDay: clearDay, _pickDay: pickDay, linkCode: linkCode, importCodes: importCodes, takeFor: takeFor, undoTake: undoTake, moveDay: moveDay, shipAll: shipAll, folders: folders, folder: folder, outs: outs, reviewLog: reviewLog, upload: upload, uploadAll: uploadAll, removeOrder: removeOrder, assignCarry: assignCarry, fileOrder: fileOrder, unfile: unfile,
            takeOut: takeOut, backIn: backIn, closeBag: closeBag, noOrders: noOrders, reopenBag: reopenBag, closeDay: closeDay,
            decide: decide, setUrgent: setUrgent, pullReturn: pullReturn, shipped: shipped, scanOut: scanOut, toSort: toSort,
            _norm: norm_, _night: nightCheck, _ss: ss_, _who: WHO };
@@ -685,7 +705,7 @@ var MOD_UVB = (function () {
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_UVB_MOD_ = { who: MOD_UVB._who,
-  pub: ['boot', 'find', 'clearDay', 'linkCode', 'importCodes', 'takeFor', 'undoTake', 'moveDay', 'shipAll', 'folders', 'folder', 'outs', 'reviewLog', 'upload', 'uploadAll', 'removeOrder', 'assignCarry', 'fileOrder', 'unfile', 'takeOut', 'backIn', 'closeBag', 'noOrders', 'reopenBag',
+  pub: ['boot', 'find', 'addLate', 'clearDay', 'linkCode', 'importCodes', 'takeFor', 'undoTake', 'moveDay', 'shipAll', 'folders', 'folder', 'outs', 'reviewLog', 'upload', 'uploadAll', 'removeOrder', 'assignCarry', 'fileOrder', 'unfile', 'takeOut', 'backIn', 'closeBag', 'noOrders', 'reopenBag',
         'closeDay', 'decide', 'setUrgent', 'pullReturn', 'shipped', 'scanOut', 'toSort'] };
 JR_MODS.uvbags = JR_UVB_MOD_;
 var JR_route_before_uvb_ = JR_route_;
