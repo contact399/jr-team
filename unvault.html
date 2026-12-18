@@ -367,9 +367,23 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   }
 
   /* 1 · Team sheets */
+  /* Unvault's "Package split" email (Karan, Dec 18): read every 15 minutes, or now with the button (anyone). */
+  function splitCard() {
+    var m = D.splitMail;
+    var h = '<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Team split from Unvault\u2019s email</h2><button class="btn sm" type="button" id="bSplitNow">Check the split email</button></div>' +
+      '<p class="hint" style="margin-top:6px">After the packages are scanned in, Unvault emails the team split to contact@. The app reads it every 15 minutes and builds each team\u2019s list with every bag\u2019s barcode. Tap the button to read it now.</p>';
+    if (!m) return h + '<p class="hint">No split email read yet.</p></div>';
+    h += '<p style="margin:8px 0 4px"><b>' + esc(m.subject || '') + '</b></p><p class="hint" style="margin:0 0 6px">Read ' + esc(String(m.at || '').slice(5)) + ' \u00b7 ' + esc(nice(m.day)) + ' \u00b7 ' +
+      pill(m.added + ' added', 'ok') + ' ' + (m.moved ? pill(m.moved + ' moved to another team', 'warn') + ' ' : '') + pill(m.same + ' already on the list', 'info') + '</p>';
+    if (m.notes) h += '<div class="msg warn" style="white-space:pre-line">' + esc('Unvault\u2019s note: ' + m.notes) + '</div>';
+    if ((m.kept || []).length) h += '<div class="msg bad"><b>Check these:</b><br>' + m.kept.map(esc).join('<br>') + '</div>';
+    if ((m.notOn || []).length) h += '<p class="hint">On the ' + esc(nice(m.day)) + ' list but not in this email (still unopened): ' + esc(m.notOn.join(', ')) + '</p>';
+    return h + '</div>';
+  }
   function vSheets() {
     var h = '', today = true;   // the server checks dates (order date on the bags; earlier open days first)
     if (!UP.day) UP.day = D.dayStatus !== 'closed' ? D.day : D.today;
+    h += splitCard();
     h += '<div class="card"><h2>Upload a team\u2019s sheet</h2><p class="hint">Choose Unvault\u2019s daily package list PDF: it splits into the team bags by itself. Or pick a team and choose an Excel/CSV file or paste order numbers. Check what it finds before adding. Its orders become that team\u2019s night bag for ' + esc(nice(D.day)) + '.</p>';
     {
       h += '<div class="row" style="margin-bottom:10px"><div class="fld" style="flex:0 0 220px"><label for="upDay">Split date (the date on the PDF list)</label><input type="date" id="upDay" value="' + esc(UP.day) + '" max="' + esc(D.today) + '"></div>' +
@@ -966,6 +980,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if ($('bRlRead')) $('bRlRead').onclick = rlRead;
     on('[data-sortnow]', function (b) { act(b, 'takeFor', [b.dataset.sortnow, 'sort', '', false]); });
     if ($('bMailNow')) $('bMailNow').onclick = function () { act(this, 'checkReturnsEmail', []); };
+    if ($('bSplitNow')) $('bSplitNow').onclick = function () { act(this, 'checkSplitEmail', []); };
     on('[data-settle]', function (b) { var t = prompt('How was ' + b.dataset.settle + ' settled? (e.g. found it in the box, customer confirmed, told Unvault)'); if (t === null) return; if (!t.trim()) { note('Write how it was settled.', 'bad'); return; } act(b, 'resolveDiff', [b.dataset.settle, t], function (r) { if (DIFFS && r.diffs) DIFFS = r.diffs; }); });
     if ($('bDiffAll')) $('bDiffAll').onclick = function () { run('diffs').then(function (r) { DIFFS = r; draw(); }, function (e) { note(e.message, 'bad'); }); };
     if ($('bRlX')) $('bRlX').onclick = function () { RL = { rows: null, name: '', strict: false, prev: null }; draw(); };
