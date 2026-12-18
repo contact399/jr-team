@@ -223,15 +223,15 @@ var MOD_UVB = (function () {
     var added = 0, carried = [], conflicts = [], seen = {};
     (list || []).forEach(function (r) {
       var id = norm_(r && r.id), exp = num_(r && r.items, ''), cust = String(r && r.customer || '').trim().slice(0, 60);
-      var kit = r && r.kit ? 'yes' : '', pn = String(r && r.note || '').trim().slice(0, 120);
+      var kit = r && r.kit ? 'yes' : '', pn = String(r && r.note || '').trim().slice(0, 120), cd = r && isCode_(r.code) ? code_(r.code) : '';   // bag barcode (long ID) from the team list
       if (!id || seen[id]) return; seen[id] = 1;
       var o = find_(id);
       if (!o) {
         put_('Orders', { id: id, day: today, team: team, status: 'unopened', items: exp > 0 ? exp : '', expItems: exp === '' ? '' : exp, na: 0, sortState: 'folder', added: stamp_(),
-                         customer: cust, kit: kit, pkgNote: pn, code: codeFor_(id) });
+                         customer: cust, kit: kit, pkgNote: pn, code: cd && !byCodeRaw_(cd) ? cd : codeFor_(id) });
         added++; return;
       }
-      if (o.day === today && o.team === team) return;
+      if (o.day === today && o.team === team) { if (cd && !o.code && !byCodeRaw_(cd)) { o.code = cd; put_('Orders', o); } return; }
       if (o.day === today) { conflicts.push(id + ' is already on ' + tn_(o.team) + '\u2019s sheet'); return; }
       // The day/team split is final (Karan, Dec 17): an order never moves to another day or team.
       conflicts.push(id + ' is already on the ' + md_(o.day) + ' ' + tn_(o.team) + ' list' + (o.status === 'unopened' ? ' (unopened): it stays there' : ' (filed)'));
