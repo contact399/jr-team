@@ -678,8 +678,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   /* Daily completed-returns list (Karan, Dec 17): upload it and every order on it is marked returned. */
   var RL = { rows: null, name: '', strict: false, prev: null, done: null };
   function retListCard() {
-    var h = '<div class="card"><h2>Upload the daily completed returns list</h2><p class="hint">Spreadsheet, CSV or PDF of returns that went out, or paste the order numbers. Tracking and date columns are picked up if they\u2019re there. You see the list before anything changes.</p>' +
-      '<div class="row" style="align-items:flex-end"><div class="fld"><label for="rlFile">Returns list file</label><input type="file" id="rlFile" accept=".csv,.xlsx,.xls,.pdf,.txt"></div>' +
+    var h = '<div class="card"><h2>Upload the daily completed returns list</h2><p class="hint">Unvault\u2019s \u201cReturns Completed\u201d email (saved as a file, or its table pasted), a spreadsheet, CSV or PDF. The returned count, date and tracking are picked up: that many items are marked returned and the rest of the order goes to Sort. You see the list before anything changes.</p>' +
+      '<div class="row" style="align-items:flex-end"><div class="fld"><label for="rlFile">Returns list file</label><input type="file" id="rlFile" accept=".csv,.xlsx,.xls,.pdf,.txt,.eml,.html,.htm"></div>' +
       '<div class="fld" style="flex:1 1 260px"><label for="rlPaste">Or paste order numbers</label><textarea id="rlPaste" rows="2" placeholder="NNCV3L, A96WJH"></textarea></div>' +
       '<button class="btn ghost" type="button" id="bRlRead">Check list</button></div>';
     var p = RL.prev;
@@ -694,14 +694,17 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     return h + '</div>';
   }
   function rlFromRows(rows) {                                 // spreadsheet rows -> [{id, tracking, date}] using the header row
-    var hi = -1, oc = -1, tc = -1, dc = -1;
+    var hi = -1, oc = -1, tc = -1, dc = -1, cc = -1;
     for (var i = 0; i < Math.min(rows.length, 15); i++) {
       var r = rows[i].map(function (x) { return String(x).toLowerCase(); });
       var j = r.findIndex(function (x) { return /order/.test(x); });
-      if (j >= 0) { hi = i; oc = j; tc = r.findIndex(function (x) { return /track/.test(x); }); dc = r.findIndex(function (x) { return /date|returned|shipped/.test(x) && !/order/.test(x); }); break; }
+      if (j >= 0) { hi = i; oc = j; tc = r.findIndex(function (x) { return /track/.test(x); });
+        dc = r.findIndex(function (x) { return /complet/.test(x); }); if (dc < 0) dc = r.findIndex(function (x) { return /date|returned|shipped/.test(x) && !/order|request/.test(x); });
+        cc = r.findIndex(function (x) { return /count|qty|quantity/.test(x); }); break; }
     }
     if (oc < 0) return null;
-    return rows.slice(hi + 1).map(function (r) { return { id: String(r[oc] || '').trim(), tracking: tc >= 0 ? String(r[tc] || '') : '', date: dc >= 0 ? String(r[dc] || '') : '' }; }).filter(function (x) { return x.id; });
+    return rows.slice(hi + 1).map(function (r) { var trk = tc >= 0 ? String(r[tc] || '').trim() : ''; if (/^track$/i.test(trk)) trk = '';
+      return { id: String(r[oc] || '').trim(), tracking: trk, date: dc >= 0 ? String(r[dc] || '') : '', count: cc >= 0 ? String(r[cc] || '') : '' }; }).filter(function (x) { return x.id && /[A-Z0-9]/i.test(x.id); });
   }
   function rlLoose(text) {                                    // free text: every 5-12 letter/number word; the server keeps only real orders
     var out = [], seen = {};
@@ -710,6 +713,27 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     return out;
   }
   var UUID_RX = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/ig;
+  function rlHtml(htmlText) {                                // Unvault's "Returns Completed" email: its table, with tracking taken from each FedEx link
+    var doc = new DOMParser().parseFromString(htmlText, 'text/html'), rows = [];
+    [].forEach.call(doc.querySelectorAll('tr'), function (tr) {
+      var cells = [].map.call(tr.querySelectorAll('td,th'), function (td) {
+        var a = td.querySelector('a[href]'), m = a && /tracking(?:number|numbers)?(?:=|%3D)([0-9A-Za-z]{8,40})/i.exec(decodeURIComponent(a.getAttribute('href') || ''));
+        return m ? m[1] : td.textContent.replace(/\s+/g, ' ').trim(); });
+      if (cells.length) rows.push(cells);
+    });
+    return rlFromRows(rows);
+  }
+  function rlEml(raw) {                                      // a saved .eml: pull out its HTML part
+    var m = /Content-Type:\s*text\/html[\s\S]*?\r?\n\r?\n([\s\S]*?)(?:\r?\n--|$)/i.exec(raw); if (!m) return raw;
+    var head = raw.slice(Math.max(0, m.index), m.index + 400), body = m[1];
+    if (/base64/i.test(head)) { try { return decodeURIComponent(escape(atob(body.replace(/\s+/g, '')))); } catch (e) { return body; } }
+    if (/quoted-printable/i.test(head)) return body.replace(/=\r?\n/g, '').replace(/=([0-9A-F]{2})/gi, function (x, h) { return String.fromCharCode(parseInt(h, 16)); });
+    return body;
+  }
+  function rlTabs(text) {                                    // a table pasted from the email: tab-separated rows with an "Order" header
+    var rows = String(text).split(/\r?\n/).map(function (l) { return l.split('\t').map(function (c) { return c.trim(); }); }).filter(function (r) { return r.length > 2; });
+    return rows.length > 1 ? rlFromRows(rows) : null;
+  }
   function rlRead() {
     var f = $('rlFile') && $('rlFile').files && $('rlFile').files[0], paste = $('rlPaste') ? $('rlPaste').value : '';
     var got = function (rows, strict, name) {
@@ -717,7 +741,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       RL.rows = rows; RL.strict = strict; RL.name = name;
       run('markReturned', [rows, false, strict]).then(function (r) { RL.prev = r.preview; draw(); }, function (e) { note(e.message, 'bad'); });
     };
-    if (!f) { got(rlLoose(paste), false, ''); return; }
+    if (!f) { var tb = rlTabs(paste); got(tb && tb.length ? tb : rlLoose(paste), !!(tb && tb.length), ''); return; }
+    if (/\.(eml|html?)$/i.test(f.name)) { f.text().then(function (t) { var rows = rlHtml(/\.eml$/i.test(f.name) ? rlEml(t) : t); got(rows && rows.length ? rows : rlLoose(t), !!(rows && rows.length), f.name); }); return; }
     if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') {
       load(LIB.pdf).then(function () { pdfjsLib.GlobalWorkerOptions.workerSrc = LIB.pdfw; return f.arrayBuffer(); })
         .then(function (buf) { return pdfjsLib.getDocument({ data: buf }).promise; })

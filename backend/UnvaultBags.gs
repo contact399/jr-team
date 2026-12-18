@@ -610,6 +610,11 @@ var MOD_UVB = (function () {
     var t = String(v || '').trim(), m;
     if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(t))) return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
     if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/.exec(t))) return (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + ('0' + m[1]).slice(-2) + '-' + ('0' + m[2]).slice(-2);
+    if ((m = /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? (\d{1,2})(?:,? (\d{4}))?/i.exec(t))) {   // Unvault's "Dec 17, 10:33 AM"
+      var mo = 'janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(m[1].toLowerCase()) / 3 + 1, now = today_(), y = m[3] ? +m[3] : +now.slice(0, 4);
+      if (!m[3] && mo > +now.slice(5, 7) + 1) y--;                         // a December date read in January
+      return y + '-' + ('0' + mo).slice(-2) + '-' + ('0' + m[2]).slice(-2);
+    }
     return '';
   }
   function markReturned(rows, apply, strict) {
@@ -625,12 +630,18 @@ var MOD_UVB = (function () {
         if (o.outWhy) { res.blocked.push(label + ': out for ' + o.outWhy + ', scan it back first'); return; }
         if (o.status !== 'filed') { res.blocked.push(label + ': not filed yet (unopened box)'); return; }
         if (!o.retState && o.sortState === 'sorted' && !n_(o, 'na')) { res.sorted.push(label + ': went to Sort in the app'); return; }
-        var trk = String(r.tracking || '').trim().slice(0, 60), d = day_(r.date);
-        (o.retState === 'bin' || o.retState === 'urgent' ? res.ship : res.ok).push(label + (trk ? ' \u00b7 ' + trk : ''));
+        var trk = String(r.tracking || '').trim().slice(0, 60), d = day_(r.date), cnt = num_(r.count, 0), fresh = !o.retState && o.sortState === 'folder';
+        var b = base_(o), na = n_(o, 'na'), back = fresh ? (cnt > 0 ? Math.max(0, Math.min(cnt - na, b)) : b) : n_(o, 'ret'), keep = fresh ? b - back : n_(o, 'keep');
+        // the returns list counts every item that went back (NA ones too); the rest of the order was accepted and goes to Sort
+        var split = keep > 0 ? ' \u00b7 ' + (back + na) + ' returned, ' + keep + ' to Sort' : '';
+        var odd = fresh && cnt > b + na ? ' \u00b7 list says ' + cnt + ' back, bag has ' + (b + na) : '';
+        (o.retState === 'bin' || o.retState === 'urgent' ? res.ship : res.ok).push(label + split + (trk ? ' \u00b7 ' + trk : '') + odd);
         if (!apply) return;
-        if (!o.retState && o.sortState === 'folder') { var b = base_(o); o.decision = 'declined'; o.keep = 0; o.ret = b; }
-        o.retState = 'shipped'; o.retAt = d ? d + ' 00:00' : stamp_(); o.retBy = me_(); if (trk) o.tracking = trk;
-        put_('Orders', o); log_(o.id, 'Return shipped', 'From returns list' + (trk ? ' \u00b7 ' + trk : '') + (d ? ' \u00b7 ' + d : ''));
+        var at = d ? d + ' 00:00' : stamp_();
+        if (fresh) { o.ret = back; o.keep = keep; o.decision = keep === 0 ? 'declined' : (back + na) === 0 ? 'accepted' : 'partial';
+          if (keep > 0) { o.sortState = 'sorted'; o.sortAt = at; o.sortBy = me_(); } }
+        o.retState = 'shipped'; o.retAt = at; o.retBy = me_(); if (trk) o.tracking = trk;
+        put_('Orders', o); log_(o.id, 'Return shipped', 'From returns list' + split + (trk ? ' \u00b7 ' + trk : '') + (d ? ' \u00b7 ' + d : ''));
       });
       return res;
     };
