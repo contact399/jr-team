@@ -341,8 +341,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     $('sub').innerHTML = '<div class="row" style="gap:12px;margin-top:6px;align-items:flex-end"><div class="fld" style="flex:1 1 220px"><label for="selDay">Date</label><select id="selDay">' + dOpt + '</select></div>' +
       '<div class="fld" style="flex:1 1 220px"><label for="selBag">Bag</label><select id="selBag"' + (tms.length ? '' : ' disabled') + '>' + bOpt + '</select></div>' +
       '<div class="cu" style="flex:0 0 auto;padding-bottom:10px">' + esc(D.me) + '</div></div>';
+    var noRet = D.me === 'DD';                                 // DD doesn't see the Return / Sort tab (Karan, Dec 18)
+    if (noRet && TAB === 'returns') { TAB = 'bags'; sessionStorage.setItem('uvb_tab', TAB); }
     var tb = $('tabs'); tb.innerHTML = '';
-    TABS.forEach(function (t) {
+    TABS.filter(function (t) { return !(noRet && t[0] === 'returns'); }).forEach(function (t) {
       var b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', TAB === t[0]);
       var k = t[0] === 'returns' ? c.returns : t[0] === 'review' ? c.out : t[0] === 'day' ? (D.diffOpen || []).length : null;
       b.innerHTML = esc(t[1]) + (k ? '<span class="n">' + k + '</span>' : '');
@@ -643,7 +645,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       var o = byId(FOUND.order.id) || FOUND.order, w = where(o), dt = decisionText(o);
       h += '<div class="card"><h2>' + esc(o.id) + (o.customer ? ' \u00b7 ' + esc(o.customer) : '') + '</h2><p style="margin:0 0 8px">' + pill(w[0], w[1]) + ' ' + (dt ? pill(dt, o.decision || base(o) === 0 ? 'info' : 'warn') : '') + (o.urgent === 'yes' ? ' ' + pill('Urgent', 'bad') : '') + '</p>' +
         '<p class="hint">' + esc(nice(o.day)) + ' · ' + esc(tn(o.team)) + ' · ' + esc(o.items || '?') + ' items' + (n(o.na) ? ' (' + o.na + ' NA)' : '') + ' · bag ' + (o.bagClosed ? 'closed' : 'open') + '</p>';
-      if (o.status === 'filed' && !o.retState && o.sortState === 'folder' && !o.outWhy) h += '<p style="margin-top:10px"><button class="btn sm" type="button" data-takego="' + esc(o.id) + '">Take out: Return / Sort</button></p>';
+      if (D.me !== 'DD' && o.status === 'filed' && !o.retState && o.sortState === 'folder' && !o.outWhy) h += '<p style="margin-top:10px"><button class="btn sm" type="button" data-takego="' + esc(o.id) + '">Take out: Return / Sort</button></p>';
       if (o.status === 'filed' && !o.outWhy && !o.retState) h += '<p style="margin-top:10px"><button class="btn ghost sm" type="button" data-out="' + esc(o.id) + '">Pull to review</button></p>';
       else if (o.outWhy) h += '<p style="margin-top:10px"><button class="btn sm" type="button" data-back="' + esc(o.id) + '">Back in its bag</button></p>';
       h += '<div class="sec">History</div><ul class="hist">' + (FOUND.history || []).map(function (l) { return '<li>' + esc(l.at) + ' · ' + esc(l.who) + ' · <b>' + esc(l.action) + '</b>' + (l.detail ? ' · ' + esc(l.detail) : '') + '</li>'; }).join('') + '</ul></div>';
