@@ -184,16 +184,16 @@ main{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px))}
       <div class="chips" id="sChips"></div>
       <div class="calc" id="sCalc"></div>
       <div class="row">
-        <div><label>Whole bag weight on scale (g)</label><input id="sWeight" type="number" inputmode="decimal" step="0.01" placeholder="Optional"></div>
+        <div><label>Actual weight given to setter (g)</label><input id="sWeight" type="number" inputmode="decimal" step="0.01" placeholder="Optional"></div>
         <div><label>Note (optional)</label><input id="sNote"></div>
       </div>
-      <div class="small muted" style="margin-top:4px">Left blank, the expected weight is saved and printed on the ticket.</div>
+      <div class="small muted" style="margin-top:4px">Optional. You can add or change it later in "Setter bags sent" below. Until then the expected weight is used.</div>
       <button class="btn" id="sSend">Close bag &amp; print setter ticket</button>
       <button class="btn ghost" id="sClear">Clear this bag</button>
       <div id="sMsg"></div>
     </div>
-    <div class="card"><h2>Setter bags sent</h2><div class="tbl"><table id="sTable"><thead><tr><th>Bag</th><th>Sent</th><th>Pieces</th><th>Karat piles</th><th>Gross g</th><th>Gold g</th><th>Bag g</th><th>Stage</th><th>Export</th></tr></thead><tbody></tbody></table></div>
-      <div class="small muted" style="margin-top:8px">Gross and gold are Unvault's weights for the pieces in the bag. Bag g is the scale weight, or the expected weight when the bag wasn't weighed.</div></div>
+    <div class="card"><h2>Setter bags sent</h2><div class="tbl"><table id="sTable"><thead><tr><th>Bag</th><th>Sent</th><th>Pieces</th><th>Karat piles</th><th>Gold g</th><th>Expected g</th><th>Actual g</th><th>Stage</th><th>Export</th></tr></thead><tbody></tbody></table></div><div id="awBox"></div>
+      <div class="small muted" style="margin-top:8px">Expected is Unvault's gross for the pieces in the bag. Actual is what was weighed and given to the setter; setter loss uses it when it's there.</div></div>
   </section>
 
   <!-- P2 SHIP -->
@@ -240,6 +240,10 @@ main{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px))}
       <label>Setter bag (scan the JR-S label or pick)</label>
       <input id="rScan" class="scan" placeholder="Scan JR-S-…" autocomplete="off">
       <select id="rBatch"></select>
+      <div class="row">
+        <div><label>Expected sent (g)</label><input id="rExp" readonly tabindex="-1" style="opacity:.75"></div>
+        <div><label>Actual weight given to setter (g)</label><input id="rActual" type="number" inputmode="decimal" step="0.01" placeholder="Enter if not saved yet"></div>
+      </div>
       <div id="rKgWrap" class="hidden"><label>Gold back for each karat pile (g), as the setter wrote on the ticket</label><div class="kgrid" id="rKg"></div></div>
       <div class="row">
         <div><label>Melt bag gold (g)</label><input id="rGold" type="number" inputmode="decimal" step="0.01"></div>
@@ -356,6 +360,14 @@ async function load(){
       const b = st.batches[id] ||= {id, skus:[], kg:{}, sent:null, sentAt:"", count:0, itemGross:0, missing:0, wsrc:"", note:""};
       if(r[2]==="SKU IN"){ const k=String(r[3]||""); b.skus.push(k); if(r[9]) b.kg[k]=String(r[9]).trim(); const g=num(r[5]); if(g==null) b.missing++; else b.itemGross+=g; }
       if(r[2]==="SENT"){ b.sent=num(r[6]); b.sentAt=r[0]; b.count=num(r[7])||0; b.note=r[8]||""; b.wsrc=r[10]||""; }
+      if(r[2]==="ACTUAL WEIGHT"){ const w=num(r[6]); if(w!=null){ b.actualSet=w; b.actualAt=r[0]; b.edits=(b.edits||0)+1; } }   // latest one counts; earlier ones stay as history
+    }
+    for(const b of Object.values(st.batches)){
+      // expected = Unvault gross of the pieces; actual = weight given to the setter (saved later, or a scale weight at send)
+      b.expected = b.missing ? null : r2(b.itemGross);
+      const legacyScale = !b.wsrc && b.sent!=null && (b.expected==null || Math.abs(b.sent-b.expected)>0.01);
+      b.actual = b.actualSet!=null ? b.actualSet : (b.wsrc==="SCALE" || legacyScale) ? b.sent : null;
+      b.sent = b.actual!=null ? b.actual : b.sent;   // setter loss uses the actual weight when there is one
     }
     st.p2={}; for(const r of p2){ const id=r[1]; if(!id) continue; const x=st.p2[id] ||= {id, skus:[], at:"", count:0, note:""};
       if(r[2]==="ITEM IN") x.skus.push(String(r[3]||"").trim()); if(r[2]==="SHIPPED"){ x.at=r[0]; x.count=num(r[7])||0; x.note=r[8]||""; } }
@@ -447,10 +459,13 @@ function renderSentBags(){
     const ex = expectedByKarat(b.skus, s=>b.kg[s]), [stg,cls] = stageOf(b.id);
     const piles = ex.keys.map(k=>`${esc(k==="Not set"?"No pile":k)} ${ex.by[k].n}`).join(" · ");
     return `<tr><td><b>${esc(b.id)}</b></td><td>${esc(String(b.sentAt).slice(0,16))}</td><td>${b.skus.length}</td><td style="text-align:left">${piles}</td>
-      <td>${f2(ex.tot.g)}${ex.tot.miss?` <span class="flag">+${ex.tot.miss}?</span>`:""}</td><td>${f2(ex.tot.net)}</td><td>${f2(b.sent)}${b.wsrc==="EXPECTED"?'<div class="small muted">expected</div>':""}</td>
+      <td>${f2(ex.tot.net)}</td><td>${f2(ex.tot.g)}${ex.tot.miss?` <span class="flag">+${ex.tot.miss}?</span>`:""}</td>
+      <td>${b.actual!=null?`<b>${f2(b.actual)}</b>${b.expected!=null?`<div class="small muted">${b.actual-b.expected>=0?"+":""}${f2(b.actual-b.expected)} vs exp.</div>`:""}${b.edits?`<div class="small muted">edited ${esc(String(b.actualAt).slice(5,16))}</div>`:""}`:'<span class="muted">–</span>'}
+        <div><button class="btn ghost awBtn" ${sb} data-batch="${esc(b.id)}">${b.actual!=null?"Edit":"Add actual"}</button></div></td>
       <td><span class="pill ${cls}">${stg}</span></td>
       <td><div style="display:flex;gap:4px"><button class="btn ghost tktBtn" ${sb} data-batch="${esc(b.id)}">Ticket</button> <button class="btn ghost csvBtn" ${sb} data-batch="${esc(b.id)}">CSV</button> <button class="btn ghost pdfBtn" ${sb} data-batch="${esc(b.id)}">PDF</button></div></td></tr>`;
   });
+  if(!awId && $("awBox")) $("awBox").innerHTML="";
   $("sTable").querySelector("tbody").innerHTML = rows.join("") || `<tr><td colspan="9" class="muted" style="text-align:left">No setter bags yet.</td></tr>`;
 }
 
@@ -495,12 +510,15 @@ function renderReturn(){
   $("rBatch").innerHTML = open.length ? open.map(id=>`<option ${id===cur?"selected":""}>${esc(id)}</option>`).join("") : `<option value="">No bags at the setter</option>`;
   calcReturn();
 }
+function returnSent(b){ const a=num($("rActual").value); return a!=null ? a : b.actual!=null ? b.actual : b.expected!=null ? b.expected : b.sent; }
 function bagPiles(b){ return KG.filter(k=>b && b.skus.some(s=>b.kg[s]===k)); }
 function renderReturnPiles(){
   const b=S.batches[$("rBatch").value], piles=bagPiles(b);
   const have = $("rKg").dataset.bag === (b?b.id:"");
   $("rKgWrap").classList.toggle("hidden", !piles.length); $("rGold").readOnly = piles.length>0;
   if(!have){ $("rKg").dataset.bag = b?b.id:"";
+    $("rExp").value = b && b.expected!=null ? f2(b.expected) : "";
+    $("rActual").value = b && b.actual!=null ? r2(b.actual) : "";
     $("rKg").innerHTML = piles.map(k=>`<div><label>${k} gold back (g)</label><input data-k="${k}" type="number" inputmode="decimal" step="0.01"></div>`).join(""); }
 }
 function returnPiles(){ const o={}; let all=true, sum=0; $("rKg").querySelectorAll("input[data-k]").forEach(i=>{ const v=num(i.value); if(v==null) all=false; else { o[i.dataset.k]=v; sum+=v; } }); return {o, all, sum}; }
@@ -511,13 +529,17 @@ function calcReturn(){
   if(piles.length){ const rp=returnPiles(); $("rGold").value = rp.all ? r2(rp.sum) : ""; }
   const g=num($("rGold").value), sg=num($("rStoneG").value);
   if(!b){ $("rCalc").innerHTML=""; $("rSave").disabled=true; return; }
-  let h=`<span class="k">Sent (whole bag)</span><span class="v">${f2(b.sent)} g · ${b.skus.length} SKUs${b.wsrc==="EXPECTED"?" · expected":""}</span>`;
+  const sw=returnSent(b), act=num($("rActual").value);
+  let h=`<span class="k">Sent (whole bag)</span><span class="v">${f2(sw)} g ${act!=null?"actual":"expected"} · ${b.skus.length} SKUs</span>`;
+  if(act!=null && b.expected!=null) h+=`<span class="k">Actual vs expected</span><span class="v">${act-b.expected>=0?"+":""}${f2(act-b.expected)} g</span>`;
+  if(act==null) h+=`<span class="k flag">No actual weight yet: setter loss below uses the expected weight</span><span class="v"></span>`;
+  else if(b.actual==null || Math.abs(act-b.actual)>=0.005) h+=`<span class="k">Actual weight will be saved with this return</span><span class="v"></span>`;
   if(piles.length){ const ex=expectedByKarat(b.skus, s=>b.kg[s]), rp=returnPiles();
     for(const k of piles){ const e=ex.by[k].net, got=rp.o[k];
       h+=`<span class="k">${k} gold: expected ${f2(e)} g</span><span class="v">${got==null?"–":`${f2(got)} g · <span class="${got<e?"flag":""}">${got-e>0?"+":""}${f2(got-e)} g</span>`}</span>`; } }
   h+=`<span class="k">Melt bag ID</span><span class="v">${esc(meltId(id))}</span>
          <span class="k">Stone bag ID</span><span class="v">${esc(stoneId(id))}</span>`;
-  if(g!=null && sg!=null){ const loss=b.sent-(g+sg), p=pct(loss,b.sent);
+  if(g!=null && sg!=null){ const loss=sw-(g+sg), p=pct(loss,sw);
     h+=`<span class="k total">Setter loss</span><span class="v total">${lossCell(loss,p)}</span>`;
     if(loss<0) h+=`<span class="k flag">More came back than was sent</span><span class="v"></span>`; }
   $("rCalc").innerHTML=h; $("rSave").disabled = g==null || sg==null;
@@ -698,7 +720,7 @@ $("sSend").onclick = () => guarded("sSend","sMsg", async ()=>{
   sbRows.push([t, txt(id), "SENT", "", "", "", w, draft.skus.length, note, "", src]);
   const scanRows = draft.skus.map(s=>[t, "SEND TO SETTER", txt(id), txt(s), txt(id), ""]);
   await writeAll([["Setter_Batches", sbRows], ["Scans", scanRows]]);
-  const bag = {id, skus:[...draft.skus], kg, sent:w, sentAt:t, wsrc:src};
+  const bag = {id, skus:[...draft.skus], kg, sent:w, sentAt:t, wsrc:src, actual: src==="SCALE"?w:null, expected: ex.tot.miss?null:r2(ex.tot.g)};
   draft = {batch:"", skus:[], kg:{}, cur:""}; $("sWeight").value=""; $("sNote").value=""; msg("sScanMsg","","");
   msg("sMsg","ok",`${esc(id)} closed and sent: ${bag.skus.length} pieces, ${f2(w)} g${src==="EXPECTED"?" (expected, not weighed)":""}.<br>
     <button class="btn tktBtn" style="margin-top:8px" data-batch="${esc(id)}">Print setter ticket for ${esc(id)}</button>
@@ -714,14 +736,18 @@ $("rSave").onclick = () => guarded("rSave","rMsg", async ()=>{
   const piles=bagPiles(b), rp=returnPiles();
   if(piles.length && !rp.all) throw {message:"Enter the gold back for every karat pile."};
   const g=r2(piles.length ? rp.sum : num($("rGold").value)), sg=r2(num($("rStoneG").value)), ct=num($("rStoneCt").value), n=num($("rStoneN").value);
-  const loss=r2(b.sent-(g+sg)), p=r2(pct(b.sent-(g+sg), b.sent)), t=now(), note=$("rNote").value.trim();
+  const act=num($("rActual").value), sw=r2(returnSent(b));
+  if(act!=null && act<=0) throw {message:"The actual weight must be more than 0."};
+  const loss=r2(sw-(g+sg)), p=r2(pct(sw-(g+sg), sw)), t=now(), note=$("rNote").value.trim();
+  const aw = act!=null && (b.actual==null || Math.abs(act-b.actual)>=0.005) ? [[t, txt(id), "ACTUAL WEIGHT", "", "", "", r2(act), "", "entered on Return"]] : [];
   await writeAll([
-    ["Setter_Returns", [[t, txt(id), txt(meltId(id)), g, txt(stoneId(id)), sg, ct==null?"":r2(ct), n==null?"":n, r2(b.sent), loss, p, note, ...KG.map(k=>rp.o[k]!=null?r2(rp.o[k]):"")]]],   // M:P = gold back per karat pile
+    ["Setter_Batches", aw],
+    ["Setter_Returns", [[t, txt(id), txt(meltId(id)), g, txt(stoneId(id)), sg, ct==null?"":r2(ct), n==null?"":n, sw, loss, p, note, ...KG.map(k=>rp.o[k]!=null?r2(rp.o[k]):"")]]],   // M:P = gold back per karat pile
     ["Melt_Bags", [[t, txt(meltId(id)), txt(id), "RETURNED", g, 0, note]]],
     ["Scans", [[t, "SETTER RETURN", txt(id), "", txt(meltId(id)), `stone bag ${stoneId(id)}`]]]
   ]);
   msg("rMsg", p>LOSS_FLAG?"warn":"ok", `${esc(id)} back: ${f2(g)} g gold, ${f2(sg)} g stones. Setter loss ${f2(loss)} g (${f2(p)}%)${p>LOSS_FLAG?" is over 1%.":"."}`);
-  ["rGold","rStoneG","rStoneCt","rStoneN","rNote"].forEach(i=>$(i).value=""); $("rKg").dataset.bag="";
+  ["rGold","rStoneG","rStoneCt","rStoneN","rNote","rActual"].forEach(i=>$(i).value=""); $("rKg").dataset.bag="";
 });
 
 $("pSave").onclick = () => guarded("pSave","pMsg", async ()=>{
@@ -974,6 +1000,26 @@ function makePdf(btn){
     return `<b>${esc(name)}</b> downloaded: ${body.length} pieces · ${f2(tg)} g gross · ${f2(tn)} g net · $${f2(tp)}.`;
   });
 }
+/* ---------- Actual weight given to the setter (added or changed after the bag is closed) ---------- */
+let awId = "";
+function renderAw(){
+  const b=S.batches[awId]; if(!b){ $("awBox").innerHTML=""; return; }
+  $("awBox").innerHTML = `<div class="msg warn" style="color:var(--ink)"><b>Actual weight given to the setter · ${esc(b.id)}</b>
+    <div class="small muted" style="margin:4px 0 8px">Expected ${f2(b.expected)} g${b.actual!=null?` · saved now ${f2(b.actual)} g`:""}. The expected weight doesn't change.</div>
+    <div style="display:flex;gap:8px;align-items:center"><input id="awW" type="number" inputmode="decimal" step="0.01" placeholder="Actual g" value="${b.actual!=null?r2(b.actual):""}" style="flex:1">
+    <button class="btn" id="awSave" style="margin:0;width:auto;padding:12px 16px">Save</button><button class="btn ghost" id="awCancel" style="margin:0;width:auto;padding:12px 16px">Cancel</button></div>
+    <input id="awNote" placeholder="Note (optional)" style="margin-top:8px"><div id="awMsg"></div></div>`;
+  $("awCancel").onclick=()=>{ awId=""; renderAw(); };
+  $("awSave").onclick=()=>guarded("awSave","awMsg", async ()=>{
+    const w=num($("awW").value); if(w==null||w<=0) throw {message:"Enter the weight in grams."};
+    const id=awId, note=$("awNote").value.trim();
+    await writeAll([["Setter_Batches", [[now(), txt(id), "ACTUAL WEIGHT", "", "", "", r2(w), "", note]]]]);
+    awId=""; msg("sMsg","ok",`${esc(id)}: actual weight ${f2(w)} g saved. <button class="btn ghost tktBtn" style="margin-top:8px" data-batch="${esc(id)}">Reprint ticket for ${esc(id)}</button>`);
+  });
+  $("awW").focus();
+}
+document.addEventListener("click",e=>{ const a=e.target.closest(".awBtn"); if(!a) return; awId=a.dataset.batch; renderAw(); $("awBox").scrollIntoView({behavior:"smooth",block:"center"}); });
+
 /* ---------- Setter ticket (printed, goes in the bag; the setter writes what he hands back) ---------- */
 let qrLib = null;
 function loadQr(){
@@ -1007,9 +1053,9 @@ async function makeTicket(b){
     didParseCell: d=>{ if(d.column.index>=1 && d.column.index<=4) d.cell.styles.halign="right"; }
   });
   let y = doc.lastAutoTable.finalY + 26;
-  const wrote = (label, value, yy) => { doc.setFontSize(11); doc.text(label, 40, yy); if(value) { doc.setFont(undefined,"bold"); doc.text(value, 260, yy); doc.setFont(undefined,"normal"); }
+  const wrote = (label, value, yy) => { doc.setFontSize(11); doc.text(label, 40, yy); if(value) { doc.setFont(undefined,"bold"); doc.setFontSize(10); doc.text(value, 200, yy); doc.setFontSize(11); doc.setFont(undefined,"normal"); }
     doc.setDrawColor(...line); doc.setLineWidth(0.8); doc.line(W-220, yy+3, W-40, yy+3); doc.setFontSize(8); doc.setTextColor(120); doc.text("setter writes", W-220, yy+13); doc.setTextColor(0); };
-  wrote("Whole bag weight", `${f2(b.sent)} g ${b.wsrc==="EXPECTED"?"(expected)":"sent"}`, y);
+  wrote("Whole bag weight", b.actual!=null ? `${f2(b.actual)} g actual${b.expected!=null?` (exp. ${f2(b.expected)})`:""}` : `${f2(b.expected)} g expected`, y);
   wrote("Stone bag weight", ex.tot.miss ? "" : `about ${f2(Math.max(b.sent-ex.tot.net,0))} g`, y+=34);
   wrote("Stones (carats and count)", "", y+=34);
   y += 46; doc.setFontSize(11);
@@ -1143,7 +1189,7 @@ function scanPick(inputId, selId, transform, after){
 }
 scanPick("rScan","rBatch", v=>v.replace(/-(G|ST)$/,""), calcReturn);
 scanPick("pScan","pBag", v=>/-G$/.test(v)?v:v.replace(/-ST$/,"")+"-G", calcPre);
-$("rBatch").onchange=calcReturn; $("rKg").addEventListener("input",calcReturn); ["rGold","rStoneG"].forEach(i=>$(i).addEventListener("input",calcReturn));
+$("rBatch").onchange=calcReturn; $("rKg").addEventListener("input",calcReturn); $("rActual").addEventListener("input",calcReturn); ["rGold","rStoneG"].forEach(i=>$(i).addEventListener("input",calcReturn));
 $("pBag").onchange=calcPre; $("pWeight").addEventListener("input",calcPre);
 $("bBags").addEventListener("change",calcPour); $("bWeight").addEventListener("input",calcPour);
 $("reloadBtn").onclick=()=> load();
