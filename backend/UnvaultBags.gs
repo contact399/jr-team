@@ -202,6 +202,17 @@ var MOD_UVB = (function () {
     var hist = read_('Log').filter(function (l) { return l.order === k; }).slice(-40).reverse();
     return { order: lite_(o), history: hist };
   }
+  /** Several orders at once (Find order tab): ids are order #s or bag barcodes. Unknown ones come back as missing. */
+  function findMany(ids) {
+    var seen = {}, out = [];
+    (ids || []).slice(0, 200).forEach(function (v) {
+      var o = resolve_(v), k = o ? o.id : (isCode_(v) ? (codes_()[code_(v)] || '') : norm_(v));
+      var key = k || String(v || '').trim(); if (!key || seen[key]) return; seen[key] = 1;
+      if (!o && k) o = find_(k);
+      out.push(o ? lite_(o) : { id: key, missing: true, decoded: isCode_(v) && !!k });
+    });
+    return { rows: out };
+  }
   function after_(msg, extra) { _cache = {}; _codes = null; var b = boot(); b.msg = msg; if (extra) Object.keys(extra).forEach(function (k) { b[k] = extra[k]; }); return b; }
 
   /* ---------- morning: team sheets ---------- */
@@ -294,7 +305,7 @@ var MOD_UVB = (function () {
       if (isCode_(v)) { var dec = codes_()[code_(v)]; if (!dec) throw new Error('Can\u2019t decode that barcode yet. Type the order # instead.'); id = dec; }
       if (!id) throw new Error('Scan or type the order #.');
       var o = find_(id);
-      if (o) throw new Error(id + ' is already on the ' + md_(o.day) + ' ' + tn_(o.team) + ' list.');
+      if (o) return { already: true, late: id, team: o.team, day: o.day, warn: id + ' is already on the ' + md_(o.day) + ' ' + tn_(o.team) + ' list. File it there.' };
       var b = bag_(day, tm);
       if (b && b.noOrders === 'yes') { sh_('Bags').deleteRow(b._row); _cache = {}; b = null; }
       if (b && b.status === 'closed') { b.status = 'open'; b.closedAt = ''; b.closedBy = ''; put_('Bags', b); log_('', 'Bag reopened', md_(day) + ' ' + tn_(tm) + ': late package ' + id); }
@@ -302,6 +313,17 @@ var MOD_UVB = (function () {
       if (isCode_(v)) { var no = find_(id); if (no && !no.code) { no.code = code_(v); put_('Orders', no); } }
       log_(id, 'Late package', 'Added to ' + md_(day) + ' ' + tn_(tm));
       return after_(id + ' (late package) added to ' + md_(day) + ' ' + tn_(tm) + (tm === 'L' ? ' bag' : '') + '. File it there when it\u2019s done.', { late: id, team: tm, added: r.added });
+    });
+  }
+  /** Customer and items for a late package, typed in after scanning (only while it's still unopened). */
+  function lateInfo(id, customer, items) {
+    return lock_(function () {
+      var o = need_(id);
+      if (o.status !== 'unopened') throw new Error(o.id + ' is already filed. Its count was recorded at filing.');
+      if (customer != null) o.customer = String(customer).trim().slice(0, 60);
+      if (items != null && String(items).trim() !== '') { var x = num_(items, ''); if (x === '' || x < 0) throw new Error('Items must be a number.'); o.expItems = x; o.items = x; }
+      put_('Orders', o);
+      return { ok: true, id: o.id };
     });
   }
   /** A late package waiting in the Late bag goes to a team bag of the same day (only Late-bag orders that aren't filed yet). */
@@ -845,7 +867,7 @@ var MOD_UVB = (function () {
     return body;
   }
 
-  return { boot: boot, find: find, checkReturnsEmail: checkReturnsEmail, _returnsEmail: returnsEmail, _retRows: returnsEmailRows_, diffs: diffs, resolveDiff: resolveDiff, markReturned: markReturned, addLate: addLate, lateToTeam: lateToTeam, clearDay: clearDay, _pickDay: pickDay, linkCode: linkCode, importCodes: importCodes, takeFor: takeFor, undoTake: undoTake, moveDay: moveDay, shipAll: shipAll, folders: folders, folder: folder, outs: outs, reviewLog: reviewLog, upload: upload, uploadAll: uploadAll, removeOrder: removeOrder, assignCarry: assignCarry, fileOrder: fileOrder, unfile: unfile,
+  return { boot: boot, find: find, checkReturnsEmail: checkReturnsEmail, _returnsEmail: returnsEmail, _retRows: returnsEmailRows_, diffs: diffs, resolveDiff: resolveDiff, markReturned: markReturned, addLate: addLate, lateInfo: lateInfo, lateToTeam: lateToTeam, findMany: findMany, clearDay: clearDay, _pickDay: pickDay, linkCode: linkCode, importCodes: importCodes, takeFor: takeFor, undoTake: undoTake, moveDay: moveDay, shipAll: shipAll, folders: folders, folder: folder, outs: outs, reviewLog: reviewLog, upload: upload, uploadAll: uploadAll, removeOrder: removeOrder, assignCarry: assignCarry, fileOrder: fileOrder, unfile: unfile,
            takeOut: takeOut, backIn: backIn, closeBag: closeBag, noOrders: noOrders, reopenBag: reopenBag, closeDay: closeDay,
            decide: decide, setUrgent: setUrgent, pullReturn: pullReturn, shipped: shipped, scanOut: scanOut, toSort: toSort,
            _norm: norm_, _night: nightCheck, _ss: ss_, _who: WHO };
@@ -853,7 +875,7 @@ var MOD_UVB = (function () {
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_UVB_MOD_ = { who: MOD_UVB._who,
-  pub: ['boot', 'find', 'checkReturnsEmail', 'diffs', 'resolveDiff', 'markReturned', 'addLate', 'lateToTeam', 'clearDay', 'linkCode', 'importCodes', 'takeFor', 'undoTake', 'moveDay', 'shipAll', 'folders', 'folder', 'outs', 'reviewLog', 'upload', 'uploadAll', 'removeOrder', 'assignCarry', 'fileOrder', 'unfile', 'takeOut', 'backIn', 'closeBag', 'noOrders', 'reopenBag',
+  pub: ['boot', 'find', 'checkReturnsEmail', 'diffs', 'resolveDiff', 'markReturned', 'addLate', 'lateInfo', 'lateToTeam', 'findMany', 'clearDay', 'linkCode', 'importCodes', 'takeFor', 'undoTake', 'moveDay', 'shipAll', 'folders', 'folder', 'outs', 'reviewLog', 'upload', 'uploadAll', 'removeOrder', 'assignCarry', 'fileOrder', 'unfile', 'takeOut', 'backIn', 'closeBag', 'noOrders', 'reopenBag',
         'closeDay', 'decide', 'setUrgent', 'pullReturn', 'shipped', 'scanOut', 'toSort'] };
 JR_MODS.uvbags = JR_UVB_MOD_;
 var JR_route_before_uvb_ = JR_route_;
