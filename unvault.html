@@ -379,7 +379,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if (!UP.day) UP.day = D.dayStatus !== 'closed' ? D.day : D.today;
     h += '<div class="card"><h2>Upload a team\u2019s sheet</h2><p class="hint">Choose Unvault\u2019s daily package list PDF: it splits into the team bags by itself. Or pick a team and choose an Excel/CSV file or paste order numbers. Check what it finds before adding. Its orders become that team\u2019s night bag for ' + esc(nice(D.day)) + '.</p>';
     {
-      h += '<div class="row" style="margin-bottom:10px"><div class="fld" style="flex:0 0 220px"><label for="upDay">Order date (the date on the bags)</label><input type="date" id="upDay" value="' + esc(UP.day) + '" max="' + esc(D.today) + '"></div>' +
+      h += '<div class="row" style="margin-bottom:10px"><div class="fld" style="flex:0 0 220px"><label for="upDay">Split date (the date on the PDF list)</label><input type="date" id="upDay" value="' + esc(UP.day) + '" max="' + esc(D.today) + '"></div>' +
         '<p class="hint" style="margin:0 0 8px;flex:1 1 240px">' + (UP.multi && UP.multi.day ? 'Read from the PDF: ' + esc(nice(UP.multi.day)) + '. ' : '') + 'The night folders are dated by this, not by the upload day.</p></div>';
       h += '<div class="teams" role="group" aria-label="Team">' + D.teams.map(function (t) { return '<button type="button" data-upteam="' + t + '" aria-pressed="' + (UP.team === t) + '">' + tn(t) + '</button>'; }).join('') + '</div>';
       h += '<div class="row"><div class="fld"><label for="upFile">Team sheet (PDF, Excel or CSV)</label><input type="file" id="upFile" accept=".pdf,application/pdf,.xlsx,.xls,.csv,text/csv"></div></div>';
@@ -803,7 +803,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if ($('fId')) {
       var pre = function (v) {                                   // exact count is typed at filing; the list number is only a hint
         var o = byId(v), f = $('fItems'); f.value = ''; f.placeholder = o && n(o.expItems) ? 'list: ' + o.expItems : 'count';
-        if (o) note(o.id + (o.customer ? ' \u00b7 ' + o.customer : '') + ' \u00b7 ' + (n(o.expItems) ? 'Unvault list: ' + o.expItems + ' items' : '0 declared') + '. Count the items and type the exact number.', 'info');
+        if (o) note(o.id + (o.customer ? ' \u00b7 ' + o.customer : '') + ' \u00b7 goes in the ' + nice(o.day) + ' ' + tn(o.team) + ' folder (split date; the label may show a later auth date, that\u2019s normal) \u00b7 ' + (n(o.expItems) ? 'Unvault list: ' + o.expItems + ' items' : '0 declared') + '. Count the items and type the exact number.', o.day === D.day && o.team === TEAM ? 'info' : 'warn');
         f.focus();
       };
       wireScan('fId', pre);
