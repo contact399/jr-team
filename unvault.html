@@ -225,15 +225,16 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function bg(f, a) {
     BGN++;
     BG = BG.then(function () { return run(f, a); }).then(function (r) {
-      BGN--; if (r && r.conflicts && r.conflicts.length) note(r.msg, 'warn');
+      BGN--; if (r && r.conflicts && r.conflicts.length) note(r.msg, 'warn'); if (r && r.warn) note(r.warn, 'warn'); if (r && r.already) boot();
       if (!BGN && r && r.orders) { D = r; if (!document.activeElement || !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) draw(); }
     }, function (e) { BGN--; note(e.message + ' (not saved, page reloaded)', 'bad'); boot(); });
     return BG;
   }
-  function wireScan(id, fn, rawCodes) {
+  function wireScan(id, fn, rawCodes, multi) {
     var inp = $(id); if (!inp) return;
     var go = function () {
       var raw = inp.value, c = isCode(raw);
+      if (multi) { var tk = String(raw).split(/[\s,;|]+/).filter(function (x) { return x; }); if (tk.length > 1) { inp.value = ''; multi(tk); return; } }
       if (c && rawCodes) { fn(c, inp); return; }              // the server decodes it (late packages)
       if (c) {                                                  // scanned a bag barcode
         var o = byCode(c);
@@ -249,6 +250,11 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       var v = norm(raw); if (!v) { note('Scan or type an order #.', 'bad'); return; } inp.value = v; fn(v, inp);
     };
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+    if (multi) inp.addEventListener('paste', function (e) {               // a pasted list keeps its line breaks here (a text box would join them)
+      var tx = (e.clipboardData || window.clipboardData); tx = tx ? tx.getData('text') : '';
+      var tk = String(tx || '').split(/[\s,;|]+/).filter(function (x) { return x; });
+      if (tk.length > 1) { e.preventDefault(); inp.value = ''; multi(tk); }
+    });
     var b = document.querySelector('[data-go="' + id + '"]'); if (b) b.onclick = go;
     var c = document.querySelector('[data-cam="' + id + '"]'); if (c) c.onclick = function () { camera(function (v) { inp.value = isCode(v) ? v : (norm(v) || v); go(); }); };
   }
@@ -508,7 +514,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function vBags() {
     var h = '', teams = D.bags.filter(function (b) { return !b.noOrders; }).map(function (b) { return b.team; }).sort();
     var late = lateCard();
-    if (!teams.length) return blockedMsg() + '<div class="card"><p class="empty">No team sheets for ' + esc(nice(D.day)) + ' yet. Upload them on Team sheets.</p></div>' + late;
+    if (!teams.length) return blockedMsg() + late + '<div class="card"><p class="empty">No team sheets for ' + esc(nice(D.day)) + ' yet. Upload them on Team sheets.</p></div>';
     if (teams.indexOf(TEAM) < 0) TEAM = teams[0];
     h += '<h2 style="margin:0 0 10px">' + esc(nice(D.day)) + ' \u00b7 ' + esc(tn(TEAM)) + ' bag</h2>';
     var b = bag(TEAM), open = b.status !== 'closed' && D.dayStatus !== 'closed';
@@ -549,17 +555,35 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       esc(k.out ? 'Scan back in what\u2019s out before closing.' : k.un ? k.un + ' unopened box' + (k.un === 1 ? '' : 'es') + ' still on this list: the bag closes once every order is filed. The folder can go in the safe tonight as it is; finish them on this day (switch days at the top).' : 'Everything is filed.') +
       '</div><button class="btn" type="button" id="bClose"' + (k.out || k.un ? ' disabled' : '') + '>Close ' + esc(tn(TEAM)) + '\u2019s bag</button></div></div>';
     else if (D.karan && D.dayStatus !== 'closed') h += '<p style="margin-top:12px"><button class="btn ghost sm" type="button" id="bReopen">Reopen ' + esc(tn(TEAM)) + '\u2019s bag (Karan)</button></p>';
-    return blockedMsg() + h + late;
+    return blockedMsg() + late + h;
   }
-  var LT_TEAM = sessionStorage.getItem('uvb_ltteam') || 'L';
+  /* Late packages (Karan, Dec 18): scan and keep scanning; each goes in the picked date's Late bag. Name, items and team can come later. */
+  var LT = []; try { LT = JSON.parse(sessionStorage.getItem('uvb_lt') || '[]'); } catch (e) { LT = []; }
   function lateCard() {
     if (D.dayStatus === 'closed') return '';
-    return '<div class="card" style="margin-top:14px"><h2>Late package (FedEx came after the split)</h2><p class="hint">Adds it to ' + esc(nice(D.day)) + ', in the team bag you pick (or the Late bag to assign later). Pick another date at the top if it belongs to a different day.</p>' +
-      '<div class="row" style="align-items:flex-end">' + scanBox('ltId', 'Order # or bag barcode', 'Add') +
-      '<div class="fld" style="flex:1 1 180px"><label for="ltCust">Customer (optional)</label><input id="ltCust"></div>' +
-      '<div class="fld small" style="flex:0 0 120px"><label for="ltItems">Items on label (optional)</label><input id="ltItems" inputmode="numeric"></div>' +
-      '<div class="fld" style="flex:0 0 190px"><label for="ltTeam">Put it in</label><select id="ltTeam">' + D.teams.map(function (t) { return '<option value="' + t + '"' + (LT_TEAM === t ? ' selected' : '') + '>Team ' + t + '</option>'; }).join('') +
-        '<option value="L"' + (LT_TEAM === 'L' ? ' selected' : '') + '>Late bag (assign later)</option></select></div></div></div>';
+    var rows = dayOrders().filter(function (o) { return o.team === 'L' || (LT.indexOf(o.id) >= 0 && o.status === 'unopened'); });
+    var h = '<div class="card" style="margin-bottom:14px"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Late packages for ' + esc(nice(D.day)) + '</h2>' + (rows.length ? pill(rows.length + ' waiting', 'info') : '') + '</div>' +
+      '<p class="hint" style="margin-top:6px">FedEx came after the split? Scan the bag, or type the order #, and keep scanning. Each one goes in this date\u2019s Late bag. Pick another date at the top if it belongs to a different day.</p>' +
+      '<div class="row" style="align-items:flex-end">' + scanBox('ltId', 'Order # or bag barcode', 'Add') + '</div>';
+    if (rows.length) h += '<div class="tw" style="margin-top:10px"><table><thead><tr><th>Order #</th><th>Customer</th><th>Items</th><th>Bag</th></tr></thead><tbody>' + rows.map(function (o) {
+      var un = o.status === 'unopened';
+      var bagCell = o.team === 'L' && un ? '<select data-lt="' + esc(o.id) + '" aria-label="Bag for ' + esc(o.id) + '"><option value="">Late</option>' + D.teams.map(function (t) { return '<option value="' + t + '">Team ' + t + '</option>'; }).join('') + '</select>' : esc(tn(o.team)) + (un ? '' : ' \u00b7 filed');
+      return '<tr><td>' + esc(o.id) + '</td><td>' + (un ? '<input data-lc="' + esc(o.id) + '" value="' + esc(o.customer || '') + '" placeholder="Add name" style="min-width:120px">' : esc(o.customer || '')) + '</td>' +
+        '<td>' + (un ? '<input data-li="' + esc(o.id) + '" value="' + esc(o.expItems || '') + '" inputmode="numeric" placeholder="Add" style="width:70px">' : esc(o.items || '')) + '</td><td>' + bagCell + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+    return h + '</div>';
+  }
+  function addLate(v) {
+    var c = isCode(v), id = c ? (byCode(c) || {}).id || '' : norm(v);
+    if (c && !id) { act(null, 'addLate', [c, '', '', 'L'], function (r) { if (r.late) { LT.push(r.late); sessionStorage.setItem('uvb_lt', JSON.stringify(LT.slice(-200))); } if (r.warn) note(r.warn, 'warn'); }); return; }
+    if (!id) { note('Scan or type an order #.', 'bad'); return; }
+    var o = byId(id);
+    if (o) { note(id + ' is already on the ' + nice(o.day) + ' ' + tn(o.team) + ' list. File it there.', 'warn'); return; }
+    D.orders.push({ id: id, day: D.day, team: 'L', status: 'unopened', items: '', expItems: '', na: 0, customer: '', code: c || '', sortState: 'folder' });
+    if (!bag('L')) D.bags.push({ day: D.day, team: 'L', status: 'open' });
+    LT.push(id); sessionStorage.setItem('uvb_lt', JSON.stringify(LT.slice(-200)));
+    note(id + ' added to the ' + nice(D.day) + ' Late bag.'); draw(); setTimeout(function () { $('ltId') && $('ltId').focus(); }, 30);
+    bg('addLate', [c || id, '', '', 'L']);
   }
 
   /* 3 · Close the day */
@@ -638,12 +662,37 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   }
 
   /* Find order + customer decision */
+  /* Find order: scan or paste several orders, each adds a row (Karan, Dec 18). Tap an order # for its history. */
+  var FM = []; try { FM = JSON.parse(sessionStorage.getItem('uvb_fm') || '[]'); } catch (e) { FM = []; }
+  function fmSave() { try { sessionStorage.setItem('uvb_fm', JSON.stringify(FM.slice(0, 200))); } catch (e) {} }
+  function findMany(list) {
+    var ids = list.map(function (v) { var c = isCode(v); if (c) { var o = byCode(c); return o ? o.id : c; } return norm(v) || String(v).trim(); }).filter(function (x) { return x; });
+    if (!ids.length) return;
+    note('Finding ' + ids.length + ' order' + (ids.length === 1 ? '' : 's') + '\u2026');
+    run('findMany', [ids]).then(function (r) {
+      var got = r.rows || [];
+      got.slice().reverse().forEach(function (o) { FM = FM.filter(function (x) { return x.id !== o.id; }); FM.unshift(o); });
+      fmSave(); var miss = got.filter(function (o) { return o.missing; }).length;
+      note(got.length + ' found' + (miss ? ', ' + miss + ' not on any list' : '') + '.', miss ? 'warn' : 'ok'); draw();
+      setTimeout(function () { $('qId') && $('qId').focus(); }, 30);
+    }, function (e) { note(e.message, 'bad'); });
+  }
   function vFind() {
-    var h = '<div class="card"><div class="row">' + scanBox('qId', 'Order #', 'Find') + '</div></div>';
+    var h = '<div class="card"><h2>Find orders</h2><p class="hint">Scan bags one after another, or paste a list of order #s. Each one adds a row.</p><div class="row" style="align-items:flex-end">' + scanBox('qId', 'Order # or bag barcode', 'Find') +
+      (FM.length ? '<button class="btn ghost" type="button" id="bFmClear">Clear list</button>' : '') + '</div>';
+    if (FM.length) {
+      h += '<div class="tw" style="margin-top:10px"><table><thead><tr><th>Order #</th><th>Customer</th><th>Folder</th><th>Where now</th><th></th></tr></thead><tbody>' + FM.map(function (o) {
+        if (o.missing) return '<tr><td>' + esc(o.id) + '</td><td class="empty">' + (o.decoded ? 'Decoded, but not on any list' : 'Not on any list') + '</td><td>\u2014</td><td>' + pill('Not found', 'bad') + '</td><td></td></tr>';
+        var x = byId(o.id) || o, w = where(x);
+        var btn = x.status === 'filed' && !x.outWhy && !x.retState ? '<button class="btn ghost sm" type="button" data-out="' + esc(x.id) + '">Pull to review</button>' : x.outWhy ? '<button class="btn sm" type="button" data-back="' + esc(x.id) + '">Back in its bag</button>' : '';
+        return '<tr><td><button class="btn ghost sm" type="button" data-open="' + esc(x.id) + '">' + esc(x.id) + '</button></td><td>' + esc(x.customer || '') + '</td><td>' + esc(nice(x.day) + ' \u00b7 ' + tn(x.team)) + '</td><td>' + pill(w[0], w[1]) + '</td><td>' + btn + '</td></tr>';
+      }).join('') + '</tbody></table></div><p class="hint" style="margin-top:6px">Tap an order # to see its full history.</p>';
+    }
+    h += '</div>';
     if (FOUND && FOUND.missing) h += '<div class="msg bad">' + esc(FOUND.id) + ' isn\u2019t on any team sheet.</div>';
     else if (FOUND && FOUND.order) {
       var o = byId(FOUND.order.id) || FOUND.order, w = where(o), dt = decisionText(o);
-      h += '<div class="card"><h2>' + esc(o.id) + (o.customer ? ' \u00b7 ' + esc(o.customer) : '') + '</h2><p style="margin:0 0 8px">' + pill(w[0], w[1]) + ' ' + (dt ? pill(dt, o.decision || base(o) === 0 ? 'info' : 'warn') : '') + (o.urgent === 'yes' ? ' ' + pill('Urgent', 'bad') : '') + '</p>' +
+      h += '<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">' + esc(o.id) + (o.customer ? ' \u00b7 ' + esc(o.customer) : '') + '</h2><button class="btn ghost sm" type="button" id="bFoundX">Close</button></div><p style="margin:8px 0">' + pill(w[0], w[1]) + ' ' + (dt ? pill(dt, o.decision || base(o) === 0 ? 'info' : 'warn') : '') + (o.urgent === 'yes' ? ' ' + pill('Urgent', 'bad') : '') + '</p>' +
         '<p class="hint">' + esc(nice(o.day)) + ' · ' + esc(tn(o.team)) + ' · ' + esc(o.items || '?') + ' items' + (n(o.na) ? ' (' + o.na + ' NA)' : '') + ' · bag ' + (o.bagClosed ? 'closed' : 'open') + '</p>';
       if (D.me !== 'DD' && o.status === 'filed' && !o.retState && o.sortState === 'folder' && !o.outWhy) h += '<p style="margin-top:10px"><button class="btn sm" type="button" data-takego="' + esc(o.id) + '">Take out: Return / Sort</button></p>';
       if (o.status === 'filed' && !o.outWhy && !o.retState) h += '<p style="margin-top:10px"><button class="btn ghost sm" type="button" data-out="' + esc(o.id) + '">Pull to review</button></p>';
@@ -878,8 +927,12 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if ($('bPrNa')) $('bPrNa').onclick = printNaFolder;
     on('[data-prf]', function (b) { printFolder(b.dataset.prf); });
     on('[data-day]', function (b) { DAY = b.dataset.day; sessionStorage.setItem('uvb_day', DAY); UP.day = ''; TEAM = ''; boot(); });
-    if ($('ltTeam')) $('ltTeam').onchange = function () { LT_TEAM = this.value; sessionStorage.setItem('uvb_ltteam', LT_TEAM); };
-    wireScan('ltId', function (v, inp) { act(inp, 'addLate', [v, $('ltCust') ? $('ltCust').value : '', $('ltItems') ? $('ltItems').value : '', LT_TEAM], function (r) { TEAM = r.team || 'L'; sessionStorage.setItem('uvb_team', TEAM); }); }, true);
+    wireScan('ltId', function (v, inp) { inp.value = ''; addLate(v); }, true, function (tk) { tk.forEach(addLate); });
+    [].forEach.call(document.querySelectorAll('[data-lc],[data-li]'), function (el) { el.onchange = function () {
+      var id = el.dataset.lc || el.dataset.li, o = byId(id); if (!o) return;
+      if (el.dataset.li && el.value.trim() && !/^\d+$/.test(el.value.trim())) { note('Items must be a number.', 'bad'); return; }
+      if (el.dataset.lc) o.customer = el.value.trim(); else { o.expItems = el.value.trim(); o.items = o.expItems; }
+      bg('lateInfo', [id, el.dataset.lc ? el.value : null, el.dataset.li ? el.value : null]); }; });
     [].forEach.call(document.querySelectorAll('[data-lt]'), function (sel) { sel.onchange = function () { var t = this.value; if (!t) return; act(null, 'lateToTeam', [this.dataset.lt, t], function (r) { TEAM = r.team || TEAM; sessionStorage.setItem('uvb_team', TEAM); }); }; });
     if ($('selDay')) $('selDay').onchange = function () { DAY = this.value; sessionStorage.setItem('uvb_day', DAY); UP.day = ''; boot(); };
     if ($('selBag')) $('selBag').onchange = function () { TEAM = this.value; sessionStorage.setItem('uvb_team', TEAM); PRINT_NA = ''; note(''); draw(); };
@@ -897,7 +950,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       act(this, 'closeDay', [c]);
     };
     /* find */
-    if ($('qId')) wireScan('qId', function (v) { openOrder(v); });
+    if ($('qId')) wireScan('qId', function (v) { findMany([v]); }, false, findMany);
+    if ($('bFmClear')) $('bFmClear').onclick = function () { FM = []; fmSave(); FOUND = null; note(''); draw(); };
+    if ($('bFoundX')) $('bFoundX').onclick = function () { FOUND = null; draw(); };
     on('[data-open]', function (b) { openOrder(b.dataset.open); });
     on('[data-takego]', function (b) { RT = { id: b.dataset.takego, urg: false }; TAB = 'returns'; sessionStorage.setItem('uvb_tab', TAB); draw(); });
     /* returns */
