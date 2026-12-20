@@ -680,6 +680,24 @@ var MOD_SALE = (function () {
       var o = share_(k.slice(11)) || {}; return { sid: k.slice(11), label: o.label || '', n: (o.ids || []).length, priced: Object.keys(o.prices || {}).length, pin: o.pin || '', partner: o.partner ? o.partner.status : '', at: o.at || '' };
     }).sort(function (a, b) { return a.at < b.at ? 1 : -1; }).slice(0, 50);
   }
+  /* Admin (Karan): what each team member can open, plus the client lists, for "View as" testing. Read-only. */
+  function adminInfo(names) {
+    if (!karan_()) throw new Error('Only Karan can do this.');
+    var keep = JR__name;
+    var people = (Array.isArray(names) ? names : []).slice(0, 20).map(function (n) {
+      n = String(n || '').replace(/[^A-Za-z ]/g, '').slice(0, 30);
+      var apps = [], links = [], w = MOD_TASKS._who;
+      try { MOD_TASKS._who = function () { return n; }; var r = JR_route_({ m: 'auth', f: 'me', t: 'view-as' }); apps = (r && r.apps) || []; }
+      catch (e) {} finally { MOD_TASKS._who = w; JR__name = keep; }
+      if (!apps.length) { try { if (typeof JR_allowed_ === 'function') apps = JR_allowed_(n); } catch (e) {} }
+      try { if (typeof APP_LINKS !== 'undefined') links = APP_LINKS.filter(function (l) { return (l.who || []).indexOf(n) >= 0; }).map(function (l) { return { name: l.name, url: l.url }; }); } catch (e) {}
+      if (JR_SALE_MOD_.who.indexOf(n) >= 0 && !links.some(function (l) { return l.url === 'sale.html'; })) links.push({ name: 'W&W Sale', url: 'sale.html' });
+      return { name: n, apps: apps, links: links };
+    }).filter(function (x) { return x.name; });
+    JR__name = keep;
+    var shares = []; try { shares = shareList().map(function (s) { return { sid: s.sid, label: s.label, n: s.n, partner: s.partner }; }); } catch (e) {}
+    return { people: people, shares: shares };
+  }
   function shareDelete(sid) { if (!karan_()) throw new Error('Only Karan can remove shared links.'); P.deleteProperty('sale.share.' + String(sid || '').replace(/[^A-Za-z0-9]/g, '')); return shareList(); }
   function catPrices_() { return setting_('catalogPrices') !== '0'; }
   function catOpen_(r) { var st = String(r.status || 'new'); return st === 'new' || st === 'pick' || st === 'live'; }
@@ -908,13 +926,13 @@ var MOD_SALE = (function () {
 
   return { boot: boot, rates: rates, item: item, photoUrls: photoUrls, importGmail: importGmail, importCsv: importCsv, pick: pick, pickMany: pickMany, save: save, addPhotos: addPhotos, describe: describe,
            post: post, sold: sold, undo: undo, decide: decide, photo: photo, removePhoto: removePhoto, clearPhotos: clearPhotos, startVideo: startVideo, videoChunk: videoChunk, video: video, setDealers: setDealers, sendEmail: sendEmail, testEmail: testEmail,
-           catalog: catalog, catPhotos: catPhotos, catShot: catShot, catRequestPhotos: catRequestPhotos, catOrder: catOrder, orderDone: orderDone, catPartnerRequest: catPartnerRequest, catListAdd: catListAdd, shareCosts: shareCosts, photoDone: photoDone, setPath: setPath, setPathMany: setPathMany, catalogInfo: catalogInfo, catalogSet: catalogSet, shareCreate: shareCreate, shareList: shareList, shareDelete: shareDelete, shareGet: shareGet, shareUpdate: shareUpdate,
+           catalog: catalog, catPhotos: catPhotos, catShot: catShot, catRequestPhotos: catRequestPhotos, catOrder: catOrder, orderDone: orderDone, catPartnerRequest: catPartnerRequest, catListAdd: catListAdd, shareCosts: shareCosts, photoDone: photoDone, setPath: setPath, setPathMany: setPathMany, catalogInfo: catalogInfo, catalogSet: catalogSet, shareCreate: shareCreate, shareList: shareList, shareDelete: shareDelete, shareGet: shareGet, shareUpdate: shareUpdate, adminInfo: adminInfo,
            _auto: function () { JR__name = 'Karan'; return sendEmail(true); }, _ss: ss_ };
 })();
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_SALE_MOD_ = { who: ['Karan', 'Leo'],
-  pub: ['boot', 'rates', 'item', 'photoUrls', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'removePhoto', 'clearPhotos', 'photoDone', 'orderDone', 'setPath', 'setPathMany', 'startVideo', 'videoChunk', 'video', 'setDealers', 'sendEmail', 'testEmail', 'catalogInfo', 'catalogSet', 'shareCreate', 'shareList', 'shareDelete', 'shareGet', 'shareUpdate', 'shareCosts'],
+  pub: ['boot', 'rates', 'item', 'photoUrls', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'removePhoto', 'clearPhotos', 'photoDone', 'orderDone', 'setPath', 'setPathMany', 'startVideo', 'videoChunk', 'video', 'setDealers', 'sendEmail', 'testEmail', 'catalogInfo', 'catalogSet', 'shareCreate', 'shareList', 'shareDelete', 'shareGet', 'shareUpdate', 'adminInfo', 'shareCosts'],
   open: ['catalog', 'catPhotos', 'catShot', 'catRequestPhotos', 'catOrder', 'catPartnerRequest', 'catListAdd'] };   // client catalog: no sign-in, checked against the private link key instead
 JR_MODS.sale = JR_SALE_MOD_;
 var JR_route_before_sale_ = JR_route_;

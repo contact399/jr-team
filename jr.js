@@ -84,6 +84,8 @@
     }
   };
 
+  JR.apps = APPS;   // the app list, for Karan's Admin page
+
   /* google.script.run look-alike */
   function runner(h) {
     return new Proxy({}, {
