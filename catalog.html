@@ -297,12 +297,17 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   var $ = function (id) { return document.getElementById(id); };
   var ALL = [], PRICES = true, WA = '12127544966', TODAY = '', SHOW = 48, PH = {}, ASKED = {}, CUR = null;
   var F = { q: '', type: '', kt: '', price: '', brand: '', stone: '', origin: '', sort: 'new', fresh: false };
-  var RK = SID ? 'ww_req_s_' + SID : 'ww_req';   // a shared link keeps its own list
+  /* Karan's "View as client" from the Admin page: opens this link without the PIN; nothing is sent or saved */
+  var TEST = !!SID && KARAN && QS.get('as') === '1';
+  if (TEST) PASS = '';
+  var RK = TEST ? 'ww_req_test_' + SID : SID ? 'ww_req_s_' + SID : 'ww_req';   // a shared link keeps its own list
   var REQ = {}; try { REQ = JSON.parse(localStorage.getItem(RK) || '{}') || {}; } catch (e) { REQ = {}; }
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function money(n) { return '$' + Math.round(Number(n) || 0).toLocaleString('en-US'); }
+  var TEST_BLOCK = /^(catOrder|catPartnerRequest|catListAdd|catRequestPhotos)$/;
   function rpc(f, a) {
+    if (TEST && TEST_BLOCK.test(f)) return Promise.reject(new Error('Test view: nothing was sent or saved. This is what the client would see.'));
     return fetch(API, { method: 'POST', redirect: 'follow', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({ m: 'sale', f: f, a: a || [], t: '' }) })
       .then(function (r) { if (!r.ok) throw new Error('The catalog could not load. Please try again.'); return r.json(); })
@@ -883,7 +888,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     cacheGet().then(function (c) { if (c && c.items && !got && !SHOWN) { show(c); $('cnt').textContent += ' · updating…'; } });
     rpc('catalog', [KEY, PASS]).then(function (r) {
       got = true;
-      try { localStorage.setItem('ww_pass_' + KEY, PASS); } catch (e) {}
+      if (!TEST) try { localStorage.setItem('ww_pass_' + KEY, PASS); } catch (e) {}
       cachePut(r); show(r);
     }, function (e) {
       got = true;
@@ -894,7 +899,16 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     });
   }
   $('gate').addEventListener('submit', function (e) { e.preventDefault(); PASS = $('pc').value.replace(/\D/g, ''); if (!PASS) { $('perr').textContent = SID ? 'Enter the PIN.' : 'Enter the passcode.'; return; } $('gate').classList.add('hide'); load(); });
-  if (PASS) load(); else gate('');
+  if (TEST) {
+    var tb = document.createElement('div'); tb.id = 'testbar'; tb.setAttribute('role', 'status');
+    tb.style.cssText = 'position:sticky;top:0;z-index:60;background:#7a5b12;color:#fff;font:600 14px system-ui,sans-serif;padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap';
+    var tt = document.createElement('span'); tt.style.flex = '1'; tt.textContent = 'Viewing as client · test only, nothing is sent or saved';
+    var ta = document.createElement('a'); ta.href = 'index.html#admin'; ta.textContent = 'Back to admin'; ta.style.cssText = 'color:#7a5b12;background:#fff;border-radius:8px;padding:6px 12px;text-decoration:none;font-size:13px';
+    tb.appendChild(tt); tb.appendChild(ta); document.body.insertBefore(tb, document.body.firstChild);
+    $('msg').classList.remove('hide'); $('msg').textContent = 'Opening the client view…';
+    rpcT('shareGet', [SID]).then(function (r) { PASS = String((r && r.pin) || ''); if (!PASS) { gate('This list has no PIN yet.'); return; } load(); },
+      function (e) { $('msg').textContent = (e && e.message) || 'Could not open the client view.'; });
+  } else if (PASS) load(); else gate('');
 })();
 </script>
 </body>
