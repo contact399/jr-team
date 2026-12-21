@@ -31,7 +31,7 @@ main{padding:0 12px calc(90px + env(safe-area-inset-bottom,0px));max-width:1100p
 .msg.ok{background:var(--ok-soft);color:var(--ok)} .msg.bad{background:var(--bad-soft);color:var(--bad)} .msg.warn{background:var(--warn-soft);color:var(--warn)} .msg.info{background:var(--info-soft);color:var(--info)}
 .next{font-size:16px;font-weight:600}
 .pill{display:inline-block;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;white-space:nowrap}
-.pill.ok{background:var(--ok-soft);color:var(--ok)} .pill.sort{background:#14532d;color:#fff} .pill.warn{background:var(--warn-soft);color:var(--warn)} .pill.bad{background:var(--bad-soft);color:var(--bad)} .pill.na{background:var(--na-soft);color:var(--na)} .pill.info{background:var(--info-soft);color:var(--info)}
+.pill.ok{background:var(--ok-soft);color:var(--ok)} .pill.sort{background:#14532d;color:#fff} .sortsec{display:flex;justify-content:space-between;align-items:center;background:#14532d;color:#fff;border-radius:8px;padding:8px 12px;margin:16px 0 6px;font-weight:600} .sortsec .cu{color:#d1fae5} .pill.warn{background:var(--warn-soft);color:var(--warn)} .pill.bad{background:var(--bad-soft);color:var(--bad)} .pill.na{background:var(--na-soft);color:var(--na)} .pill.info{background:var(--info-soft);color:var(--info)}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
 .fld{display:flex;flex-direction:column;gap:4px;flex:1 1 160px;min-width:0}
 .fld.small{flex:0 0 120px}
@@ -567,18 +567,23 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         '<p class="hint" style="margin-top:8px">NA items go in their own identical order bag (same order #) in the NA folder, which stays out of the safe. The rest stay in the original bag in ' + esc(tn(TEAM)) + '\u2019s folder.</p></div>';
     }
     h += '<div class="row" style="margin:0 0 8px"><button class="btn ghost sm" type="button" id="bPrF">Print ' + esc(tn(TEAM)) + '\u2019s folder sheet</button><button class="btn ghost sm" type="button" id="bPrNa">Print NA folder sheet</button></div>';
-    h += '<div class="tw"><table><thead><tr><th>Order #</th><th>Items</th><th>Where</th><th>Action</th></tr></thead><tbody>';
+    var thead = '<div class="tw"><table><thead><tr><th>Order #</th><th>Items</th><th>Where</th><th>Action</th></tr></thead><tbody>';
     os.sort(function (a, b) { var ca = String(a.customer || a.id).toLowerCase(), cb = String(b.customer || b.id).toLowerCase(); return (a.status === 'unopened' ? 0 : 1) - (b.status === 'unopened' ? 0 : 1) || (ca < cb ? -1 : ca > cb ? 1 : a.id < b.id ? -1 : 1); });   // like Unvault's list: A-Z by customer
-    os.forEach(function (o) {
+    var inF = os.filter(function (o) { return o.sortState !== 'sorted'; }), gone = os.filter(function (o) { return o.sortState === 'sorted'; });   // Went to Sort gets its own section (Karan, Dec 21)
+    var rowFor = function (o) {
       var w = where(o), a = '';
       if (o.status === 'unopened' && open) a = '<button class="btn ghost sm" type="button" data-pick="' + esc(o.id) + '">File…</button><button class="btn ghost sm" type="button" data-rm="' + esc(o.id) + '" aria-label="Take ' + esc(o.id) + ' off the sheet">Not ours</button>' +
         (TEAM === 'L' ? '<select data-lt="' + esc(o.id) + '" aria-label="Assign ' + esc(o.id) + ' to a team" style="width:auto;min-height:34px"><option value="">To team\u2026</option>' + D.teams.map(function (t) { return '<option value="' + t + '">Team ' + t + '</option>'; }).join('') + '</select>' : '');
       else if (o.outWhy) a = '<button class="btn sm" type="button" data-back="' + esc(o.id) + '">Scan back in</button>';
       else if (o.status === 'filed' && !o.retState) a = '<button class="btn ghost sm" type="button" data-out="' + esc(o.id) + '">Take out</button>' + (open ? '<button class="btn ghost sm" type="button" data-unfile="' + esc(o.id) + '">Undo</button>' : '');
       h += '<tr><td class="id">' + esc(o.id) + (o.kit === 'yes' ? ' ' + pill('Kit', 'info') : '') + cust(o) + '</td><td>' + (o.items ? esc(o.items) : (o.status === 'unopened' ? '<span class="cu">count at intake</span>' : '')) + (n(o.diff) ? ' ' + pill(diffWord(o) + (o.diffState === 'resolved' ? ' \u00b7 settled' : ''), o.diffState === 'resolved' ? 'ok' : n(o.diff) < 0 ? 'bad' : 'warn') : '') + (n(o.na) ? ' (' + o.na + ' NA)' : '') + '</td><td>' + pill(w[0], w[1]) + '</td><td><div class="acts">' + a + '</div></td></tr>';
-    });
+    };
+    if (gone.length) h += '<div class="sec">In the folder (' + inF.length + ')</div>';
+    h += thead; inF.forEach(rowFor);
     if (!os.length) h += '<tr><td colspan="4" class="empty">No orders on ' + esc(tn(TEAM)) + '\u2019s sheet.</td></tr>';
+    else if (!inF.length) h += '<tr><td colspan="4" class="empty">Nothing left in the folder: every order went to Sort.</td></tr>';
     h += '</tbody></table></div>';
+    if (gone.length) { h += '<div class="sortsec"><span>Went to Sort (' + gone.length + ')</span><span class="cu">out of the folder</span></div><div class="tw"><table><tbody>'; gone.forEach(rowFor); h += '</tbody></table></div>'; }
     if (open) h += '<div class="card" style="margin-top:12px"><div class="row" style="justify-content:space-between;align-items:center"><div class="hint" style="margin:0;flex:1 1 280px">' +
       esc(k.out ? 'Scan back in what\u2019s out before closing.' : k.un ? k.un + ' unopened box' + (k.un === 1 ? '' : 'es') + ' still on this list: the bag closes once every order is filed. The folder can go in the safe tonight as it is; finish them on this day (switch days at the top).' : 'Everything is filed.') +
       '</div><button class="btn" type="button" id="bClose"' + (k.out || k.un ? ' disabled' : '') + '>Close ' + esc(tn(TEAM)) + '\u2019s bag</button></div></div>';
