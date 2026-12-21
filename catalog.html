@@ -613,7 +613,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   var SAPPROVE = false, SREMOVED = [];
   function drawPartner(g) {
     $('spartner').classList.toggle('hide', !SEDIT); $('scostbox').classList.toggle('hide', !SEDIT);
-    $('spask').checked = !!(g && g.partnerAsk); $('sbrowse').checked = !g || g.browse !== false; SAPPROVE = false;
+    $('spask').checked = !!(g && g.partnerAsk); $('sbrowse').checked = !!(g && g.browse === true); SAPPROVE = false;
     var pt = g && g.partner;
     $('spstat').innerHTML = !pt ? 'No partner request yet.' : pt.status === 'approved' ? '<b>Partner ✓</b> – ' + esc(pt.who) + ' · ' + esc(pt.contact) + (pt.approvedAt ? ' · since ' + esc(pt.approvedAt) : '') :
       '<b>🤝 Partner request</b> from ' + esc(pt.who) + ' · ' + esc(pt.contact) + ' · ' + esc(pt.at) + (pt.note ? ' · “' + esc(pt.note) + '”' : '') + ' <button type="button" id="spapprove" style="font:inherit;font-size:12px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer">Approve as partner</button>';
