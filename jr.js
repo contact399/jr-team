@@ -12,6 +12,7 @@
     { id: 'melt', label: 'Melt', href: 'melt.html' },
     { id: 'pearl', label: 'Pearl Chau', href: 'pearl.html' },
     { id: 'sale', label: 'W&W Sale', href: 'sale.html' },   // Worth and Weight Sale (Karan + Leo; backend/Sale.gs)
+    { id: 'uvbags', label: 'Unvault Bags', href: 'unvault.html' },   // Unvault night bags (Karan, DD, Leo; backend/UnvaultBags.gs)
     { id: 'client', label: 'Client site', href: 'client.html', only: 'Karan' },   // opens the W&W client catalog (link + passcode come from the server)
     // { id: 'inv', label: 'SKU finder', href: 'finder.html' },   // on hold (Karan, Nov 30) — page + server kept
     { id: 'regapp', label: 'Register ↗', href: 'https://register.jupiterrain.com/', only: 'Karan', ext: true },   // Karan's Register website (own password)
@@ -82,6 +83,8 @@
       });
     }
   };
+
+  JR.apps = APPS;   // the app list, for Karan's Admin page
 
   /* google.script.run look-alike */
   function runner(h) {
@@ -232,6 +235,26 @@
     }).catch(function () {}).then(function () { if (typeof pushOnce === 'function') pushOnce(); });
   };
   if (JR.token()) setTimeout(JR.refreshMenu, get('jr_apps') ? 4000 : 0);   // after the page's own loading
+
+  /* ---- Unvault Bags: banner on every page while any order is out of its bag to review (Karan, DD, Leo) ---- */
+  function uvbBanner() {
+    if (!JR.token() || ['Karan', 'DD', 'Leo'].indexOf(JR.name()) < 0) return;
+    JR.rpc('uvbags', 'outs', []).then(function (r) {
+      var old = document.getElementById('jr-uvb-out'), list = (r && r.out) || [];
+      if (!list.length) { if (old) old.remove(); document.body.style.removeProperty('--uvb-h'); return; }
+      var b = old || document.createElement('a'); b.id = 'jr-uvb-out'; b.href = 'unvault.html#review';
+      b.setAttribute('role', 'status');
+      b.style.cssText = 'display:block;position:sticky;top:calc(52px + env(safe-area-inset-top,0px));z-index:49;background:#b3261e;color:#fff;text-decoration:none;' +
+        'font:600 14px "Public Sans",system-ui,sans-serif;padding:10px 14px;text-align:center;line-height:1.35';
+      b.textContent = list.length + ' Unvault order' + (list.length === 1 ? ' is' : 's are') + ' out of the bag: ' +
+        list.slice(0, 4).map(function (x) { return x.id + ' (' + x.by + ', since ' + String(x.at).slice(11) + ')'; }).join(' \u00b7 ') +
+        (list.length > 4 ? ' \u2026' : '') + '. Tap to scan back in.';
+      if (!old) { var bar = document.getElementById('jrbar'); document.body.insertBefore(b, bar ? bar.nextSibling : document.body.firstChild); }
+    }).catch(function () {});
+  }
+  JR.uvbBanner = uvbBanner;
+  if (JR.token()) { setTimeout(uvbBanner, 1500); setInterval(function () { if (!document.hidden) uvbBanner(); }, 120000); }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) uvbBanner(); });
 
   /* ---- Phone alerts: Leo, Shivansh and DD get a notification when a task is given to them (backend/Push.gs) ---- */
   function u8(b64) {

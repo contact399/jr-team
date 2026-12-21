@@ -229,6 +229,18 @@ a.btn{text-decoration:none;display:inline-block}
 @media(max-width:600px){.cal .day{min-height:58px;padding:4px}.cal .ev:not(.meet):not(.appt){display:none}.cal .ev.meet,.cal .ev.appt{font-size:0;padding:0;height:6px;border-radius:3px;background:var(--accent)}.cal .ev.appt{background:var(--ok)}.cal .ev.meet.ok{background:var(--ok)}
   .cal .dots{display:block;position:absolute;right:4px;bottom:3px;font-family:var(--mono);font-size:10px;color:var(--muted)}}
 @media print{.rail{display:none!important}}
+/* Admin (Karan) + View as */
+.adm-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+.adm-tile{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px;color:var(--muted)}
+.adm-tile b{display:block;font-size:22px;font-weight:600;color:var(--ink)}
+.adm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.adm-grid a,.adm-grid button{font:inherit;font-size:14px;text-align:left;text-decoration:none;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:11px 12px;cursor:pointer}
+.adm-grid a:hover,.adm-grid button:hover{border-color:var(--accent)}
+.adm-grid .s{display:block;font-size:12px;color:var(--muted);margin-top:2px}
+.va{background:#7a5b12;color:#fff;border-radius:10px;padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px}
+.va strong{flex:1 1 200px}.va .btn{padding:6px 12px;font-size:13px;color:#7a5b12;background:#fff;border-color:#fff}
+.va select{font:inherit;font-size:13px;padding:5px 8px;border-radius:8px}
+.va .apps2{flex-basis:100%;font-size:12.5px;opacity:.95}
 </style>
 </head>
 <body>
@@ -267,8 +279,10 @@ function store(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(
 function load(k){try{return localStorage.getItem(k)}catch(e){return null}}
 
 /* ---------- server calls ---------- */
-function call(fn,...args){return new Promise((res,rej)=>google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn](...args))}
+let VIEW_AS=null,adm=null,admBusy=false;const VA_READ=/^(getFile|taskChats|photoList)$/,VA_MSG="Test view: nothing saves. Tap Back to admin to make changes.";
+function call(fn,...args){if(VIEW_AS&&!VA_READ.test(fn))return Promise.resolve({error:VA_MSG});return new Promise((res,rej)=>google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn](...args))}
 async function api(action,data,okMsg){
+  if(VIEW_AS){if(action!=="list")say(VA_MSG);return}
   try{const r=await call("api",token,action,data||{});
     if(r.signedOut){signOut("You were signed out. Enter your PIN again.");return}
     if(r.error){say(r.error)}else if(okMsg)say(okMsg);
@@ -286,6 +300,8 @@ function tick(t,d,msg){patch(t,{done:d,doneAt:d?TODAY:""},msg);
   if(d)undoBar("Done: "+t.text,()=>patch(t,{done:false,doneAt:""},"Back on "+(t.owner===me?"your":t.owner+"'s")+" list: "+t.text))}
 const sendTo=(t,p)=>{openEd.delete(t.id);return patch(t,{owner:p},me!==BOSS?"Passed to "+p+": "+t.text:p===BOSS?"Back on your list: "+t.text:"Sent to "+p+": "+t.text)};
 
+/* Test view: other server calls are read-only too */
+if(window.JR&&JR.rpc&&!JR._vaWrap){const _rpc=JR.rpc;JR._vaWrap=1;JR.rpc=function(mod,fn,args){if(VIEW_AS&&!/^(boot|list|file|me|outs)$/.test(fn))return Promise.reject(new Error(VA_MSG));return _rpc.apply(JR,arguments)}}
 /* ---------- login ---------- */
 function loginView(msg){hideRail();
   $("tabs").hidden=true;$("out").hidden=true;const m=$("main");m.innerHTML="";
@@ -504,13 +520,59 @@ function render(){
     a.append(el("span","n",String(tasks.filter(t=>t.owner===p&&!t.done).length)));if(p===tab)a.setAttribute("aria-current","page");
     a.addEventListener("click",()=>{tab=p;openEd.clear();render()});a.addEventListener("keydown",e=>{if(e.key==="Enter"){tab=p;render()}});nav.append(a);sortable(a,{zone:p})});
     const pa=el("a");pa.tabIndex=0;pa.setAttribute("role","button");pa.append(el("span",null,"Packages"),el("span","n",String(packages.filter(x=>x.status!=="Delivered").length)));if(tab==="PKG")pa.setAttribute("aria-current","page");pa.addEventListener("click",()=>{tab="PKG";openEd.clear();render()});pa.addEventListener("keydown",e=>{if(e.key==="Enter"){tab="PKG";render()}});nav.append(pa);
-    const ca=el("a");ca.tabIndex=0;ca.setAttribute("role","button");ca.append(el("span",null,"Calendar"),el("span","n",meet&&meet.items?String(meet.items.filter(i=>i.status!=="done").length):"·"));if(tab==="CAL")ca.setAttribute("aria-current","page");ca.addEventListener("click",()=>{tab="CAL";calMeet="";openEd.clear();render();meetLoad()});ca.addEventListener("keydown",e=>{if(e.key==="Enter"){tab="CAL";calMeet="";render();meetLoad()}});nav.append(ca)}
+    const ca=el("a");ca.tabIndex=0;ca.setAttribute("role","button");ca.append(el("span",null,"Calendar"),el("span","n",meet&&meet.items?String(meet.items.filter(i=>i.status!=="done").length):"·"));if(tab==="CAL")ca.setAttribute("aria-current","page");ca.addEventListener("click",()=>{tab="CAL";calMeet="";openEd.clear();render();meetLoad()});ca.addEventListener("keydown",e=>{if(e.key==="Enter"){tab="CAL";calMeet="";render();meetLoad()}});nav.append(ca);
+    const ad=el("a");ad.tabIndex=0;ad.setAttribute("role","button");ad.append(el("span",null,"Admin"),el("span","n","·"));if(tab==="ADMIN")ad.setAttribute("aria-current","page");ad.addEventListener("click",()=>{tab="ADMIN";openEd.clear();render();admLoad()});ad.addEventListener("keydown",e=>{if(e.key==="Enter"){tab="ADMIN";render();admLoad()}});nav.prepend(ad)}
   else if(tab!=="PHOTO"&&tab!=="SHIP")tab=me;
   const m=$("main");const keep=document.activeElement&&document.activeElement.id;m.innerHTML="";m.className=me===BOSS?"boss":"";
-  tab==="PHOTO"&&PH_WHO.indexOf(me)>=0?photoView(m):tab==="SHIP"&&SHIP_WHO.indexOf(me)>=0?shipView(m):tab===BOSS?bossView(m):tab==="PKG"?pkgView(m):tab==="CAL"&&me===BOSS?calView(m):personView(m,tab);
+  tab==="PHOTO"&&PH_WHO.indexOf(me)>=0?photoView(m):tab==="SHIP"&&SHIP_WHO.indexOf(me)>=0?shipView(m):tab===BOSS?bossView(m):tab==="PKG"?pkgView(m):tab==="CAL"&&me===BOSS?calView(m):tab==="ADMIN"&&me===BOSS?adminView(m):personView(m,tab);
+  if(VIEW_AS)m.prepend(vaBanner());
   if(keep&&$(keep))$(keep).focus();
   decorateRail();
 }
+/* ---------- Admin (Karan): every app in one place, and "View as" to test what each person or client sees ---------- */
+function admApps(){const a=(window.JR&&JR.apps)||[];return a.length?a:[{id:"tasks",label:"Tasks",href:"index.html"},{id:"sale",label:"W&W Sale",href:"sale.html"},{id:"client",label:"Client site",href:"client.html"},{id:"petty",label:"Petty cash",href:"petty.html"}]}
+function admLoad(force){if(me!==BOSS||admBusy||(adm&&!force))return Promise.resolve();admBusy=true;
+  return JR.rpc("sale","adminInfo",[TEAM]).then(r=>{adm=r||{people:[],shares:[]}},e=>{adm=adm||{people:[],shares:[],err:(e&&e.message)||"Couldn't load."}}).then(()=>{admBusy=false;if(tab==="ADMIN"&&!VIEW_AS)render()})}
+function appsOf(p){const lab=id=>{const x=admApps().find(a=>a.id===id);return x?x.label.replace(" ↗",""):null};
+  const P=adm&&adm.people?adm.people.find(x=>x.name===p):null;const out=[];
+  if(P)(P.apps||[]).forEach(id=>{const l=lab(id);if(l&&out.indexOf(l)<0)out.push(l)});
+  if(PH_WHO.indexOf(p)>=0)out.push("Photo upload");if(SHIP_WHO.indexOf(p)>=0)out.push("Shipping");
+  return out}
+function adminView(m){
+  const bar=el("div","bar");bar.append(el("h2",null,"Admin"));const rf=el("button","btn","Refresh");rf.type="button";rf.addEventListener("click",()=>{admLoad(true);api("list")});bar.append(rf);m.append(bar);
+  m.append(el("p","hint","Everything in one place. View as shows exactly what a team member or client sees. Test views never save anything."));
+  const open=tasks.filter(t=>!t.done),late=open.filter(t=>t.due&&t.due<TODAY);
+  const sh=adm&&adm.shares?adm.shares:null;const asked=sh?sh.filter(x=>x.partner==="asked").length:null;
+  const tl=el("div","adm-tiles");[["Open tasks (everyone)",open.length],["Overdue",late.length],["Client lists",sh?sh.length:"…"],["Partner requests",asked==null?"…":asked]].forEach(([k,v])=>{const d=el("div","adm-tile");d.append(el("b",null,String(v)),document.createTextNode(k));tl.append(d)});m.append(tl);
+  const s1=el("section","sec");const h1=el("div","sh team");h1.append(el("span",null,"View as a team member"),el("span",null,"test only"));s1.append(h1);
+  const g1=el("div","adm-grid");TEAM.forEach(p=>{const b=el("button");b.type="button";b.append(document.createTextNode(p));const n=tasks.filter(t=>t.owner===p&&!t.done).length;
+    const ap=adm&&adm.people?appsOf(p):null;b.append(el("span","s",n+" open"+(ap?" · "+(ap.length?ap.join(", "):"Tasks only"):"")));
+    b.addEventListener("click",()=>viewAs(p));g1.append(b)});s1.append(g1);m.append(s1);
+  const s2=el("section","sec");const h2=el("div","sh team");h2.append(el("span",null,"View as a client"),el("span",null,"opens their link, no PIN needed"));s2.append(h2);
+  if(!adm){s2.append(el("p","hint","Loading client lists…"));admLoad()}
+  else if(adm.err)s2.append(el("p","hint",adm.err));
+  else if(!sh||!sh.length)s2.append(el("p","hint","No client lists yet. Make one on the client site (Client site, then ＋ New)."));
+  else{const g2=el("div","adm-grid");sh.forEach(x=>{const a=el("a");a.href="catalog.html?s="+encodeURIComponent(x.sid)+"&as=1";a.append(document.createTextNode(x.label||"Untitled list"));a.append(el("span","s",x.n+" piece"+(x.n===1?"":"s")+(x.partner==="asked"?" · partner request":x.partner==="approved"?" · partner":"")));g2.append(a)});s2.append(g2)}
+  m.append(s2);
+  const s3=el("section","sec");const h3=el("div","sh team");h3.append(el("span",null,"Every app"),el("span",null,"opens as you"));s3.append(h3);
+  const g3=el("div","adm-grid");
+  admApps().forEach(a=>{const x=el("a");x.href=a.href;if(a.ext){x.target="_blank";x.rel="noopener"}x.append(document.createTextNode(a.label));g3.append(x)});
+  [["Packages","PKG"],["Calendar","CAL"],["Photo upload","PHOTO"],["Shipping","SHIP"]].forEach(([n,t])=>{const b=el("button");b.type="button";b.textContent=n;b.addEventListener("click",()=>{tab=t;if(t==="CAL"){calMeet="";meetLoad()}render();window.scrollTo(0,0)});g3.append(b)});
+  s3.append(g3);m.append(s3);
+}
+async function viewAs(p){if(VIEW_AS||me!==BOSS)return;
+  if(!adm||!adm.people||!adm.people.length){say("Loading "+p+"'s view…");await admLoad(true)}
+  const P=adm&&adm.people?adm.people.find(x=>x.name===p):null;
+  VIEW_AS=p;me=p;tab=p;links=P?P.links||[]:[];openEd.clear();teamOpen.clear();
+  render();window.scrollTo(0,0);say("Viewing as "+p+". Test only: nothing saves.")}
+function exitViewAs(){if(!VIEW_AS)return;VIEW_AS=null;me=BOSS;tab="ADMIN";openEd.clear();render();window.scrollTo(0,0);say("Back to admin.");api("list")}
+function vaBanner(){const b=el("div","va");b.setAttribute("role","status");
+  b.append(el("strong",null,"Viewing as "+VIEW_AS+" · test only, nothing saves"));
+  const sel=document.createElement("select");sel.setAttribute("aria-label","Switch person");TEAM.forEach(p=>{const o=document.createElement("option");o.value=p;o.textContent=p;if(p===VIEW_AS)o.selected=true;sel.append(o)});
+  sel.addEventListener("change",()=>{const p=sel.value;VIEW_AS=null;me=BOSS;viewAs(p)});b.append(sel);
+  const bk=el("button","btn","Back to admin");bk.type="button";bk.addEventListener("click",exitViewAs);b.append(bk);
+  const ap=appsOf(VIEW_AS).filter(x=>x!=="Tasks");b.append(el("div","apps2",VIEW_AS+" can open: Tasks"+(ap.length?", "+ap.join(", "):"")));
+  return b}
 /* ---------- side menu ---------- */
 const RAIL_IC={cal:'<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
  me:'<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/>',
@@ -522,9 +584,10 @@ const RAIL_IC={cal:'<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="
  melt:'<path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-5 3-6 0 2 1 3 2 3 0-3-1-5 1-8z"/>',
  pearl:'<circle cx="7" cy="12" r="3"/><circle cx="17" cy="12" r="3"/><circle cx="12" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/>',
  photo:'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
- app:'<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>'
+ app:'<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>',
+ admin:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>'
 };
-function railKey(n){n=(n||"").toLowerCase();if(n.indexOf("(me)")>=0||n==="karan")return"me";if(n.indexOf("package")>=0)return"pkg";if(n.indexOf("calendar")>=0)return"cal";if(n.indexOf("bin")>=0)return"bin";if(n.indexOf("insta")>=0)return"ig";if(n.indexOf("auction")>=0)return"auction";if(n.indexOf("melt")>=0)return"melt";if(n.indexOf("pearl")>=0)return"pearl";if(n.indexOf("photo")>=0)return"photo";return null}
+function railKey(n){n=(n||"").toLowerCase();if(n==="admin")return"admin";if(n.indexOf("(me)")>=0||n==="karan")return"me";if(n.indexOf("package")>=0)return"pkg";if(n.indexOf("calendar")>=0)return"cal";if(n.indexOf("bin")>=0)return"bin";if(n.indexOf("insta")>=0)return"ig";if(n.indexOf("auction")>=0)return"auction";if(n.indexOf("melt")>=0)return"melt";if(n.indexOf("pearl")>=0)return"pearl";if(n.indexOf("photo")>=0)return"photo";return null}
 function railShort(n){const m={"karan (me)":"Me","shivansh":"Shiv","bin tracker":"Bins","melt tracker":"Melt","pearl chau":"Pearls","photo upload":"Photos","calendar":"Cal","packages":"Packages","instagram":"Instagram","auction":"Auction"};const k=(n||"").toLowerCase();return m[k]||String(n||"").split(" ")[0]}
 function railIcon(k){const s=document.createElement("span");s.className="ic";s.setAttribute("aria-hidden","true");s.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+RAIL_IC[k]+'</svg>';return s}
 function hideRail(){const r=$("rail");if(r)r.hidden=true;const sh=$("shell");if(sh)sh.classList.remove("hasrail");const w=document.querySelector(".wrap");if(w)w.classList.remove("wide")}
@@ -1092,6 +1155,7 @@ function printSheets(people){
 }
 
 /* ---------- start ---------- */
+if(/^#admin/.test(location.hash)){tab="ADMIN";try{history.replaceState(null,"",location.pathname+location.search)}catch(e){}}
 token=load("jr_token");
 if(token){let c=null;try{c=JSON.parse(localStorage.getItem("jr_list_cache")||"null")}catch(e){}if(c&&c.me&&c.me===load("jr_name")){tasks=c.tasks||[];packages=c.packages||[];requests=c.requests||[];links=c.links||[];me=c.me;TODAY=c.today;tab=tab||me;try{render()}catch(e){}}else $("main").append(el("p","hint","Loading…"));api("list").then(()=>{if(!me)loginView()})}else loginView();
 setInterval(()=>{if(token&&me&&!document.hidden&&requests.some(q=>q.status==="Sent to Claude")&&!openEd.size&&!askOpen.size&&!pOpen.size)api("list")},20000);
