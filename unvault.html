@@ -31,7 +31,7 @@ main{padding:0 12px calc(90px + env(safe-area-inset-bottom,0px));max-width:1100p
 .msg.ok{background:var(--ok-soft);color:var(--ok)} .msg.bad{background:var(--bad-soft);color:var(--bad)} .msg.warn{background:var(--warn-soft);color:var(--warn)} .msg.info{background:var(--info-soft);color:var(--info)}
 .next{font-size:16px;font-weight:600}
 .pill{display:inline-block;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;white-space:nowrap}
-.pill.ok{background:var(--ok-soft);color:var(--ok)} .pill.warn{background:var(--warn-soft);color:var(--warn)} .pill.bad{background:var(--bad-soft);color:var(--bad)} .pill.na{background:var(--na-soft);color:var(--na)} .pill.info{background:var(--info-soft);color:var(--info)}
+.pill.ok{background:var(--ok-soft);color:var(--ok)} .pill.sort{background:#14532d;color:#fff} .pill.warn{background:var(--warn-soft);color:var(--warn)} .pill.bad{background:var(--bad-soft);color:var(--bad)} .pill.na{background:var(--na-soft);color:var(--na)} .pill.info{background:var(--info-soft);color:var(--info)}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
 .fld{display:flex;flex-direction:column;gap:4px;flex:1 1 160px;min-width:0}
 .fld.small{flex:0 0 120px}
@@ -136,7 +136,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if (o.retState === 'shipped') return ['Returned' + (o.tracking ? ' · ' + o.tracking : ''), 'ok'];
     if (o.retState === 'urgent') return ['Urgent: ship today', 'bad'];
     if (o.retState === 'bin') return ['In Saturday return bin', 'ok'];
-    if (o.sortState === 'sorted') return ['Went to Sort ' + String(o.sortAt || '').slice(5, 10) + (n(o.na) ? ' (NA bag to return)' : ''), 'ok'];
+    if (o.sortState === 'sorted') return ['Went to Sort ' + String(o.sortAt || '').slice(5, 10) + (n(o.na) ? ' (NA bag to return)' : ''), 'sort'];
     if (o.sortState === 'out') return ['Kept items scanned out for Sort', 'info'];
     if (n(o.na) === n(o.items)) return ['NA bag · NA folder', 'na'];
     if (n(o.na) > 0) return [base(o) + ' in safe bag · ' + o.na + ' in NA bag', 'na'];
