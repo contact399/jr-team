@@ -59,6 +59,9 @@ nav a .task{display:none!important}
 .add .opts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .add .opts input{flex:1 1 180px}
 .add .opts input[type=date]{flex:0 1 160px}
+.add .det[hidden]{display:none}
+.add .linkbtn{background:none;border:0;padding:6px 4px;font:inherit;font-size:13px;color:var(--muted);text-decoration:underline;cursor:pointer}
+.add .addnote{margin:0;font-size:13px;color:var(--ok);min-height:0}.add .addnote:empty{display:none}.add .addnote.bad{color:var(--bad,#a33)}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
 .chips button{font:inherit;font-size:13.5px;font-weight:500;padding:7px 12px;min-height:36px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
 .chips button[aria-pressed="true"]{border-color:var(--accent);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:var(--accent-soft)}
@@ -282,12 +285,13 @@ function load(k){try{return localStorage.getItem(k)}catch(e){return null}}
 let VIEW_AS=null,adm=null,admBusy=false;const VA_READ=/^(getFile|taskChats|photoList)$/,VA_MSG="Test view: nothing saves. Tap Back to admin to make changes.";
 function call(fn,...args){if(VIEW_AS&&!VA_READ.test(fn))return Promise.resolve({error:VA_MSG});return new Promise((res,rej)=>google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn](...args))}
 async function api(action,data,okMsg){
-  if(VIEW_AS){if(action!=="list")say(VA_MSG);return}
+  if(VIEW_AS){if(action!=="list")say(VA_MSG);return null}
   try{const r=await call("api",token,action,data||{});
-    if(r.signedOut){signOut("You were signed out. Enter your PIN again.");return}
+    if(r.signedOut){signOut("You were signed out. Enter your PIN again.");return null}
     if(r.error){say(r.error)}else if(okMsg)say(okMsg);
     if(r.tasks){tasks=r.tasks;packages=r.packages||[];requests=r.requests||[];links=r.links||[];me=r.me;TODAY=r.today;render();try{localStorage.setItem("jr_list_cache",JSON.stringify({tasks:r.tasks,packages:r.packages,requests:r.requests,links:r.links,me:r.me,today:r.today}))}catch(e){}}
-  }catch(e){say("Couldn't reach the server. Check your connection and try again.")}
+    return r;
+  }catch(e){say("Couldn't reach the server. Check your connection and try again.");return null}
 }
 const patch=(t,fields,msg)=>{Object.assign(t,fields);render();return api("update",{id:t.id,fields},msg)};
 /* tick / untick a task; after ticking, an Undo bar shows for a few seconds */
@@ -395,49 +399,58 @@ function list(items,opts,emptyText,section){const ul=el("ul","list"+(opts.big?" 
   sortable(ul,{section});return ul}
 
 /* ---------- views ---------- */
+/* ---------- add a task ----------
+   What you type is kept while the page refreshes itself in the background, and only cleared once the
+   server has saved it; if saving fails it comes back so nothing is lost. Date and notes sit behind "Details". */
+const drafts={},addNote={};
+function addForm(key,o){
+  const d=drafts[key]||(drafts[key]={text:"",notes:"",due:"",more:false});
+  const f=el("form","add");f.autocomplete="off";
+  const top=el("div","top");const inp=document.createElement("input");inp.id="newText-"+key;inp.placeholder=o.placeholder();
+  inp.setAttribute("aria-label","New task");inp.enterKeyHint="send";inp.value=d.text;inp.addEventListener("input",()=>{d.text=inp.value});
+  const go=el("button","btn primary","Add");go.type="submit";top.append(inp,go);f.append(top);
+  const opts=el("div","opts");if(o.chips)opts.append(o.chips(()=>{inp.placeholder=o.placeholder();inp.focus()}));
+  const more=el("button","linkbtn",d.more?"Hide details":"+ Date / notes");more.type="button";more.setAttribute("aria-expanded",String(d.more));opts.append(more);f.append(opts);
+  const det=el("div","opts det");det.hidden=!d.more;let due=null;
+  if(o.due){due=document.createElement("input");due.type="date";due.id="newDue-"+key;due.setAttribute("aria-label","Due date (optional)");due.value=d.due;due.addEventListener("input",()=>{d.due=due.value});det.append(due)}
+  const notes=document.createElement("input");notes.id="newNotes-"+key;notes.placeholder=o.notesPh||"Notes (optional)";notes.value=d.notes;notes.addEventListener("input",()=>{d.notes=notes.value});det.append(notes);f.append(det);
+  more.addEventListener("click",()=>{d.more=!d.more;det.hidden=!d.more;more.textContent=d.more?"Hide details":"+ Date / notes";more.setAttribute("aria-expanded",String(d.more));if(d.more)(due||notes).focus()});
+  const note=el("p","addnote"+(addNote[key]&&addNote[key].bad?" bad":""),addNote[key]?addNote[key].t:"");note.setAttribute("role","status");f.append(note);
+  f.addEventListener("submit",async e=>{e.preventDefault();const text=inp.value.trim();if(!text){inp.focus();return}
+    if(VIEW_AS){say(VA_MSG);return}
+    const sent={text,notes:d.notes.trim(),due:d.due},data=o.data(sent);
+    d.text="";d.notes="";d.due="";inp.value="";notes.value="";if(due)due.value="";
+    addNote[key]={t:"Saving…"};note.className="addnote";note.textContent="Saving…";
+    const r=await api("add",data,o.ok(data)+" "+text);
+    clearTimeout(addNote[key+"_t"]);
+    if(r&&!r.error){if(d.more&&!d.notes&&!d.due){d.more=false;render()}addNote[key]={t:"✓ "+o.ok(data)+" "+text};addNote[key+"_t"]=setTimeout(()=>{addNote[key]=null;showNote(key)},6000)}
+    else{if(!d.text){d.text=sent.text;d.notes=sent.notes;d.due=sent.due;if(sent.notes||sent.due)d.more=true}
+      addNote[key]={t:(r&&r.error?r.error:"Couldn't save. Your task is still in the box. Tap Add to try again."),bad:true};render()}
+    showNote(key);const i2=$("newText-"+key);if(i2)i2.focus()});
+  return f;
+}
+function showNote(key){const i=$("newText-"+key),n=i&&i.closest("form").querySelector(".addnote");if(!n)return;const a=addNote[key];n.textContent=a?a.t:"";n.className="addnote"+(a&&a.bad?" bad":"")}
 /* Team members add tasks for themselves or for anyone else on the team. */
 let teamFor=null;
 function teamAddBox(){
   if(!teamFor)teamFor=me;
-  const f=el("form","add");f.autocomplete="off";
-  const top=el("div","top");const inp=document.createElement("input");inp.id="newText-team";inp.placeholder=teamFor===me?"Add a task for yourself…":"Add a task for "+teamFor+"…";
-  inp.setAttribute("aria-label","New task");inp.enterKeyHint="send";
-  const go=el("button","btn primary","Add");go.type="submit";top.append(inp,go);f.append(top);
-  const opts=el("div","opts");const who=el("div","chips");
-  const drawW=()=>{who.innerHTML="";[me].concat(PEOPLE.filter(p=>p!==me)).forEach(p=>{const b=el("button",null,p===me?"Me":p);b.type="button";b.setAttribute("aria-pressed",String(p===teamFor));
-    b.addEventListener("click",()=>{teamFor=p;drawW();inp.placeholder=p===me?"Add a task for yourself…":"Add a task for "+p+"…";inp.focus()});who.append(b)})};drawW();
-  const notes=document.createElement("input");notes.id="newNotes-team";notes.placeholder="Notes (optional)";
-  opts.append(who,notes);f.append(opts);
-  f.addEventListener("submit",async e=>{e.preventDefault();const text=inp.value.trim();if(!text)return;const to=teamFor;
-    inp.value="";const n=notes.value.trim();notes.value="";
-    await api("add",{owner:to,text,notes:n},to===me?"Added to your list.":"Sent to "+to+".")});
-  return f;
+  return addForm("team",{placeholder:()=>teamFor===me?"Add a task for yourself…":"Add a task for "+teamFor+"…",
+    chips:(changed)=>{const who=el("div","chips");const drawW=()=>{who.innerHTML="";[me].concat(PEOPLE.filter(p=>p!==me)).forEach(p=>{const b=el("button",null,p===me?"Me":p);b.type="button";b.setAttribute("aria-pressed",String(p===teamFor));
+      b.addEventListener("click",()=>{teamFor=p;drawW();changed()});who.append(b)})};drawW();return who},
+    data:s=>({owner:teamFor,text:s.text,notes:s.notes}),ok:d=>d.owner===me?"Added to your list:":"Sent to "+d.owner+":"});
 }
 function addBox(forWho){
-  const f=el("form","add");f.autocomplete="off";
-  const top=el("div","top");const inp=document.createElement("input");inp.id="newText-"+forWho;inp.placeholder=forWho===BOSS?"Add a task…":"Add a task for "+forWho+"…";
-  inp.setAttribute("aria-label","New task");inp.enterKeyHint="send";
-  const go=el("button","btn primary","Add");go.type="submit";top.append(inp,go);f.append(top);
-  let due,notes;
-  if(forWho===BOSS){
-    const secs=el("div","chips");const drawS=()=>{secs.innerHTML="";SECTIONS.forEach(s=>{const b=el("button",null,SHORT[s]);b.type="button";b.setAttribute("aria-pressed",String(s===newSec));b.addEventListener("click",()=>{newSec=s;drawS()});secs.append(b)})};drawS();
-    const opts=el("div","opts");due=document.createElement("input");due.type="date";due.id="newDue";due.setAttribute("aria-label","Due date (optional)");
-    notes=document.createElement("input");notes.id="newNotes";notes.placeholder="Notes / done when (optional)";
-    opts.append(secs,due,notes);f.append(opts);
-  }
-  f.addEventListener("submit",async e=>{e.preventDefault();const text=inp.value.trim();if(!text)return;
-    inp.value="";const n=notes?notes.value.trim():"",dd=due?due.value:"";if(notes)notes.value="";if(due)due.value="";
-    await api("add",{owner:forWho,text,notes:n,due:dd,category:newSec},forWho===BOSS?"Added to "+SHORT[newSec]+".":"Added for "+forWho+".");
-    const again=$(inp.id);if(again)again.focus()});
-  return f;
+  return addForm(forWho,{placeholder:()=>forWho===BOSS?"Add a task…":"Add a task for "+forWho+"…",due:true,notesPh:"Notes / done when (optional)",
+    chips:forWho===BOSS?(()=>{const secs=el("div","chips");const drawS=()=>{secs.innerHTML="";SECTIONS.forEach(s=>{const b=el("button",null,SHORT[s]);b.type="button";b.setAttribute("aria-pressed",String(s===newSec));b.addEventListener("click",()=>{newSec=s;drawS();const i=$("newText-"+forWho);if(i)i.focus()});secs.append(b)})};drawS();return secs}):null,
+    data:s=>({owner:forWho,text:s.text,notes:s.notes,due:s.due,category:newSec}),ok:d=>forWho===BOSS?"Added to "+SHORT[d.category]+":":"Added for "+forWho+":"});
 }
 function bossView(m){
   const mine=tasks.filter(t=>t.owner===BOSS);
   const bar=el("div","bar");bar.append(el("h2",null,"Your list"));
   const pr=el("button","btn","Print team sheets");pr.type="button";pr.addEventListener("click",()=>printSheets(TEAM));bar.append(pr);m.append(bar);
-  m.append(findBox());
   m.append(addBox(BOSS));
   m.append(apptBox());
+  m.append(findBox());
   m.append(reqBox());
   m.append(el("p","hint","Tap a name under a task to hand it over, or drag it onto a name at the top (press and hold first on a phone)."));
   SECTIONS.forEach(s=>{const items=mine.filter(t=>!t.done&&(t.category||"Urgent Admin")===s).sort(sortOpen);
@@ -495,7 +508,7 @@ function personView(m,p){
   const theirs=tasks.filter(t=>t.owner===p);
   const bar=el("div","bar");bar.append(el("h2",null,me===BOSS?p+"'s tasks":"Hi "+p+" — your tasks"));
   const pr=el("button","btn","Print my sheet");if(me===BOSS)pr.textContent="Print "+p+"'s sheet";pr.type="button";pr.addEventListener("click",()=>printSheets([p]));bar.append(pr);m.append(bar);
-  if(me===BOSS){m.append(findBox());m.append(addBox(p))}else if(p===me)m.append(teamAddBox());
+  if(me===BOSS){m.append(addBox(p));m.append(findBox())}else if(p===me)m.append(teamAddBox());
   const isUv=t=>t.category==="Unvault email";
   m.append(list(theirs.filter(t=>!t.done&&!isUv(t)).sort(sortOpen),{big:true},me===BOSS?"Nothing extra for "+p+".":"Nothing extra right now. Nice work!"));
   const uv=theirs.filter(t=>!t.done&&isUv(t)).sort(sortOpen);
