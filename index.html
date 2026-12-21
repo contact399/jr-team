@@ -504,7 +504,6 @@ function bossView(m){
   const bar=el("div","bar");bar.append(todayHead(mine));
   const pr=el("button","btn","Print team sheets");pr.type="button";pr.addEventListener("click",()=>printSheets(TEAM));bar.append(pr);m.append(bar);
   m.append(addBox(BOSS));
-  m.append(findBox());
   const vt=el("div","vtog");vt.append(el("span","hint","Show my list"));const ch=el("div","chips");
   [["date","By date"],["section","By section"]].forEach(([k,lab])=>{const b=el("button",null,lab);b.type="button";b.setAttribute("aria-pressed",String(bView()===k));b.addEventListener("click",()=>{store("jr_bview",k);render()});ch.append(b)});vt.append(ch);m.append(vt);
   m.append(el("p","hint","Swipe a task right to finish it, left to move or hand it off. On a computer, use the links under each task."));
@@ -569,7 +568,7 @@ function personView(m,p){
   const theirs=tasks.filter(t=>t.owner===p);
   const bar=el("div","bar");if(me===BOSS)bar.append(el("h2",null,p+"'s tasks"));else bar.append(todayHead(theirs,"Hi "+p+" · "));
   const pr=el("button","btn","Print my sheet");if(me===BOSS)pr.textContent="Print "+p+"'s sheet";pr.type="button";pr.addEventListener("click",()=>printSheets([p]));bar.append(pr);m.append(bar);
-  if(me===BOSS){m.append(addBox(p));m.append(findBox())}else if(p===me)m.append(teamAddBox());
+  if(me===BOSS){m.append(addBox(p))}else if(p===me)m.append(teamAddBox());
   const isUv=t=>t.category==="Unvault email";
   const op=theirs.filter(t=>!t.done&&!isUv(t));
   if(op.length){if(me!==BOSS)m.append(el("p","swhint","Swipe a task right to finish it, left to pass it on or move it to tomorrow."));dateGroups(m,op,{big:true})}
@@ -1230,7 +1229,6 @@ function apptBox(){
 function calView(m){
   if(!meet){m.append(el("p","hint","Loading calendar…"));meetLoad();return}
   if(calMeet)return meetPage(m,calMeet);
-  m.append(findBox());
   if(!calMonth)calMonth=TODAY.slice(0,7);if(!calDay)calDay=TODAY;
   const[y,mo]=calMonth.split("-").map(Number),first=new Date(y,mo-1,1);
   const bar=el("div","bar");bar.append(el("h2",null,first.toLocaleDateString("en-US",{month:"long",year:"numeric"})));
