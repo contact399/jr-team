@@ -653,7 +653,7 @@ var MOD_SALE = (function () {
   function shareGet(sid) {
     if (!karan_()) throw new Error('Only Karan can edit shared links.');
     var o = share_(sid); if (!o) throw new Error('That link was removed.');
-    return { sid: String(sid), ids: o.ids || [], label: o.label || '', prices: o.prices || {}, pin: o.pin || '', partnerAsk: !!o.partnerAsk, partner: o.partner || null, browse: o.browse !== false, byClient: o.byClient || [] };
+    return { sid: String(sid), ids: o.ids || [], label: o.label || '', prices: o.prices || {}, pin: o.pin || '', partnerAsk: !!o.partnerAsk, partner: o.partner || null, browse: o.browseOn === true, byClient: o.byClient || [] };
   }
   /** Edit a link: name, prices, which pieces (add or remove), PIN. The link itself stays the same. */
   function shareUpdate(sid, label, prices, ids, pin, opts) {
@@ -661,7 +661,7 @@ var MOD_SALE = (function () {
     var o = share_(sid); if (!o) throw new Error('That link was removed.');
     opts = opts || {};
     if (opts.partnerAsk != null) o.partnerAsk = !!opts.partnerAsk;
-    if (opts.browse != null) o.browse = !!opts.browse;
+    if (opts.browse != null) { o.browseOn = !!opts.browse; delete o.browse; }   // off unless Karan ticks it (old "browse" field ignored: it was on by default)
     if (opts.approve && o.partner) { o.partner.status = 'approved'; o.partner.approvedAt = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm'); }
     if (Array.isArray(ids)) {
       // keep pieces the client added since Karan's page loaded, unless Karan took them off himself
@@ -672,7 +672,7 @@ var MOD_SALE = (function () {
     if (pin != null) o.pin = sharePin_(pin);
     o.label = txt_(label, 60); o.prices = sharePrices_(o.ids || [], prices);
     P.setProperty('sale.share.' + String(sid).replace(/[^A-Za-z0-9]/g, ''), JSON.stringify(o));
-    return { sid: String(sid), n: (o.ids || []).length, ids: o.ids || [], pin: o.pin || '', partnerAsk: !!o.partnerAsk, partner: o.partner || null, browse: o.browse !== false, byClient: o.byClient || [], list: shareList() };
+    return { sid: String(sid), n: (o.ids || []).length, ids: o.ids || [], pin: o.pin || '', partnerAsk: !!o.partnerAsk, partner: o.partner || null, browse: o.browseOn === true, byClient: o.byClient || [], list: shareList() };
   }
   function shareList() {
     if (!karan_()) throw new Error('Only Karan can see shared links.');
@@ -723,7 +723,7 @@ var MOD_SALE = (function () {
   }
   function catalog(key, pass, mode) {
     var only = catAuth_(key, pass), sh = only ? share_(String(key).slice(2)) : null;
-    var all = !!(sh && mode === 'all' && sh.browse !== false);   // client on a shared link browsing everything to add to their list
+    var all = !!(sh && mode === 'all' && sh.browseOn === true);   // client on a shared link browsing everything to add to their list
     var prices = catPrices_(), cp = sh && sh.prices ? sh.prices : {};
     var items = catData_().items.filter(function (o) { return all || !only || only[o.i]; }).map(function (o) {
       if (!prices) delete o.p;
@@ -735,7 +735,7 @@ var MOD_SALE = (function () {
     var out = { items: items, prices: prices, rates: R, today: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), wa: '12127544966' };
     if (sh) {
       if (sh.prices && Object.keys(sh.prices).length) out.prices = true; out.shared = 1;
-      out.partner = sh.partner ? sh.partner.status : ''; out.partnerAsk = !!sh.partnerAsk && !sh.partner; out.browse = sh.browse !== false; if (all) out.all = 1; out.label = sh.label || ''; out.asked = (sh.ids || []).length;
+      out.partner = sh.partner ? sh.partner.status : ''; out.partnerAsk = !!sh.partnerAsk && !sh.partner; out.browse = sh.browseOn === true; if (all) out.all = 1; out.label = sh.label || ''; out.asked = (sh.ids || []).length;
     }
     return out;
   }
@@ -820,7 +820,7 @@ var MOD_SALE = (function () {
     key = String(key || ''); if (!/^s:/.test(key)) throw new Error('Not available here.');
     catAuth_(key, pass);
     var sid = key.slice(2).replace(/[^A-Za-z0-9]/g, ''), o = share_(sid); id = String(id || '');
-    if (!o || o.browse === false) throw new Error('Adding pieces is not switched on for this list.');
+    if (!o || o.browseOn !== true) throw new Error('Adding pieces is not switched on for this list.');
     var ids = o.ids || [], mine = o.byClient || [];
     if (add) {
       if (ids.indexOf(id) < 0) {
