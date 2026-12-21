@@ -735,7 +735,7 @@ var MOD_SALE = (function () {
     var out = { items: items, prices: prices, rates: R, today: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), wa: '12127544966' };
     if (sh) {
       if (sh.prices && Object.keys(sh.prices).length) out.prices = true; out.shared = 1;
-      out.partner = sh.partner ? sh.partner.status : ''; out.partnerAsk = !!sh.partnerAsk && !sh.partner; out.browse = sh.browseOn === true; if (all) out.all = 1; out.label = sh.label || ''; out.asked = (sh.ids || []).length;
+      out.partner = sh.partner ? sh.partner.status : ''; out.partnerAsk = !!sh.partnerAsk && !sh.partner; out.browse = sh.browseOn === true; out.browseOk = 1; if (all) out.all = 1; out.label = sh.label || ''; out.asked = (sh.ids || []).length;
     }
     return out;
   }

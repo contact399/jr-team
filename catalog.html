@@ -479,7 +479,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     if (PH[i.i]) return '<img src="' + esc(PH[i.i]) + '" alt="" loading="lazy" referrerpolicy="no-referrer">';
     return i.h ? '<span class="none" data-ph="' + esc(i.i) + '"></span>' : '<span class="none">Photo on request</span>';
   }
-  var BROWSE = false, LISTN = 0;   // shared link: browsing every piece to add to the client's own list
+  var BROWSE = false, LISTN = 0, BOK = false;   // shared link: browsing every piece to add to the client's own list
   function cardHtml(i) {
     var sub = [metalLine(i), i.g ? i.g + ' g' : ''].filter(String).join(' · ');
     return '<article class="pc" data-id="' + esc(i.i) + '"><div class="ph">' + photoHtml(i) + (isNew(i) ? '<span class="nw">New</span>' : '') +
@@ -859,8 +859,10 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   }
   function setBrowse(on) {
     if (on === BROWSE) return;
+    if (on && !BOK) return;   // only a link Karan switched browsing on for (new server only)
     lstat(on ? 'Loading every piece…' : 'Loading your list…');
     rpc('catalog', [KEY, PASS, on ? 'all' : '']).then(function (r) {
+      if (on && !(r.browse === true && r.browseOk)) { lstat(''); return; }
       BROWSE = on && !!r.all; SHOW = 48; show(r); lstat(BROWSE ? 'Tap + on any piece to add it to your list.' : '');
     }, function (e) { lstat(e.message); });
   }
@@ -873,10 +875,11 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     NEWOK = true; var fresh = ALL.filter(isNew).length; NEWOK = fresh > 0 && fresh < ALL.length * 0.5;
     $('gate').classList.add('hide'); $('app').classList.remove('hide');
     if (r.shared) {
+      BOK = r.browse === true && !!r.browseOk;
       var gone = r.all ? 0 : (r.asked || 0) - ALL.length;
       $('shared').innerHTML = '<b>Selected for you by Jupiter Rain</b>' + (r.label ? ' · ' + esc(r.label) : '') + (r.all ? '' : ' · ' + ALL.length + ' piece' + (ALL.length === 1 ? '' : 's')) + (gone > 0 ? ' · ' + gone + ' already sold' : '') +
         (r.partner === 'approved' ? ' · <b>Partner pricing</b>' : r.partner === 'requested' ? ' · Partner request received' : r.partnerAsk ? ' <button type="button" id="xopen" style="margin-left:8px;font:inherit;font-size:13px;font-weight:600;padding:6px 12px;border-radius:999px;border:1px solid #B7862C;background:#fff;color:#1C2420;cursor:pointer">🤝 Become a partner</button>' : '') +
-        (r.browse ? '<div class="lswbox"><button type="button" id="lsw" aria-pressed="true"></button><button type="button" id="bsw" aria-pressed="false">Browse all pieces</button><span id="lstat" class="lst" role="status"></span></div>' : '');
+        (r.browse === true && r.browseOk ? '<div class="lswbox"><button type="button" id="lsw" aria-pressed="true"></button><button type="button" id="bsw" aria-pressed="false">Browse all pieces</button><span id="lstat" class="lst" role="status"></span></div>' : '');
       $('shared').classList.remove('hide');
       LISTN = r.all ? ALL.filter(function (x) { return x.l; }).length : ALL.length; if (!r.all) BROWSE = false; drawSwitch();
     }
