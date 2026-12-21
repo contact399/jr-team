@@ -113,6 +113,62 @@ details summary{cursor:pointer;color:var(--muted);font-size:14px;font-weight:500
 .undo button{font:inherit;font-weight:600;background:none;border:1px solid currentColor;color:inherit;border-radius:8px;padding:6px 12px;cursor:pointer;flex:none}
 .hint{font-size:12.5px;color:var(--muted);margin:0}
 #print{display:none}
+/* ---- redesign: Today groups, tags, swipe, quick add, bottom tabs ---- */
+.today-h{display:flex;flex-direction:column;gap:6px;flex:1 1 220px;min-width:0}
+@media(max-width:699px){form.add.taskadd{display:none}}
+.today-h .dt{font-size:13px;color:var(--muted);font-weight:500}
+.today-h h2{font-size:34px;line-height:1.05}
+.prog{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted)}
+.prog .tr{flex:1;height:6px;border-radius:3px;background:var(--line);overflow:hidden}.prog .tr i{display:block;height:100%;background:var(--gold,#b08a3e);border-radius:3px}
+.vtog{display:flex;gap:6px;align-items:center}
+.sh.over{color:var(--hi)}.sh.calm{color:var(--muted)}
+.tag.sx{font-family:inherit;font-weight:600;font-size:11.5px;padding:2px 8px}
+.sx-admin{background:#e2ece6!important;color:#1f4d38!important}.sx-ar{background:#e3eaf6!important;color:#24467a!important}.sx-ap{background:#f6ead3!important;color:#7a4d0c!important}.sx-calls{background:#eee5f3!important;color:#5a2f73!important}.sx-med{background:#ecebe6!important;color:#4d4b44!important}
+.task{position:relative;background:var(--surface);transition:transform .18s ease,background-color .15s}
+.list .task:first-child{border-radius:12px 12px 0 0}.list .task:last-child{border-radius:0 0 12px 12px}.list .task:only-child{border-radius:12px}
+.task.swiping{transition:none}
+.task.sw-r{box-shadow:inset 5px 0 0 var(--ok)}.task.sw-l{box-shadow:inset -5px 0 0 var(--gold,#b08a3e)}
+.task.sw-r.sw-go{background:#e2f1e8}.task.sw-l.sw-go{background:#f6ecd5}
+.swhint{font-size:12.5px;color:var(--muted);margin:0}
+.qachips{display:flex;flex-wrap:wrap;gap:6px}.qachips:empty{display:none}
+.qachips span{font-size:12.5px;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--accent-soft);color:var(--accent)}
+.qachips .who{background:var(--accent);color:var(--bg)}.qachips .when{background:#f3ecdc;color:#6b4f12}
+#bbar{position:fixed;left:0;right:0;bottom:0;z-index:60;background:var(--surface);border-top:1px solid var(--line);display:flex;justify-content:center;padding:6px 6px calc(8px + env(safe-area-inset-bottom,0px))}
+#bbar[hidden]{display:none}
+#bbar .in{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);width:100%;max-width:560px}
+#bbar button{font:inherit;font-size:11.5px;font-weight:500;color:var(--muted);background:none;border:0;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;min-height:48px;cursor:pointer;position:relative}
+#bbar button[aria-current="page"]{color:var(--accent);font-weight:600}
+#bbar svg{width:22px;height:22px}
+#bbar .bd{position:absolute;top:2px;left:calc(50% + 6px);min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:var(--hi);color:#fff;font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:center}
+body.hasbbar{padding-bottom:84px}body.hasbbar .undo{bottom:88px}
+body:has(.undo) #fab{bottom:160px}
+#fab{position:fixed;right:max(18px,calc(50vw - 380px));bottom:96px;z-index:61;width:60px;height:60px;border-radius:30px;border:0;background:var(--accent);color:var(--bg);box-shadow:0 6px 18px rgb(0 0 0 / .25);display:flex;align-items:center;justify-content:center;cursor:pointer}
+#fab[hidden]{display:none}#fab svg{width:26px;height:26px}
+.sheet-bg{position:fixed;inset:0;z-index:90;background:rgb(0 0 0 / .38);display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--surface);color:var(--ink);width:100%;max-width:560px;max-height:88vh;overflow:auto;border-radius:20px 20px 0 0;padding:12px 18px calc(18px + env(safe-area-inset-bottom,0px));box-sizing:border-box;display:flex;flex-direction:column;gap:12px;box-shadow:0 -8px 30px rgb(0 0 0 / .2)}
+.sheet .grab{width:40px;height:5px;border-radius:3px;background:var(--line);align-self:center}
+.sheet .hd{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.sheet .hd b{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.sheet .x{width:44px;height:44px;border-radius:22px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:20px;cursor:pointer}
+.sheet input[type=text],.sheet input:not([type]),.sheet input[type=date]{font:inherit;font-size:17px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);width:100%;box-sizing:border-box}
+.sheet .big{font-size:19px!important}
+.sheet .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.sheet .row .l{font-size:12.5px;color:var(--muted);min-width:56px}
+.sheet .go{font:inherit;font-size:16px;font-weight:600;min-height:52px;border-radius:14px;border:0;background:var(--accent);color:var(--bg);cursor:pointer}
+.sheet .act{font:inherit;font-size:16px;text-align:left;min-height:50px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.sheet .note{margin:0;font-size:14px;color:var(--ok);font-weight:500}.sheet .note.bad{color:var(--hi)}.sheet .note:empty{display:none}
+.tcards{display:flex;flex-direction:column;gap:8px}
+.tcard{display:flex;gap:12px;align-items:center;text-align:left;font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 14px;cursor:pointer;width:100%}
+.tcard .av{flex:none;width:40px;height:40px;border-radius:20px;background:var(--accent);color:var(--bg);font-weight:600;display:flex;align-items:center;justify-content:center}
+.tcard .mid{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.tcard .mid b{font-size:16px}
+.tcard .mid span{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tcard .rt{display:flex;flex-direction:column;align-items:flex-end;gap:2px;font-size:12.5px;white-space:nowrap}.tcard .rt .late{color:var(--hi);font-weight:500}.tcard .rt .ok{color:var(--ok)}
+@media print{#bbar,#fab,.sheet-bg{display:none!important}}
+@media(max-width:699px){#shell #rail{flex-wrap:nowrap!important;overflow-x:auto;scrollbar-width:none;padding-bottom:2px!important}
+  #shell #rail::-webkit-scrollbar{display:none}
+  #shell #rail nav,#shell #rail .apps{flex-wrap:nowrap!important;flex:none}
+  #shell #rail nav a,#shell #rail .appbtn{flex:none}
+  .boss .bar>.btn{padding:6px 10px;font-size:13px}}
 .apps{display:flex;gap:8px;flex-wrap:wrap}
 .phthumbs{display:flex;flex-wrap:wrap;gap:8px}.phth{display:flex;flex-direction:column;align-items:center;gap:2px}.phth img{width:76px;height:76px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
 .phrow{display:grid;grid-template-columns:1fr 1fr;gap:8px}.phf{display:flex;flex-direction:column;gap:4px;min-width:0}.phf .l{font-size:13.5px;font-weight:500}
@@ -327,7 +383,7 @@ function loginView(msg){hideRail();
   go.addEventListener("click",submit);pin.addEventListener("input",()=>{pin.value=pin.value.replace(/\D/g,"");if(pin.value.length===4)submit()});
   draw();m.append(box);
 }
-function signOut(msg){links=[];$("apps").hidden=true;if(token)call("logout",token).catch(()=>{});token=null;me=null;tasks=[];if(window.JR&&JR.clearLocal)JR.clearLocal();else store("jr_token",null);loginView(msg)}
+function signOut(msg){links=[];hideBbar();$("apps").hidden=true;if(token)call("logout",token).catch(()=>{});token=null;me=null;tasks=[];if(window.JR&&JR.clearLocal)JR.clearLocal();else store("jr_token",null);loginView(msg)}
 $("out").addEventListener("click",()=>signOut());
 
 /* ---------- task rows ---------- */
@@ -343,16 +399,12 @@ function row(t,{mine=false,showOwner=false}={}){
   const fl=parseFiles(t);if(fl.length)body.append(filesEl(t,fl));
   if(boss)requests.filter(q=>q.taskId===t.id).slice(-2).forEach(q=>body.append(reqEl(q)));
   const meta=el("div","meta");
+  if(boss&&t.owner===BOSS&&!t.done&&t.category&&SHORT[t.category])meta.append(el("span","tag sx sx-"+SHORT[t.category].toLowerCase(),SHORT[t.category]));
   const d=!t.done&&dueEl(t.due);if(d)meta.append(d);
   if(showOwner)meta.append(el("span","tag",t.owner===BOSS?"Me":t.owner));
   if(!mine&&t.from===BOSS&&!t.done&&!boss)meta.append(el("span","tag","from Karan"));
   if(t.done)meta.append(el("span","due","Done "+fmt(t.doneAt)));
-  if(boss&&mine&&!t.done){const s=el("div","send");s.append(el("span","lbl","Send to"));
-    TEAM.forEach(p=>{const b=el("button",null,p);b.type="button";b.setAttribute("aria-label","Send to "+p+": "+t.text);b.addEventListener("click",()=>sendTo(t,p));s.append(b)});meta.append(s)}
-  if(boss&&!mine&&!t.done){const s=el("div","send");s.append(el("span","lbl","Move to"));
-    PEOPLE.filter(p=>p!==t.owner).forEach(p=>{const b=el("button",null,p===BOSS?"Me":p);b.type="button";b.setAttribute("aria-label","Move to "+p+": "+t.text);b.addEventListener("click",()=>sendTo(t,p));s.append(b)});meta.append(s)}
-  if(!boss&&t.owner===me&&!t.done){const s=el("div","send");s.append(el("span","lbl","Pass to"));
-    PEOPLE.filter(p=>p!==me).forEach(p=>{const b=el("button",null,p);b.type="button";b.setAttribute("aria-label","Pass to "+p+": "+t.text);b.addEventListener("click",()=>sendTo(t,p));s.append(b)});meta.append(s)}
+  if(!t.done&&(boss||t.owner===me)){const ho=el("button","link",boss?(t.owner===BOSS?"Send to…":"Move to…"):"Pass to…");ho.type="button";ho.setAttribute("aria-label",ho.textContent+" "+t.text);ho.addEventListener("click",()=>handoffSheet(t));meta.append(ho)}
   if(boss){const ed=el("button","link",openEd.has(t.id)?"Close":"Edit");ed.type="button";
     ed.addEventListener("click",()=>{openEd.has(t.id)?openEd.delete(t.id):openEd.add(t.id);render()});meta.append(ed)}
   if(boss&&!t.done){loadTaskChats();const cu=taskChatMap&&taskChatMap[t.id];const ak=el("button","link",cu?"Open Claude chat":"Ask Claude");ak.type="button";ak.addEventListener("click",()=>cu?window.open(cu,"_blank","noopener"):newTaskChat(t));meta.append(ak);
@@ -361,6 +413,7 @@ function row(t,{mine=false,showOwner=false}={}){
   body.append(meta);li.append(cb,body);
   if(boss&&openEd.has(t.id))li.append(panel(t));
   if(boss&&askOpen.has(t.id))li.append(askPanel(t));
+  if(!t.done&&(boss||t.owner===me))attachSwipe(li,t);
   return li;
 }
 function chipRow(label,opts,cur,pick,show=o=>o){const w=el("div");w.append(el("div","l",label));const c=el("div","chips");
@@ -405,7 +458,7 @@ function list(items,opts,emptyText,section){const ul=el("ul","list"+(opts.big?" 
 const drafts={},addNote={};
 function addForm(key,o){
   const d=drafts[key]||(drafts[key]={text:"",notes:"",due:"",more:false});
-  const f=el("form","add");f.autocomplete="off";
+  const f=el("form","add taskadd");f.autocomplete="off";
   const top=el("div","top");const inp=document.createElement("input");inp.id="newText-"+key;inp.placeholder=o.placeholder();
   inp.setAttribute("aria-label","New task");inp.enterKeyHint="send";inp.value=d.text;inp.addEventListener("input",()=>{d.text=inp.value});
   const go=el("button","btn primary","Add");go.type="submit";top.append(inp,go);f.append(top);
@@ -415,15 +468,17 @@ function addForm(key,o){
   if(o.due){due=document.createElement("input");due.type="date";due.id="newDue-"+key;due.setAttribute("aria-label","Due date (optional)");due.value=d.due;due.addEventListener("input",()=>{d.due=due.value});det.append(due)}
   const notes=document.createElement("input");notes.id="newNotes-"+key;notes.placeholder=o.notesPh||"Notes (optional)";notes.value=d.notes;notes.addEventListener("input",()=>{d.notes=notes.value});det.append(notes);f.append(det);
   more.addEventListener("click",()=>{d.more=!d.more;det.hidden=!d.more;more.textContent=d.more?"Hide details":"+ Date / notes";more.setAttribute("aria-expanded",String(d.more));if(d.more)(due||notes).focus()});
+  const qc=el("div","qachips");f.insertBefore(qc,opts);const showQ=()=>qaChips(qc,qaParse(inp.value));showQ();inp.addEventListener("input",showQ);
   const note=el("p","addnote"+(addNote[key]&&addNote[key].bad?" bad":""),addNote[key]?addNote[key].t:"");note.setAttribute("role","status");f.append(note);
   f.addEventListener("submit",async e=>{e.preventDefault();const text=inp.value.trim();if(!text){inp.focus();return}
     if(VIEW_AS){say(VA_MSG);return}
-    const sent={text,notes:d.notes.trim(),due:d.due},data=o.data(sent);
-    d.text="";d.notes="";d.due="";inp.value="";notes.value="";if(due)due.value="";
+    const q=qaParse(text);const sent={text,notes:d.notes.trim(),due:d.due},data=o.data({...sent,text:q.text||text});
+    if(q.owner)data.owner=q.owner;if(q.due)data.due=q.due;if(q.category){if(data.owner===BOSS)data.category=q.category}
+    d.text="";d.notes="";d.due="";inp.value="";notes.value="";if(due)due.value="";qc.innerHTML="";
     addNote[key]={t:"Saving…"};note.className="addnote";note.textContent="Saving…";
-    const r=await api("add",data,o.ok(data)+" "+text);
+    const r=await api("add",data,o.ok(data)+" "+data.text);
     clearTimeout(addNote[key+"_t"]);
-    if(r&&!r.error){if(d.more&&!d.notes&&!d.due){d.more=false;render()}addNote[key]={t:"✓ "+o.ok(data)+" "+text};addNote[key+"_t"]=setTimeout(()=>{addNote[key]=null;showNote(key)},6000)}
+    if(r&&!r.error){if(d.more&&!d.notes&&!d.due){d.more=false;render()}addNote[key]={t:"✓ "+o.ok(data)+" "+data.text+(data.due?" · "+dueWord(data.due):"")};addNote[key+"_t"]=setTimeout(()=>{addNote[key]=null;showNote(key)},6000)}
     else{if(!d.text){d.text=sent.text;d.notes=sent.notes;d.due=sent.due;if(sent.notes||sent.due)d.more=true}
       addNote[key]={t:(r&&r.error?r.error:"Couldn't save. Your task is still in the box. Tap Add to try again."),bad:true};render()}
     showNote(key);const i2=$("newText-"+key);if(i2)i2.focus()});
@@ -442,21 +497,28 @@ function teamAddBox(){
 function addBox(forWho){
   return addForm(forWho,{placeholder:()=>forWho===BOSS?"Add a task…":"Add a task for "+forWho+"…",due:true,notesPh:"Notes / done when (optional)",
     chips:forWho===BOSS?(()=>{const secs=el("div","chips");const drawS=()=>{secs.innerHTML="";SECTIONS.forEach(s=>{const b=el("button",null,SHORT[s]);b.type="button";b.setAttribute("aria-pressed",String(s===newSec));b.addEventListener("click",()=>{newSec=s;drawS();const i=$("newText-"+forWho);if(i)i.focus()});secs.append(b)})};drawS();return secs}):null,
-    data:s=>({owner:forWho,text:s.text,notes:s.notes,due:s.due,category:newSec}),ok:d=>forWho===BOSS?"Added to "+SHORT[d.category]+":":"Added for "+forWho+":"});
+    data:s=>({owner:forWho,text:s.text,notes:s.notes,due:s.due,category:newSec}),ok:d=>d.owner===BOSS?"Added to "+SHORT[d.category||"Urgent Admin"]+":":d.owner===me?"Added to your list:":"Sent to "+d.owner+":"});
 }
 function bossView(m){
   const mine=tasks.filter(t=>t.owner===BOSS);
-  const bar=el("div","bar");bar.append(el("h2",null,"Your list"));
+  const bar=el("div","bar");bar.append(todayHead(mine));
   const pr=el("button","btn","Print team sheets");pr.type="button";pr.addEventListener("click",()=>printSheets(TEAM));bar.append(pr);m.append(bar);
   m.append(addBox(BOSS));
-  m.append(apptBox());
   m.append(findBox());
-  m.append(reqBox());
-  m.append(el("p","hint","Tap a name under a task to hand it over, or drag it onto a name at the top (press and hold first on a phone)."));
-  SECTIONS.forEach(s=>{const items=mine.filter(t=>!t.done&&(t.category||"Urgent Admin")===s).sort(sortOpen);
+  const vt=el("div","vtog");vt.append(el("span","hint","Show my list"));const ch=el("div","chips");
+  [["date","By date"],["section","By section"]].forEach(([k,lab])=>{const b=el("button",null,lab);b.type="button";b.setAttribute("aria-pressed",String(bView()===k));b.addEventListener("click",()=>{store("jr_bview",k);render()});ch.append(b)});vt.append(ch);m.append(vt);
+  m.append(el("p","hint","Swipe a task right to finish it, left to move or hand it off. On a computer, use the links under each task."));
+  if(bView()==="section")SECTIONS.forEach(s=>{const items=mine.filter(t=>!t.done&&(t.category||"Urgent Admin")===s).sort(sortOpen);
     const sec=el("section","sec");const h=el("div","sh"+(s==="Med Priority"?" calm":""));h.append(el("span",null,s),el("span",null,String(items.length)));
     sec.append(h,list(items,{mine:true},"Nothing here",s));m.append(sec)});
-  const sec=el("section","sec");const h=el("div","sh team");h.append(el("span",null,"With the team"),el("span",null,"tap a task for options"));sec.append(h);
+  else dateGroups(m,mine.filter(t=>!t.done),{mine:true});
+  m.append(apptBox());
+  doneBlock(m,mine);
+}
+function bView(){return load("jr_bview")==="section"?"section":"date"}
+/* The team block that used to sit on Karan's page now lives on the Team tab (unchanged). */
+function teamBlock(m){
+  const sec=el("section","sec");const h=el("div","sh team");h.append(el("span",null,"Everyone's tasks"),el("span",null,"tap a task for options"));sec.append(h);
   const box=el("div","list");
   TEAM.forEach(p=>{const openT=tasks.filter(t=>t.owner===p&&!t.done).sort(sortOpen);const doneT=tasks.filter(t=>t.owner===p&&t.done&&t.doneAt===TODAY);
     const r=el("div","who-row");const nm=el("div","nm",p);nm.append(el("span",null,openT.length+" open"));
@@ -466,8 +528,7 @@ function bossView(m){
     openT.forEach(t=>{const li=el("li","tk",t.text);if(t.due)li.append(el("span","d",(t.due<TODAY?"Overdue ":"Due ")+fmt(t.due)));teamTask(ul,li,t)});
     doneT.forEach(t=>{const li=el("li","ok tk",t.text);li.append(el("span","d","Done today"));teamTask(ul,li,t)});
     r.append(ul);box.append(r)});
-  sec.append(box);m.append(sec);doneBlock(m,mine);
-}
+  sec.append(box);m.append(sec)}
 /* Karan: find any open task on anyone's list, then move it to someone else */
 let findQ="";
 function findBox(){
@@ -506,11 +567,13 @@ function tickable(li,t){li.tabIndex=0;li.setAttribute("role","checkbox");li.setA
   li.addEventListener("click",go);li.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();go()}})}
 function personView(m,p){
   const theirs=tasks.filter(t=>t.owner===p);
-  const bar=el("div","bar");bar.append(el("h2",null,me===BOSS?p+"'s tasks":"Hi "+p+" — your tasks"));
+  const bar=el("div","bar");if(me===BOSS)bar.append(el("h2",null,p+"'s tasks"));else bar.append(todayHead(theirs,"Hi "+p+" · "));
   const pr=el("button","btn","Print my sheet");if(me===BOSS)pr.textContent="Print "+p+"'s sheet";pr.type="button";pr.addEventListener("click",()=>printSheets([p]));bar.append(pr);m.append(bar);
   if(me===BOSS){m.append(addBox(p));m.append(findBox())}else if(p===me)m.append(teamAddBox());
   const isUv=t=>t.category==="Unvault email";
-  m.append(list(theirs.filter(t=>!t.done&&!isUv(t)).sort(sortOpen),{big:true},me===BOSS?"Nothing extra for "+p+".":"Nothing extra right now. Nice work!"));
+  const op=theirs.filter(t=>!t.done&&!isUv(t));
+  if(op.length){if(me!==BOSS)m.append(el("p","swhint","Swipe a task right to finish it, left to pass it on or move it to tomorrow."));dateGroups(m,op,{big:true})}
+  else m.append(list([],{big:true},me===BOSS?"Nothing extra for "+p+".":"Nothing extra right now. Nice work!"));
   const uv=theirs.filter(t=>!t.done&&isUv(t)).sort(sortOpen);
   if(p==="Leo"||uv.length){const sec=el("section","sec");const h=el("div","sh team");h.append(el("span",null,"Unvault review queue"),el("span",null,String(uv.length)));
     sec.append(h,list(uv,{big:true},"Nothing in the review queue"));m.append(sec)}
@@ -522,6 +585,133 @@ function doneBlock(m,items){const done=items.filter(t=>t.done).sort((a,b)=>(b.do
   const d=el("details","done");d.append(el("summary",null,"Done ("+done.length+")"));const ul=el("ul","list");ul.style.marginTop="10px";
   done.forEach(t=>ul.append(row(t,{})));d.append(ul);m.append(d)}
 
+/* ---------- redesign helpers ---------- */
+const DOWS=["sunday","monday","tuesday","wednesday","thursday","friday","saturday"],MONS=["january","february","march","april","may","june","july","august","september","october","november","december"];
+function addDays(s,n){const d=pd(s);d.setDate(d.getDate()+n);return ymd(d)}
+function today_(){return TODAY||ymd(new Date())}
+function dueWord(s){const T=today_();if(!s)return"";if(s===T)return"today";if(s===addDays(T,1))return"tomorrow";const d=pd(s),diff=Math.round((d-pd(T))/864e5);
+  return(diff>0&&diff<7?d.toLocaleDateString("en-US",{weekday:"short"})+", ":"")+fmt(s)}
+/* "Chase Bora statement fri #AR @Leo" -> text, due, section, owner */
+function qaParse(raw){const out={};const w=String(raw||"").split(/\s+/).filter(Boolean),keep=[],T=today_();
+  for(let i=0;i<w.length;i++){const x=w[i],l=x.toLowerCase().replace(/[.,;:!?]+$/,"");
+    if(me===BOSS&&l[0]==="#"&&l.length>1){const k=l.slice(1);const sc=SECTIONS.find(s=>SHORT[s].toLowerCase()===k||s.toLowerCase().replace(/\s+/g,"")===k);if(sc){out.category=sc;continue}}
+    if(l[0]==="@"&&l.length>1){const k=l.slice(1);const pp=k==="me"?me:(PEOPLE.find(p=>p.toLowerCase()===k)||(k.length>=2?PEOPLE.find(p=>p.toLowerCase().startsWith(k)):null));if(pp){out.owner=pp;continue}}
+    if(!out.due){
+      if(l==="today"||l==="tonight"){out.due=T;continue}
+      if(/^(tomorrow|tmrw|tmr)$/.test(l)){out.due=addDays(T,1);continue}
+      if(l==="next"&&/^week$/i.test(w[i+1]||"")){const dw=pd(T).getDay();out.due=addDays(T,((8-dw)%7)||7);i++;continue}
+      if(l.length>=3){const di=DOWS.findIndex(d=>d.startsWith(l));if(di>=0){const dw=pd(T).getDay();out.due=addDays(T,(di-dw+7)%7);continue}}
+      if(l.length>=3){const mi=MONS.findIndex(mm=>mm.startsWith(l));const nx=parseInt(w[i+1],10);if(mi>=0&&nx>=1&&nx<=31&&/^\d{1,2}(st|nd|rd|th)?[.,]?$/i.test(w[i+1])){const y=+T.slice(0,4);let c=ymd(new Date(y,mi,nx));if(c<T)c=ymd(new Date(y+1,mi,nx));out.due=c;i++;continue}}
+      const md=l.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);if(md){const y=md[3]?(md[3].length===2?2000+ +md[3]:+md[3]):+T.slice(0,4);let c=ymd(new Date(y,+md[1]-1,+md[2]));if(!md[3]&&c<T)c=ymd(new Date(y+1,+md[1]-1,+md[2]));out.due=c;continue}
+    }
+    keep.push(x)}
+  out.text=keep.join(" ");return out}
+function qaChips(box,q){box.innerHTML="";if(q.due)box.append(el("span","when","Due "+dueWord(q.due)));if(q.category)box.append(el("span","sx sx-"+SHORT[q.category].toLowerCase(),SHORT[q.category]));if(q.owner)box.append(el("span","who",q.owner===me?"For me":"For "+q.owner))}
+function todayHead(items,prefix){const w=el("div","today-h");
+  w.append(el("span","dt",(prefix||"")+pd(today_()).toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"})),el("h2",null,"Today"));
+  const T=today_(),dn=items.filter(t=>t.done&&t.doneAt===T).length,due=items.filter(t=>!t.done&&t.due&&t.due<=T).length;
+  if(dn+due){const g=el("div","prog");const tr=el("div","tr");const i=document.createElement("i");i.style.width=Math.round(100*dn/(dn+due))+"%";tr.append(i);g.append(tr,el("span",null,dn+" of "+(dn+due)+" done today"));w.append(g)}
+  return w}
+function dateGroups(m,open,opts){const T=today_();
+  const gs=[["Overdue","over",t=>t.due&&t.due<T],["Today","team",t=>t.due===T],["Coming up","calm",t=>t.due&&t.due>T],[opts.mine?"Anytime":"No date","calm",t=>!t.due]];
+  gs.forEach(([name,cls,f],gi)=>{const items=open.filter(f).sort(sortOpen);if(!items.length&&gi!==1)return;
+    const sec=el("section","sec");const h=el("div","sh "+cls);h.append(el("span",null,name),el("span",null,String(items.length)));
+    sec.append(h,list(items,opts,"Nothing due today"));m.append(sec)})}
+function upcomingView(m){const T=today_(),boss=me===BOSS;
+  const bar=el("div","bar");const hd=el("div","today-h");hd.append(el("span","dt",boss?"Everyone's dated tasks":"Your dated tasks"),el("h2",null,"Upcoming"));bar.append(hd);m.append(bar);
+  const open=tasks.filter(t=>!t.done&&t.due&&(boss||t.owner===me)).sort(sortOpen);
+  const late=open.filter(t=>t.due<T);if(late.length){const sec=el("section","sec");const h=el("div","sh over");h.append(el("span",null,"Overdue"),el("span",null,String(late.length)));sec.append(h,uList(late));m.append(sec)}
+  for(let i=0;i<14;i++){const ds=addDays(T,i);const items=open.filter(t=>t.due===ds);
+    const sec=el("section","sec");const h=el("div","sh "+(i?"calm":"team"));h.append(el("span",null,i===0?"Today":i===1?"Tomorrow":pd(ds).toLocaleDateString("en-US",{weekday:"long",month:"short",day:"numeric"})),el("span",null,String(items.length)));
+    if(!items.length&&i>1){continue}sec.append(h,items.length?uList(items):list([],{},"Nothing due"));m.append(sec)}
+  const later=open.filter(t=>t.due>addDays(T,13));if(later.length){const sec=el("section","sec");const h=el("div","sh calm");h.append(el("span",null,"Later"),el("span",null,String(later.length)));sec.append(h,uList(later));m.append(sec)}
+  if(!open.length)m.append(el("p","hint","Nothing has a due date yet. Add one with a word like fri or tomorrow when you add a task."))}
+function uList(items){const ul=el("ul","list");items.forEach(t=>ul.append(row(t,{mine:t.owner===me,showOwner:me===BOSS})));sortable(ul,{});return ul}
+function teamView(m){const T=today_();
+  const bar=el("div","bar");const hd=el("div","today-h");const op=tasks.filter(t=>!t.done&&t.owner!==BOSS);
+  hd.append(el("span","dt",op.length+" open · "+op.filter(t=>t.due&&t.due<T).length+" overdue"),el("h2",null,"Team"));bar.append(hd);m.append(bar);
+  const cards=el("div","tcards");TEAM.forEach(p=>{const o=tasks.filter(t=>t.owner===p&&!t.done).sort(sortOpen),late=o.filter(t=>t.due&&t.due<T).length;
+    const b=el("button","tcard");b.type="button";b.setAttribute("aria-label","Open "+p+"'s tasks");const av=el("span","av",p.slice(0,2));av.setAttribute("aria-hidden","true");
+    const mid=el("span","mid");mid.append(el("b",null,p),el("span",null,o.length?"Next: "+o[0].text:"Nothing open"));
+    const rt=el("span","rt");rt.append(el("b",null,o.length+" open"),el("span",late?"late":"ok",late?late+" overdue":"On track"));
+    b.append(av,mid,rt);b.addEventListener("click",()=>{tab=p;openEd.clear();render();window.scrollTo(0,0)});cards.append(b)});
+  m.append(cards);teamBlock(m)}
+function inboxView(m){const bar=el("div","bar");const hd=el("div","today-h");hd.append(el("span","dt","From Gmail and WhatsApp"),el("h2",null,"Inbox"));bar.append(hd);m.append(bar);m.append(reqBox())}
+/* bottom tabs + the + button */
+const BB_IC={today:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4 12H2M22 12h-2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/>',upc:'<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',team:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.5-3.5 3.2-5.5 6.5-5.5s6 2 6.5 5.5"/><circle cx="17" cy="9" r="2.6"/><path d="M17 14.5c2.4 0 4 1.6 4.5 4"/>',inbox:'<path d="M4 13l2.5-8h11L20 13v6H4z"/><path d="M4 13h5l1 2h4l1-2h5"/>'};
+function hideBbar(){const b=$("bbar");if(b)b.hidden=true;const f=$("fab");if(f)f.hidden=true;document.body.classList.remove("hasbbar")}
+function drawBbar(){if(!me)return hideBbar();let b=$("bbar");if(!b){b=document.createElement("nav");b.id="bbar";b.setAttribute("aria-label","Task views");document.body.append(b)}
+  const boss=me===BOSS;if(boss)reqLoad();
+  const items=[["today","Today",me],["upc","Upcoming","UPC"]];if(boss)items.push(["team","Team","TEAM"],["inbox","Inbox","INBOX"]);
+  const inn=el("div","in");items.forEach(([ic,lab,t])=>{const bt=el("button");bt.type="button";bt.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+BB_IC[ic]+'</svg>';
+    bt.append(document.createTextNode(lab));if(tab===t||(t==="TEAM"&&TEAM.indexOf(tab)>=0))bt.setAttribute("aria-current","page");
+    if(ic==="inbox"&&reqInbox){const n=reqInbox.filter(c=>!reqGone.has(c.id)).length;if(n){const bd=el("span","bd",String(n));bt.setAttribute("aria-label","Inbox, "+n+" new");bt.append(bd)}}
+    bt.addEventListener("click",()=>{tab=t;openEd.clear();render();window.scrollTo(0,0)});inn.append(bt)});
+  b.innerHTML="";b.append(inn);b.hidden=false;document.body.classList.add("hasbbar");
+  let f=$("fab");if(!f){f=el("button");f.id="fab";f.type="button";f.setAttribute("aria-label","Add a task");f.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';f.addEventListener("click",()=>quickAdd());document.body.append(f)}
+  f.hidden=!(tab===me||tab==="UPC"||tab==="TEAM"||PEOPLE.indexOf(tab)>=0)}
+/* bottom sheets */
+function sheet(title,build){const old=$("sheetbg");if(old)old.remove();
+  const bg=el("div","sheet-bg");bg.id="sheetbg";const sh=el("div","sheet");sh.setAttribute("role","dialog");sh.setAttribute("aria-modal","true");sh.setAttribute("aria-label",title);
+  const close=()=>{bg.remove();const f=$("fab");if(f&&!f.hidden)f.focus()};
+  const hd=el("div","hd");hd.append(el("b",null,title));const x=el("button","x","×");x.type="button";x.setAttribute("aria-label","Close");x.addEventListener("click",close);hd.append(x);
+  sh.append(el("div","grab"),hd);bg.append(sh);bg.addEventListener("click",e=>{if(e.target===bg)close()});sh.addEventListener("keydown",e=>{if(e.key==="Escape")close()});
+  build(sh,close);document.body.append(bg);return close}
+const qa={text:"",notes:"",due:"",owner:"",cat:"",showNotes:false,showDate:false};
+function quickAdd(){const boss=me===BOSS;if(!qa.owner||!qa.text)qa.owner=PEOPLE.indexOf(tab)>=0?tab:me;if(!qa.cat)qa.cat=newSec;
+  sheet("New task",(sh,close)=>{
+    const lab=el("label",null,"Task");lab.htmlFor="qa-in";lab.style.cssText="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)";
+    const inp=document.createElement("input");inp.id="qa-in";inp.className="big";inp.placeholder="What needs doing?";inp.autocomplete="off";inp.enterKeyHint="send";inp.value=qa.text;
+    const qc=el("div","qachips");const hint=el("p","hint",boss?"Type it like you'd say it: fri, tomorrow or dec 28 sets the date · #AR sets the section · @Leo gives it to someone":"Type it like you'd say it: fri, tomorrow or dec 28 sets the date · @Leo gives it to someone");
+    sh.append(lab,inp,qc,hint);
+    const eff=()=>{const q=qaParse(qa.text);return{text:q.text,due:q.due||qa.due,owner:q.owner||qa.owner,cat:q.category||qa.cat}};
+    const who=el("div","row");const sec=el("div","row");const when=el("div","row");const dt=document.createElement("input");dt.type="date";dt.setAttribute("aria-label","Due date");
+    const nt=document.createElement("input");nt.placeholder=boss?"Notes / done when (optional)":"Notes (optional)";nt.setAttribute("aria-label","Notes");nt.value=qa.notes;nt.addEventListener("input",()=>{qa.notes=nt.value});
+    const go=el("button","go");go.type="button";const note=el("p","note");note.setAttribute("role","status");
+    const draw=()=>{const e=eff();qaChips(qc,qaParse(qa.text));
+      who.innerHTML="";who.append(el("span","l","For"));const wc=el("div","chips");[me].concat(PEOPLE.filter(p=>p!==me)).forEach(p=>{const b=el("button",null,p===me?"Me":p);b.type="button";b.setAttribute("aria-pressed",String(e.owner===p));b.addEventListener("click",()=>{qa.owner=p;qa.text=qa.text.replace(/(^|\s)@\S+/g,"").trim();inp.value=qa.text;draw()});wc.append(b)});who.append(wc);
+      sec.innerHTML="";sec.hidden=!(boss&&e.owner===BOSS);if(!sec.hidden){sec.append(el("span","l","Section"));const sc=el("div","chips");SECTIONS.forEach(s=>{const b=el("button",null,SHORT[s]);b.type="button";b.setAttribute("aria-pressed",String(e.cat===s));b.addEventListener("click",()=>{qa.cat=s;newSec=s;qa.text=qa.text.replace(/(^|\s)#\S+/g,"").trim();inp.value=qa.text;draw()});sc.append(b)});sec.append(sc)}
+      when.innerHTML="";when.append(el("span","l","Due"));const wd=el("div","chips");const T=today_();
+      [["Today",T],["Tomorrow",addDays(T,1)],["No date",""]].forEach(([n,v])=>{const b=el("button",null,n);b.type="button";b.setAttribute("aria-pressed",String((e.due||"")===v));b.addEventListener("click",()=>{qa.due=v;dt.value=v;qa.showDate=false;inp.focus();draw()});wd.append(b)});
+      const pk=el("button",null,e.due&&e.due!==T&&e.due!==addDays(T,1)?dueWord(e.due):"Pick date");pk.type="button";pk.setAttribute("aria-pressed",String(!!e.due&&e.due!==T&&e.due!==addDays(T,1)));pk.addEventListener("click",()=>{qa.showDate=true;dt.hidden=false;try{dt.showPicker()}catch(x){dt.focus()}});wd.append(pk);
+      const nb=el("button",null,qa.showNotes?"Hide notes":"Notes");nb.type="button";nb.addEventListener("click",()=>{qa.showNotes=!qa.showNotes;draw();if(qa.showNotes)nt.focus()});wd.append(nb);when.append(wd);
+      dt.hidden=!qa.showDate;nt.hidden=!qa.showNotes&&!qa.notes;
+      go.textContent=e.owner&&e.owner!==me?"Send to "+e.owner:"Add task";go.disabled=!e.text};
+    dt.addEventListener("change",()=>{qa.due=dt.value;draw()});
+    inp.addEventListener("input",()=>{qa.text=inp.value;note.textContent="";draw()});
+    const submit=async()=>{const e=eff();if(!e.text){inp.focus();return}if(VIEW_AS){note.className="note bad";note.textContent=VA_MSG;return}
+      const data={owner:e.owner,text:e.text,notes:qa.notes.trim()};if(e.due)data.due=e.due;if(e.owner===BOSS)data.category=e.cat||newSec;
+      const keepQ={...qa};qa.text="";qa.notes="";qa.due="";qa.showNotes=false;qa.showDate=false;inp.value="";nt.value="";dt.value="";note.className="note";note.textContent="Saving…";draw();
+      const okM=(e.owner===me?(e.owner===BOSS?"Added to "+SHORT[data.category]:"Added to your list"):"Sent to "+e.owner)+": "+e.text;
+      const r=await api("add",data,okM);
+      if(r&&!r.error){note.className="note";note.textContent="✓ "+okM+(data.due?" · due "+dueWord(data.due):"");undoBar("Added: "+e.text,()=>{const nt2=tasks.filter(t=>t.text===e.text&&t.owner===e.owner&&!t.done).pop();if(nt2){tasks=tasks.filter(x=>x!==nt2);render();api("remove",{id:nt2.id},"Removed: "+e.text)}})}
+      else{Object.assign(qa,keepQ);inp.value=qa.text;nt.value=qa.notes;dt.value=qa.due;note.className="note bad";note.textContent=r&&r.error?r.error:"Couldn't save. Your task is still here. Tap Add to try again.";draw()}
+      inp.focus()};
+    inp.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();submit()}});go.addEventListener("click",submit);
+    sh.append(who,sec,when,dt,nt,go,note);draw();setTimeout(()=>inp.focus(),30)})}
+function handoffSheet(t){const boss=me===BOSS;
+  sheet(boss?(t.owner===BOSS?"Send to":"Move to"):"Pass to",(sh,close)=>{sh.append(el("p","hint",t.text));const g=el("div","chips");
+    PEOPLE.filter(p=>p!==t.owner).forEach(p=>{const b=el("button",null,p===me?"Me":p);b.type="button";b.style.minHeight="44px";b.addEventListener("click",()=>{close();sendTo(t,p)});g.append(b)});sh.append(g)})}
+function actionSheet(t){const boss=me===BOSS,T=today_();
+  sheet("Task",(sh,close)=>{sh.append(el("p",null,t.text));
+    const act=(lab,fn)=>{const b=el("button","act",lab);b.type="button";b.addEventListener("click",()=>{close();fn()});sh.append(b)};
+    act("✓ Mark done",()=>tick(t,true,"Done: "+t.text));
+    act("Move to tomorrow",()=>patch(t,{due:addDays(T,1)},"Moved to tomorrow: "+t.text));
+    if(t.due)act("Remove the due date",()=>patch(t,{due:""},"No date: "+t.text));
+    const dr=el("div","row");dr.append(el("span","l","Due"));const di=document.createElement("input");di.type="date";di.value=t.due||"";di.setAttribute("aria-label","Pick a due date");di.style.flex="1";di.addEventListener("change",()=>{if(di.value){close();patch(t,{due:di.value},"Due "+dueWord(di.value)+": "+t.text)}});dr.append(di);sh.append(dr);
+    sh.append(el("div","l",boss?(t.owner===BOSS?"Send to":"Move to"):"Pass to"));const g=el("div","chips");
+    PEOPLE.filter(p=>p!==t.owner).forEach(p=>{const b=el("button",null,p===me?"Me":p);b.type="button";b.style.minHeight="44px";b.addEventListener("click",()=>{close();sendTo(t,p)});g.append(b)});sh.append(g);
+    if(boss)act("Edit task",()=>{openEd.add(t.id);render();const r=document.querySelector('[data-id="'+CSS.escape(t.id)+'"]');if(r)r.scrollIntoView({block:"center"})})})}
+/* swipe a task: right = done, left = options */
+function attachSwipe(li,t){let x0=0,y0=0,dx=0,on=false,dead=true;const reset=()=>{on=false;li.style.transform="";li.classList.remove("swiping","sw-r","sw-l","sw-go")};
+  li.addEventListener("touchstart",e=>{dead=e.touches.length!==1||!!e.target.closest("input,button,a,select,textarea,.panel");on=false;dx=0;if(!dead){x0=e.touches[0].clientX;y0=e.touches[0].clientY}},{passive:true});
+  li.addEventListener("touchmove",e=>{if(dead)return;if(li.classList.contains("chosen")){dead=true;reset();return}const X=e.touches[0].clientX-x0,Y=e.touches[0].clientY-y0;
+    if(!on){if(Math.abs(Y)>10&&Math.abs(Y)>=Math.abs(X)){dead=true;return}if(Math.abs(X)<14)return;on=true;li.classList.add("swiping")}
+    dx=Math.max(-160,Math.min(160,X));li.style.transform="translateX("+dx+"px)";li.classList.toggle("sw-r",dx>0);li.classList.toggle("sw-l",dx<0);li.classList.toggle("sw-go",Math.abs(dx)>=90)},{passive:true});
+  li.addEventListener("touchend",()=>{if(!on){dead=true;return}const d=dx;reset();dead=true;li._sw=Date.now();
+    if(d>=90)tick(t,true,"Done: "+t.text);else if(d<=-90)actionSheet(t)});
+  li.addEventListener("touchcancel",()=>{dead=true;reset()});
+  li.addEventListener("click",e=>{if(li._sw&&Date.now()-li._sw<500){e.preventDefault();e.stopPropagation()}},true)}
 function render(){
   if(!me)return;
   sortables.forEach(s=>s.destroy());sortables=[];
@@ -535,12 +725,12 @@ function render(){
     const pa=el("a");pa.tabIndex=0;pa.setAttribute("role","button");pa.append(el("span",null,"Packages"),el("span","n",String(packages.filter(x=>x.status!=="Delivered").length)));if(tab==="PKG")pa.setAttribute("aria-current","page");pa.addEventListener("click",()=>{tab="PKG";openEd.clear();render()});pa.addEventListener("keydown",e=>{if(e.key==="Enter"){tab="PKG";render()}});nav.append(pa);
     const ca=el("a");ca.tabIndex=0;ca.setAttribute("role","button");ca.append(el("span",null,"Calendar"),el("span","n",meet&&meet.items?String(meet.items.filter(i=>i.status!=="done").length):"·"));if(tab==="CAL")ca.setAttribute("aria-current","page");ca.addEventListener("click",()=>{tab="CAL";calMeet="";openEd.clear();render();meetLoad()});ca.addEventListener("keydown",e=>{if(e.key==="Enter"){tab="CAL";calMeet="";render();meetLoad()}});nav.append(ca);
     const ad=el("a");ad.tabIndex=0;ad.setAttribute("role","button");ad.append(el("span",null,"Admin"),el("span","n","·"));if(tab==="ADMIN")ad.setAttribute("aria-current","page");ad.addEventListener("click",()=>{tab="ADMIN";openEd.clear();render();admLoad()});ad.addEventListener("keydown",e=>{if(e.key==="Enter"){tab="ADMIN";render();admLoad()}});nav.prepend(ad)}
-  else if(tab!=="PHOTO"&&tab!=="SHIP")tab=me;
+  else if(tab!=="PHOTO"&&tab!=="SHIP"&&tab!=="UPC")tab=me;
   const m=$("main");const keep=document.activeElement&&document.activeElement.id;m.innerHTML="";m.className=me===BOSS?"boss":"";
-  tab==="PHOTO"&&PH_WHO.indexOf(me)>=0?photoView(m):tab==="SHIP"&&SHIP_WHO.indexOf(me)>=0?shipView(m):tab===BOSS?bossView(m):tab==="PKG"?pkgView(m):tab==="CAL"&&me===BOSS?calView(m):tab==="ADMIN"&&me===BOSS?adminView(m):personView(m,tab);
+  tab==="UPC"?upcomingView(m):tab==="TEAM"&&me===BOSS?teamView(m):tab==="INBOX"&&me===BOSS?inboxView(m):tab==="PHOTO"&&PH_WHO.indexOf(me)>=0?photoView(m):tab==="SHIP"&&SHIP_WHO.indexOf(me)>=0?shipView(m):tab===BOSS?bossView(m):tab==="PKG"?pkgView(m):tab==="CAL"&&me===BOSS?calView(m):tab==="ADMIN"&&me===BOSS?adminView(m):personView(m,tab);
   if(VIEW_AS)m.prepend(vaBanner());
   if(keep&&$(keep))$(keep).focus();
-  decorateRail();
+  decorateRail();drawBbar();
 }
 /* ---------- Admin (Karan): every app in one place, and "View as" to test what each person or client sees ---------- */
 function admApps(){const a=(window.JR&&JR.apps)||[];return a.length?a:[{id:"tasks",label:"Tasks",href:"index.html"},{id:"sale",label:"W&W Sale",href:"sale.html"},{id:"client",label:"Client site",href:"client.html"},{id:"petty",label:"Petty cash",href:"petty.html"}]}
@@ -930,7 +1120,7 @@ function pkgView(m){
 let reqInbox=null,reqCust=[],reqBusy=false,reqScanAt="",reqFinding=false;const reqGone=new Set();
 const REQ_KIND={req:["Request","r"],upd:["Update","u"],fu:["Follow-up","f"]};
 function reqLoad(force){if(reqBusy||(reqInbox&&!force))return;reqBusy=true;
-  JR.rpc("calls","boot",[]).then(r=>{if(!r||r.__auth)return;reqInbox=(r.intake||[]).filter(c=>c.status==="pending");reqCust=r.customers||[];reqScanAt=r.scanRequested||r.lastScan||"";if(me===BOSS&&tab===BOSS)render()})
+  JR.rpc("calls","boot",[]).then(r=>{if(!r||r.__auth)return;reqInbox=(r.intake||[]).filter(c=>c.status==="pending");reqCust=r.customers||[];reqScanAt=r.scanRequested||r.lastScan||"";if(me===BOSS&&(tab===BOSS||tab==="INBOX"))render();else drawBbar()})
   .catch(()=>{reqInbox=reqInbox||[]}).finally(()=>{reqBusy=false})}
 function reqNextScan(){const p={};new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"numeric",minute:"numeric",hourCycle:"h23"}).formatToParts(new Date()).forEach(x=>p[x.type]=x.value);
   const d=DOW.indexOf(p.weekday),now=+p.hour*60+ +p.minute;if(d>=1&&d<=6)for(const h of[11,14,17])if(now<h*60+17)return(h>12?h-12:h)+":17 "+(h>=12?"PM":"AM");return(d===5||d===6?"Mon":"tomorrow")+" 11:17 AM"}
