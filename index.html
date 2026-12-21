@@ -449,6 +449,7 @@ function bossView(m){
   const bar=el("div","bar");bar.append(el("h2",null,"Your list"));
   const pr=el("button","btn","Print team sheets");pr.type="button";pr.addEventListener("click",()=>printSheets(TEAM));bar.append(pr);m.append(bar);
   m.append(addBox(BOSS));
+  m.append(apptBox());
   m.append(findBox());
   m.append(reqBox());
   m.append(el("p","hint","Tap a name under a task to hand it over, or drag it onto a name at the top (press and hold first on a phone)."));
@@ -976,8 +977,8 @@ function meetDays(){return String((meet&&meet.settings&&meet.settings.days)||"1,
 function meetOn(ds){const saved=meet&&meet.meetings.find(x=>x.id===ds);if(saved)return saved;
   if(meetDays().indexOf(pd(ds).getDay())>=0)return{id:ds,date:ds,time:(meet&&meet.settings.time)||"11:00",status:"Scheduled",_virtual:true};return null}
 function nextMeet(from){const d=pd(from||TODAY);for(let i=0;i<14;i++){const s=ymd(d);if(meetOn(s))return s;d.setDate(d.getDate()+1)}return TODAY}
-function meetLoad(){if(meetBusy)return;meetBusy=true;JR.rpc("meet","boot",[]).then(r=>{if(r&&r.__auth)return signOut("You were signed out. Enter your PIN again.");meet=r;if(tab==="CAL")render()})
-  .catch(e=>{if(!meet){meet={settings:{days:"1,3,5",time:"11:00"},meetings:[],items:[],sheetUrl:"#",_off:true};if(tab==="CAL")render()}say(e.message||"Couldn't load partner notes.")}).finally(()=>{meetBusy=false})}
+function meetLoad(){if(meetBusy)return;meetBusy=true;JR.rpc("meet","boot",[]).then(r=>{if(r&&r.__auth)return signOut("You were signed out. Enter your PIN again.");meet=r;if(tab==="CAL"||tab===BOSS)render()})
+  .catch(e=>{if(!meet){meet={settings:{days:"1,3,5",time:"11:00"},meetings:[],items:[],sheetUrl:"#",_off:true};if(tab==="CAL"||tab===BOSS)render()}say(e.message||"Couldn't load partner notes.")}).finally(()=>{meetBusy=false})}
 function meetLocal(fn,a){try{const it=id=>meet.items.find(x=>x.id===String(id));
   if(fn==="addItem")meet.items.push(Object.assign({id:"tmp-"+Date.now(),kind:"topic",owner:"",status:"open",meetingId:"",doneIn:"",notes:"",created:TODAY+" 99"},a[0]));
   else if(fn==="updateItem"){const x=it(a[0]);if(x){Object.assign(x,a[1]);if("status"in a[1])x.doneIn=a[1].status==="done"?(a[1].doneIn||TODAY):""}}
@@ -987,14 +988,15 @@ function meetLocal(fn,a){try{const it=id=>meet.items.find(x=>x.id===String(id));
   else if(fn==="addAppt"){meet.appts=meet.appts||[];meet.appts.push(Object.assign({id:"tmp-"+Date.now(),time:"",end:"",who:BOSS,withWhom:"",place:"",notes:"",status:"Scheduled"},a[0]))}
   else if(fn==="updateAppt"){const x=(meet.appts||[]).find(z=>z.id===String(a[0]));if(x)Object.assign(x,a[1])}
   else if(fn==="removeAppt")meet.appts=(meet.appts||[]).filter(z=>z.id!==String(a[0]));return true}catch(e){return false}}
-let meetSeq=0;function meetCall(fn,args,msg,quiet){const my=++meetSeq,was=JSON.stringify(meet);if(meetLocal(fn,args)&&!quiet&&tab==="CAL"){render();say("Saving…")}
-  return JR.rpc("meet",fn,args).catch(e=>{try{meet=JSON.parse(was)}catch(x){}if(tab==="CAL")render();throw e}).then(r=>{if(r&&r.__auth)return signOut("You were signed out. Enter your PIN again.");if(my===meetSeq){meet=r;if(!quiet&&tab==="CAL")render()}say(msg||"Saved.")}).catch(e=>say(e.message||"Couldn't save. Try again."))}
+function meetErr(e){const t=(e&&e.message)||"";return /Unknown (action|module)|not a function|is not defined/i.test(t)?"The server doesn't have the latest Calendar file yet, so this didn't save. Paste backend/Meetings.gs into the Apps Script project and deploy a new version.":(t||"Couldn't save. Try again.")}
+let meetSeq=0;function meetCall(fn,args,msg,quiet,fail){const my=++meetSeq,was=JSON.stringify(meet);if(meetLocal(fn,args)&&!quiet&&(tab==="CAL"||tab===BOSS)){render();say("Saving…")}
+  return JR.rpc("meet",fn,args).catch(e=>{try{meet=JSON.parse(was)}catch(x){}if(tab==="CAL"||tab===BOSS)render();throw e}).then(r=>{if(r&&r.__auth)return signOut("You were signed out. Enter your PIN again.");if(my===meetSeq){meet=r;if(!quiet&&(tab==="CAL"||tab===BOSS))render()}say(msg||"Saved.")}).catch(e=>{if(fail)fail(e);say(meetErr(e))})}
 
 /* ---------- appointments (Karan adds them; stored with the partner notes) ---------- */
-let apEdit="";
+let apEdit="",apDraft=null;
 function hm12(hm){const[h,mi]=String(hm).split(":").map(Number);if(isNaN(h))return"";return(h%12||12)+":"+String(mi||0).padStart(2,"0")+" "+(h<12?"AM":"PM")}
 function apptsOn(ds){return((meet&&meet.appts)||[]).filter(a=>a.date===ds).sort((a,b)=>(a.time||"99").localeCompare(b.time||"99"))}
-function apptForm(a){const isNew=!a;a=a||{date:calDay||TODAY,time:"",end:"",who:BOSS,title:"",withWhom:"",place:"",notes:""};
+function apptForm(a){const isNew=!a;a=a||apDraft||{date:calDay||TODAY,time:"",end:"",who:BOSS,title:"",withWhom:"",place:"",notes:""};
   const f=el("form","add apf");f.autocomplete="off";f.append(el("strong",null,isNew?"New appointment":"Edit appointment"));
   const inp=(ph,v,type)=>{const i=document.createElement("input");i.placeholder=ph;i.value=v||"";if(type)i.type=type;i.setAttribute("aria-label",ph);return i};
   const lab=(t,i)=>{const l=el("label",null,t);l.append(i);return l};
@@ -1003,15 +1005,37 @@ function apptForm(a){const isNew=!a;a=a||{date:calDay||TODAY,time:"",end:"",who:
   const r1=el("div","two");r1.append(lab("Date",di),lab("Start (optional)",st),lab("End (optional)",en));
   const wi=inp("With whom (optional)",a.withWhom),pl=inp("Where (optional)",a.place);const r2=el("div","two");r2.append(wi,pl);
   const no=inp("Notes (optional)",a.notes);
-  let who=a.who||BOSS;const wc=el("div","chips");const drawW=()=>{wc.innerHTML="";PEOPLE.forEach(p=>{const b=el("button",null,p===BOSS?"Me":p);b.type="button";b.setAttribute("aria-pressed",String(p===who));b.addEventListener("click",()=>{who=p;drawW()});wc.append(b)})};drawW();
+  let who=a.who||BOSS;const wc=el("div","chips");const drawW=()=>{wc.innerHTML="";PEOPLE.forEach(p=>{const b=el("button",null,p===BOSS?"Me":p);b.type="button";b.setAttribute("aria-pressed",String(p===who));b.addEventListener("click",()=>{who=p;drawW();f.dispatchEvent(new Event("input"))});wc.append(b)})};drawW();
   const wr=el("div");wr.append(el("div","l","Who's going"),wc);
-  const row=el("div","send");const sv=el("button","btn primary",isNew?"Add":"Save");sv.type="submit";const cx=el("button","btn","Cancel");cx.type="button";cx.addEventListener("click",()=>{apEdit="";render()});row.append(sv,cx);
+  const row=el("div","send");const sv=el("button","btn primary",isNew?"Add":"Save");sv.type="submit";const cx=el("button","btn","Cancel");cx.type="button";cx.addEventListener("click",()=>{apEdit="";apDraft=null;render()});row.append(sv,cx);
   f.append(ti,r1,r2,no,wr,row);
+  const grab=()=>({title:ti.value.trim(),date:di.value,time:st.value,end:en.value,who,withWhom:wi.value.trim(),place:pl.value.trim(),notes:no.value.trim()});
+  if(isNew){f.addEventListener("input",()=>{apDraft=grab()})}   /* keep what's typed if the page refreshes */
   f.addEventListener("submit",e=>{e.preventDefault();const title=ti.value.trim();if(!title){ti.focus();say("Type what the appointment is.");return}if(!di.value){say("Pick a date.");return}
-    const data={title,date:di.value,time:st.value,end:en.value,who,withWhom:wi.value.trim(),place:pl.value.trim(),notes:no.value.trim()};
+    const data=grab(),wasId=a.id;
     apEdit="";calDay=data.date;calMonth=data.date.slice(0,7);
-    if(isNew)meetCall("addAppt",[data],"Appointment added.");else meetCall("updateAppt",[a.id,data],"Saved.")});
-  setTimeout(()=>{if(isNew)ti.focus()},0);return f}
+    if(isNew){apDraft=null;meetCall("addAppt",[data],"Appointment added for "+fmt(data.date)+".",false,()=>{apDraft=data;apEdit="new";render()})}   /* didn't save: reopen the form with what was typed */
+    else meetCall("updateAppt",[wasId,data],"Saved.",false,()=>{apEdit=wasId;render()})});
+  setTimeout(()=>{if(isNew&&!a.title)ti.focus()},0);return f}
+
+/* Karan's Tasks page: add an appointment and see what's coming up (same data as the Calendar tab) */
+function apptBox(){
+  const sec=el("section","sec");
+  if(!meet){meetLoad();const h=el("div","sh calm");h.append(el("span",null,"Appointments"),el("span",null,"…"));sec.append(h);return sec}
+  const up=((meet&&meet.appts)||[]).filter(a=>a.status==="Scheduled"&&a.date>=TODAY).sort((a,b)=>(a.date+(a.time||"99")).localeCompare(b.date+(b.time||"99")));
+  const h=el("div","sh calm");h.append(el("span",null,"Upcoming appointments"),el("span",null,String(up.length)));sec.append(h);
+  if(apEdit==="new"){sec.append(apptForm(null));return sec}
+  const ul=el("ul","list");
+  up.slice(0,6).forEach(a=>{const li=el("li","task prow ap");li.style.cursor="pointer";li.tabIndex=0;li.setAttribute("role","link");li.title="Open on the calendar";
+    li.append(el("div","pbadge ap",a.time?hm12(a.time).replace(/ [AP]M$/,""):"APPT"));const b=el("div");b.append(el("span","t",a.title));
+    const when=a.date===TODAY?"Today":pd(a.date).toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"});
+    b.append(el("div","sub",[when+(a.time?" · "+hm12(a.time)+(a.end?"–"+hm12(a.end):""):""),a.withWhom?"with "+a.withWhom:"",a.place,a.who&&a.who!==BOSS?a.who+" going":""].filter(Boolean).join(" · ")));li.append(b);
+    const go=()=>{tab="CAL";calMeet="";calDay=a.date;calMonth=a.date.slice(0,7);openEd.clear();render();window.scrollTo(0,0)};li.addEventListener("click",go);li.addEventListener("keydown",e=>{if(e.key==="Enter")go()});ul.append(li)});
+  if(!up.length)ul.append(el("li","drop","No appointments coming up"));
+  sec.append(ul);
+  const row=el("div","send");row.style.marginTop="8px";const ab=el("button","btn primary","+ Add appointment");ab.type="button";ab.addEventListener("click",()=>{calDay=TODAY;apEdit="new";render()});row.append(ab);
+  if(up.length>6){const mb=el("button","btn","See all on calendar");mb.type="button";mb.addEventListener("click",()=>{tab="CAL";calMeet="";render();window.scrollTo(0,0)});row.append(mb)}
+  sec.append(row);return sec}
 
 function calView(m){
   if(!meet){m.append(el("p","hint","Loading calendar…"));meetLoad();return}
