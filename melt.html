@@ -255,17 +255,21 @@ main{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px))}
         <div><label>Stone count</label><input id="rStoneN" type="number" inputmode="numeric" step="1"></div>
       </div>
       <div class="row">
-        <div><label>Extra unmeltable items (g)</label><input id="rUm" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Optional"></div>
-        <div><label>What they are</label><input id="rUmWhat" placeholder="e.g. steel springs, 22K piece"></div>
+        <div><label>Other karat gold, melts separately (g)</label><input id="rOk" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Optional"></div>
+        <div><label>Its karat</label><input id="rOkK" placeholder="e.g. 22K"></div>
       </div>
-      <div class="small muted" style="margin-top:4px">Only what is NOT already in the melt bag or stone bag weight. It counts as handed back, so it isn't setter loss.</div>
+      <div class="row">
+        <div><label>Extra unmeltable items (g)</label><input id="rUm" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Optional"></div>
+        <div><label>What they are</label><input id="rUmWhat" placeholder="e.g. steel springs"></div>
+      </div>
+      <div class="small muted" style="margin-top:4px">For both: only what is NOT already in the melt bag or stone bag weight. They count as handed back, so they aren't setter loss. Other karat gold gets its own melt bag.</div>
       <label>Note (optional)</label><input id="rNote">
       <div class="calc" id="rCalc"></div>
       <button class="btn" id="rSave">Record return</button>
       <div id="rMsg"></div>
     </div>
-    <div class="card"><h2>Final record</h2><div id="umBox"></div><div class="tbl"><table id="rTable"><thead><tr><th>Bag</th><th>Record</th><th>Returned</th><th>Sent g</th><th>Gold back g</th><th>Stones g</th><th>Unmeltable g</th><th>Setter loss</th><th>Note</th></tr></thead><tbody></tbody></table></div>
-      <div class="small muted" style="margin-top:8px">Every bag back from the setter. Setter loss = sent, less gold, stones and unmeltable items. Losses over 1% are flagged in red.</div></div>
+    <div class="card"><h2>Final record</h2><div id="umBox"></div><div class="tbl"><table id="rTable"><thead><tr><th>Bag</th><th>Record</th><th>Returned</th><th>Sent g</th><th>Gold back g</th><th>Other karat g</th><th>Stones g</th><th>Unmeltable g</th><th>Setter loss</th><th>Note</th></tr></thead><tbody></tbody></table></div>
+      <div class="small muted" style="margin-top:8px">Every bag back from the setter. Setter loss = sent, less gold, other karat gold, stones and unmeltable items. Losses over 1% are flagged in red.</div></div>
   </section>
 
   <!-- PRE-MELT -->
@@ -334,7 +338,14 @@ const txt = s => "'" + String(s); // keep IDs as text in Sheets
 const meltId = b => b + "-G", stoneId = b => b + "-ST";
 function msg(el, kind, html){ $(el).innerHTML = html ? `<div class="msg ${kind}">${html}</div>` : ""; }
 function pct(loss, base){ return base ? loss/base*100 : null; }
-function setterLoss(sent, gold, stones, um){ return sent-(gold+stones+(um||0)); }
+function setterLoss(sent, gold, stones, um, other){ return sent-(gold+stones+(um||0)+(other||0)); }
+const otherId = (b,k) => meltId(b)+"-"+k;   // gold of another karat melts on its own: JR-S-0002-G-22K
+function otherLabel(o){ return o.map(x=>`${x.k} ${f2(x.g)} g`).join(", "); }
+function otherKarat(b, text){   // "22", "22k", "916" -> "22K"; one of the bag's own piles isn't "other"
+  const n=karat(text); if(n==null || n<8 || n>24) throw {message:"Enter the karat of the other gold, e.g. 22K."};
+  const k=karatLabel(text); if(bagPiles(b).includes(k)) throw {message:`${b.id} already has a ${k} pile. Add this weight to that pile instead.`};
+  return k;
+}
 function lossCell(g, p){ if(g==null) return "–"; const c = p!=null && p>LOSS_FLAG ? "flag" : ""; return `<span class="${c}">${f2(g)} g · ${p==null?"–":f2(p)+"%"}</span>`; }
 
 /* ---------- Sheets I/O ---------- */
@@ -383,9 +394,6 @@ async function load(){
       if(r[2]==="ITEM IN") x.skus.push(String(r[3]||"").trim()); if(r[2]==="SHIPPED"){ x.at=r[0]; x.count=num(r[7])||0; x.note=r[8]||""; } }
     for(const r of sr){ if(r[1]) st.returns[r[1]] = {at:r[0], meltBag:r[2], gold:num(r[3]), stoneBag:r[4], stoneG:num(r[5]), ct:num(r[6]), n:num(r[7]), sent:num(r[8]), loss:num(r[9]), lossPct:num(r[10]), note:r[11]||"",
       kg:Object.fromEntries(KG.map((k,i)=>[k, num(r[12+i])]).filter(([,v])=>v!=null))}; }
-    // unmeltable items can be added after the return, so the loss is worked out again here
-    for(const [id,r] of Object.entries(st.returns)){ const u=(st.batches[id]||{}).um; r.um=u?u.g:0; r.umWhat=u?u.what:"";
-      if(u && r.sent!=null && r.gold!=null && r.stoneG!=null){ r.loss=r2(setterLoss(r.sent, r.gold, r.stoneG, r.um)); r.lossPct=r.sent?r2(pct(r.loss, r.sent)):null; } }
     for(const r of mb){
       const id=r[1]; if(!id) continue;
       const m = st.melt[id] ||= {id, batch:r[2], returned:null, pre:null, poured:null, bar:""};
@@ -393,6 +401,11 @@ async function load(){
       if(r[3]==="PRE-MELT") m.pre=num(r[4]);
       if(r[3]==="POURED"){ m.poured=num(r[4]); m.bar=(r[6]||"").replace(/^Bar /,""); }
     }
+    // unmeltable items and other karat gold can be added after the return, so the loss is worked out again here
+    for(const [id,r] of Object.entries(st.returns)){ const u=(st.batches[id]||{}).um; r.um=u?u.g:0; r.umWhat=u?u.what:"";
+      const extra=Object.values(st.melt).filter(m=>m.batch===id && m.id.startsWith(meltId(id)+"-") && m.returned!=null);
+      r.other=extra.filter(m=>m.returned>0).map(m=>({id:m.id, k:m.id.slice(meltId(id).length+1), g:m.returned})); r.otherG=r2(r.other.reduce((a,x)=>a+x.g,0));
+      if((u||extra.length) && r.sent!=null && r.gold!=null && r.stoneG!=null){ r.loss=r2(setterLoss(r.sent, r.gold, r.stoneG, r.um, r.otherG)); r.lossPct=r.sent?r2(pct(r.loss, r.sent)):null; } }
     for(const r of pb){ if(r[1]) st.pours.push({at:r[0], bar:r[1], bag:r[2], pre:num(r[3]), barTotal:num(r[4]), barForBag:num(r[5]), alloc:r[6], karat:r[7], loss:num(r[8]), lossPct:num(r[9])}); }
     S = st; S.p2=st.p2;
     $("statusTxt").textContent = "Synced " + now().slice(11,16); $("dot").className="dot ok";
@@ -406,6 +419,7 @@ async function load(){
   }
 }
 
+function stageMelt(mid){ const m=S.melt[mid]||{}; return m.poured!=null ? "poured, bar "+esc(m.bar) : m.pre!=null ? "pre-melt" : "back"; }
 function stageOf(id){
   const m = S.melt[meltId(id)];
   if(m && m.poured!=null) return ["POURED","p-poured"];
@@ -430,7 +444,7 @@ function renderOverview(){
     const pr = S.pours.find(p=>p.bag===meltId(id));
     return `<tr><td><b>${esc(id)}</b><div class="small muted">${esc(String(b.sentAt).slice(0,10))}</div></td>
       <td><span class="pill ${cls}">${stg}</span></td><td>${b.skus.length}</td><td>${f2(b.sent)}</td>
-      <td>${r?f2(r.gold):"–"}</td><td>${r?f2(r.stoneG):"–"}${r&&r.ct!=null?`<div class="small muted">${f2(r.ct)} ct</div>`:""}</td>
+      <td>${r?f2(r.gold):"–"}${r?r.other.map(x=>`<div class="small muted">+ ${esc(x.k)} ${f2(x.g)} · ${stageMelt(x.id)}</div>`).join(""):""}</td><td>${r?f2(r.stoneG):"–"}${r&&r.ct!=null?`<div class="small muted">${f2(r.ct)} ct</div>`:""}</td>
       <td>${r?lossCell(r.loss,r.lossPct):"–"}${r&&r.um?`<div class="small muted">after ${f2(r.um)} g unmeltable</div>`:""}</td><td>${f2(m.pre)}</td>
       <td>${pr?esc(pr.bar):"–"}${pr&&pr.alloc==="ALLOCATED"?`<div class="small muted">ALLOCATED</div>`:""}</td>
       <td>${pr?f2(pr.barForBag):"–"}</td><td>${pr?lossCell(pr.loss,pr.lossPct):"–"}</td>
@@ -526,14 +540,15 @@ function renderReturn(){
 }
 function renderFinal(){
   const sb='style="margin:0;padding:6px 10px;width:auto;font-size:12px"';
-  const ids=Object.keys(S.returns).sort().reverse(), T={sent:0,gold:0,stoneG:0,um:0,loss:0};
+  const ids=Object.keys(S.returns).sort().reverse(), T={sent:0,gold:0,otherG:0,stoneG:0,um:0,loss:0};
   const rows=ids.map(id=>{ const r=S.returns[id]; for(const k in T) T[k]+=r[k]||0;
-    return `<tr><td><b>${esc(id)}</b></td><td><div style="display:flex;gap:4px"><button class="btn ghost finBtn" ${sb} data-batch="${esc(id)}">PDF</button> <button class="btn ghost umBtn" ${sb} data-batch="${esc(id)}">${r.um?"Edit":"Add"} unmeltable</button></div></td><td>${esc(String(r.at).slice(0,16))}</td><td>${f2(r.sent)}</td><td>${f2(r.gold)}</td>
+    return `<tr><td><b>${esc(id)}</b></td><td><div style="display:flex;gap:4px"><button class="btn ghost finBtn" ${sb} data-batch="${esc(id)}">PDF</button> <button class="btn ghost umBtn" ${sb} data-batch="${esc(id)}">${r.um?"Edit":"Add"} unmeltable</button> <button class="btn ghost okBtn" ${sb} data-batch="${esc(id)}">${r.other.length?"Edit":"Add"} other karat</button></div></td><td>${esc(String(r.at).slice(0,16))}</td><td>${f2(r.sent)}</td><td>${f2(r.gold)}</td>
+      <td>${r.other.length?r.other.map(x=>`<b>${f2(x.g)}</b><div class="small muted">${esc(x.k)} · ${stageMelt(x.id)}</div>`).join(""):'<span class="muted">–</span>'}</td>
       <td>${f2(r.stoneG)}${r.ct!=null?`<div class="small muted">${f2(r.ct)} ct</div>`:""}</td>
       <td>${r.um?`<b>${f2(r.um)}</b>`:'<span class="muted">–</span>'}${r.umWhat?`<div class="small muted">${esc(r.umWhat)}</div>`:""}</td>
       <td>${lossCell(r.loss,r.lossPct)}</td><td style="text-align:left;white-space:normal;min-width:120px">${esc(r.note)}</td></tr>`; });
-  if(ids.length>1) rows.push(`<tr style="font-weight:700"><td>Total</td><td></td><td>${ids.length} bags</td><td>${f2(T.sent)}</td><td>${f2(T.gold)}</td><td>${f2(T.stoneG)}</td><td>${f2(T.um)}</td><td>${lossCell(T.loss,pct(T.loss,T.sent))}</td><td></td></tr>`);
-  $("rTable").querySelector("tbody").innerHTML = rows.join("") || `<tr><td colspan="9" class="muted" style="text-align:left">No bags are back from the setter yet.</td></tr>`;
+  if(ids.length>1) rows.push(`<tr style="font-weight:700"><td>Total</td><td></td><td>${ids.length} bags</td><td>${f2(T.sent)}</td><td>${f2(T.gold)}</td><td>${f2(T.otherG)}</td><td>${f2(T.stoneG)}</td><td>${f2(T.um)}</td><td>${lossCell(T.loss,pct(T.loss,T.sent))}</td><td></td></tr>`);
+  $("rTable").querySelector("tbody").innerHTML = rows.join("") || `<tr><td colspan="10" class="muted" style="text-align:left">No bags are back from the setter yet.</td></tr>`;
 }
 function returnSent(b){ const a=num($("rActual").value); return a!=null ? a : b.actual!=null ? b.actual : b.expected!=null ? b.expected : b.sent; }
 function bagPiles(b){ return KG.filter(k=>b && b.skus.some(s=>b.kg[s]===k)); }
@@ -564,16 +579,17 @@ function calcReturn(){
       h+=`<span class="k">${k} gold: expected ${f2(e)} g</span><span class="v">${got==null?"–":`${f2(got)} g · <span class="${got<e?"flag":""}">${got-e>0?"+":""}${f2(got-e)} g</span>`}</span>`; } }
   h+=`<span class="k">Melt bag ID</span><span class="v">${esc(meltId(id))}</span>
          <span class="k">Stone bag ID</span><span class="v">${esc(stoneId(id))}</span>`;
-  const um=num($("rUm").value);
+  const um=num($("rUm").value), ok=num($("rOk").value);
+  if(ok) h+=`<span class="k">Other karat gold ${esc(karatLabel($("rOkK").value))}, own melt bag</span><span class="v">${f2(ok)} g</span>`;
   if(um) h+=`<span class="k">Unmeltable items</span><span class="v">${f2(um)} g</span>`;
-  if(g!=null && sg!=null){ const loss=setterLoss(sw,g,sg,um), p=pct(loss,sw);
+  if(g!=null && sg!=null){ const loss=setterLoss(sw,g,sg,um,ok), p=pct(loss,sw);
     h+=`<span class="k total">Setter loss</span><span class="v total">${lossCell(loss,p)}</span>`;
     if(loss<0) h+=`<span class="k flag">More came back than was sent</span><span class="v"></span>`; }
   $("rCalc").innerHTML=h; $("rSave").disabled = g==null || sg==null;
 }
 
 function renderPre(){
-  const open = Object.values(S.melt).filter(m=>m.returned!=null && m.pre==null).map(m=>m.id).sort();
+  const open = Object.values(S.melt).filter(m=>m.returned>0 && m.pre==null).map(m=>m.id).sort();
   const cur=$("pBag").value;
   $("pBag").innerHTML = open.length ? open.map(id=>`<option ${id===cur?"selected":""}>${esc(id)}</option>`).join("") : `<option value="">No melt bags waiting</option>`;
   calcPre();
@@ -673,13 +689,13 @@ function renderLots(){
   for(const b of Object.values(S.batches)){
     const gs = b.skus.map(k=>S.items[k]&&S.items[k].gross);
     const known = !gs.some(g=>g==null), tot = known ? gs.reduce((a,g)=>a+g,0) : 0;
-    const r = S.returns[b.id], pr = S.pours.find(p=>p.bag===meltId(b.id));
+    const r = S.returns[b.id], own = [meltId(b.id), ...(r?r.other.map(x=>x.id):[])], pr = S.pours.filter(p=>own.includes(p.bag)), barG = pr.reduce((a,p)=>a+(p.barForBag||0),0);
     b.skus.forEach((k,i)=>{
       const o = lot(S.items[k] ? S.items[k].list : "(not on any list)"); o.sent++;
       if(gs[i]!=null) o.sentGross+=gs[i];
       const share = known && tot ? gs[i]/tot : null;
-      if(r){ if(share==null) o.goldMiss=true; else o.gold += r.gold*share; }
-      if(pr){ if(share==null) o.barMiss=true; else o.bar += pr.barForBag*share; }
+      if(r){ if(share==null) o.goldMiss=true; else o.gold += (r.gold+r.otherG)*share; }
+      if(pr.length){ if(share==null) o.barMiss=true; else o.bar += barG*share; }
     });
   }
   const rows = Object.values(L).sort((a,b)=>a.list<b.list?-1:1).map(o=>`<tr><td><b>${esc(o.list)}</b></td><td>${o.n}</td>
@@ -768,16 +784,20 @@ $("rSave").onclick = () => guarded("rSave","rMsg", async ()=>{
   const um=r2(num($("rUm").value)||0), umWhat=$("rUmWhat").value.trim();
   if(um<0) throw {message:"The unmeltable weight can\u2019t be below 0."};
   if(umWhat && !um) throw {message:"Enter the weight of the unmeltable items, or clear what they are."};
-  const loss=r2(setterLoss(sw,g,sg,um)), p=r2(pct(setterLoss(sw,g,sg,um), sw)), t=now(), note=$("rNote").value.trim();
+  const ok=r2(num($("rOk").value)||0);
+  if(ok<0) throw {message:"The other karat gold weight can\u2019t be below 0."};
+  if(!ok && $("rOkK").value.trim()) throw {message:"Enter the weight of the other karat gold, or clear its karat."};
+  const okK=ok ? otherKarat(b, $("rOkK").value) : "";
+  const loss=r2(setterLoss(sw,g,sg,um,ok)), p=r2(pct(setterLoss(sw,g,sg,um,ok), sw)), t=now(), note=$("rNote").value.trim();
   const aw = act!=null && (b.actual==null || Math.abs(act-b.actual)>=0.005) ? [[t, txt(id), "ACTUAL WEIGHT", "", "", "", r2(act), "", "entered on Return"]] : [];
   await writeAll([
     ["Setter_Batches", um ? aw.concat([umRow(t,id,um,umWhat)]) : aw],
     ["Setter_Returns", [[t, txt(id), txt(meltId(id)), g, txt(stoneId(id)), sg, ct==null?"":r2(ct), n==null?"":n, sw, loss, p, note, ...KG.map(k=>rp.o[k]!=null?r2(rp.o[k]):"")]]],   // M:P = gold back per karat pile
-    ["Melt_Bags", [[t, txt(meltId(id)), txt(id), "RETURNED", g, 0, note]]],
+    ["Melt_Bags", [[t, txt(meltId(id)), txt(id), "RETURNED", g, 0, note], ...(ok?[otherRow(t,id,okK,ok)]:[])]],
     ["Scans", [[t, "SETTER RETURN", txt(id), "", txt(meltId(id)), `stone bag ${stoneId(id)}`]]]
   ]);
-  msg("rMsg", p>LOSS_FLAG?"warn":"ok", `${esc(id)} back: ${f2(g)} g gold, ${f2(sg)} g stones${um?`, ${f2(um)} g unmeltable`:""}. Setter loss ${f2(loss)} g (${f2(p)}%)${p>LOSS_FLAG?" is over 1%.":"."}<br><button class="btn ghost finBtn" style="margin-top:8px" data-batch="${esc(id)}">Final record PDF for ${esc(id)}</button>`);
-  ["rGold","rStoneG","rStoneCt","rStoneN","rUm","rUmWhat","rNote","rActual"].forEach(i=>$(i).value=""); $("rKg").dataset.bag="";
+  msg("rMsg", p>LOSS_FLAG?"warn":"ok", `${esc(id)} back: ${f2(g)} g gold, ${f2(sg)} g stones${ok?`, ${f2(ok)} g ${esc(okK)} in its own melt bag`:""}${um?`, ${f2(um)} g unmeltable`:""}. Setter loss ${f2(loss)} g (${f2(p)}%)${p>LOSS_FLAG?" is over 1%.":"."}<br><button class="btn ghost finBtn" style="margin-top:8px" data-batch="${esc(id)}">Final record PDF for ${esc(id)}</button>`);
+  ["rGold","rStoneG","rStoneCt","rStoneN","rOk","rOkK","rUm","rUmWhat","rNote","rActual"].forEach(i=>$(i).value=""); $("rKg").dataset.bag="";
 });
 
 $("pSave").onclick = () => guarded("pSave","pMsg", async ()=>{
@@ -1110,7 +1130,7 @@ function openUm(id){
   $("umBox").innerHTML = `<div class="msg warn" style="color:var(--ink);margin:0 0 12px"><b>Extra unmeltable items · ${esc(id)}</b>
     <div class="small muted" style="margin:4px 0 8px">Only what is NOT already in the melt bag or stone bag weight. Enter 0 to remove it.</div>
     <input id="umW" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Weight (g)" aria-label="Unmeltable weight (g)" value="${r.um||""}">
-    <input id="umWhat" placeholder="What they are, e.g. steel springs, 22K piece" aria-label="What they are" value="${esc(r.umWhat)}" style="margin-top:8px">
+    <input id="umWhat" placeholder="What they are, e.g. steel springs" aria-label="What they are" value="${esc(r.umWhat)}" style="margin-top:8px">
     <div class="row"><button class="btn" id="umSave">Save</button><button class="btn ghost" id="umCancel">Cancel</button></div><div id="umMsg"></div></div>`;
   $("umCancel").onclick=()=>{ $("umBox").innerHTML=""; };
   $("umSave").onclick=async ()=>{
@@ -1121,6 +1141,31 @@ function openUm(id){
     if(saved){ $("umBox").innerHTML=""; msg("rMsg","ok",`${esc(id)}: unmeltable items ${f2(v)} g saved.`); } else $("umSave").disabled=false;
   };
   $("umBox").scrollIntoView({behavior:"smooth",block:"center"}); $("umW").focus({preventScroll:true});
+}
+/* ---------- Other karat gold from a returned bag: its own melt bag, so it goes through pre-melt and pour by itself ---------- */
+function otherRow(t, id, k, g){ return [t, txt(otherId(id,k)), txt(id), "RETURNED", g, 0, k+" gold, melts separately"]; }   // Melt_Bags; latest one counts
+function openOther(id){
+  const r=S.returns[id]; if(!r) return;
+  const one=r.other.length===1 ? r.other[0] : null;
+  $("umBox").innerHTML = `<div class="msg warn" style="color:var(--ink);margin:0 0 12px"><b>Other karat gold, melts separately · ${esc(id)}</b>
+    <div class="small muted" style="margin:4px 0 8px">Only what is NOT already in the melt bag or stone bag weight. ${r.other.length?`Saved now: ${esc(otherLabel(r.other))}. Same karat changes it, 0 removes it, another karat adds a second one.`:"It gets its own melt bag."}</div>
+    <div class="row"><input id="okW" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Weight (g)" aria-label="Weight (g)" value="${one?one.g:""}"><input id="okK" placeholder="Karat, e.g. 22K" aria-label="Karat" value="${one?esc(one.k):""}"></div>
+    <div class="row"><button class="btn" id="okSave">Save</button><button class="btn ghost" id="umCancel">Cancel</button></div><div id="okMsg"></div></div>`;
+  $("umCancel").onclick=()=>{ $("umBox").innerHTML=""; };
+  $("okSave").onclick=async ()=>{
+    const v=num($("okW").value), kt=$("okK").value;
+    if(v==null || v<0) return msg("okMsg","bad","Enter the weight in grams (0 to remove it).");
+    let k; try{ k=otherKarat(S.batches[id], kt); }catch(e){ return msg("okMsg","bad",esc(e.message)); }
+    let saved=false;
+    await guarded("okSave","okMsg", async ()=>{
+      if(!await load()) throw {message:"Couldn\u2019t read the sheet, so nothing was saved."};
+      const m=S.melt[otherId(id,k)];
+      if(m && m.pre!=null) throw {message:`${otherId(id,k)} already has a pre-melt weight, so its return weight can\u2019t change.`};
+      if(!r2(v) && !(m && m.returned>0)) throw {message:`There is no ${k} saved for ${id}.`};
+      await writeAll([["Melt_Bags", [otherRow(now(), id, k, r2(v))]]]); saved=true; });
+    if(saved){ $("umBox").innerHTML=""; msg("rMsg","ok", r2(v) ? `${esc(id)}: ${f2(v)} g of ${k} saved as melt bag ${esc(otherId(id,k))}.` : `${esc(id)}: ${k} removed.`); } else $("okSave").disabled=false;
+  };
+  $("umBox").scrollIntoView({behavior:"smooth",block:"center"}); $("okW").focus({preventScroll:true});
 }
 /* ---------- Final record of a returned bag (PDF): what went out, what came back, what is unaccounted for ---------- */
 async function makeFinal(id){
@@ -1139,7 +1184,7 @@ async function makeFinal(id){
   const p=g=>r.sent ? f2(pct(g,r.sent))+"%" : "";
   const stones=[r.ct!=null?f2(r.ct)+" ct":"", r.n!=null?r.n+" stones":""].filter(Boolean).join(", ");
   doc.autoTable({...base, startY:126, head:[["Whole bag","Weight (g)","% of sent"]],
-    body:[["Sent to setter", f2(r.sent), ""], ["Gold back (melt bag)", f2(r.gold), p(r.gold)], ["Stones back"+(stones?` (${stones})`:""), f2(r.stoneG), p(r.stoneG)],
+    body:[["Sent to setter", f2(r.sent), ""], ["Gold back (melt bag)", f2(r.gold), p(r.gold)], ...r.other.map(x=>[`${x.k} gold back, melts separately (${x.id})`, f2(x.g), p(x.g)]), ["Stones back"+(stones?` (${stones})`:""), f2(r.stoneG), p(r.stoneG)],
       ["Extra unmeltable items"+(r.umWhat?` (${r.umWhat})`:""), f2(r.um), p(r.um)]],
     foot:[["Setter loss", f2(r.loss), r.lossPct==null?"":f2(r.lossPct)+"%"]], columnStyles:{1:{cellWidth:110},2:{cellWidth:90}}, didParseCell:right(1)});
   doc.autoTable({...base, startY:doc.lastAutoTable.finalY+16, head:[["Karat pile","Pieces","Gross (g)","Expected gold (g)","Gold back (g)","Difference (g)"]],
@@ -1149,6 +1194,8 @@ async function makeFinal(id){
   const m=S.melt[meltId(id)]||{}, pr=S.pours.find(x=>x.bag===meltId(id));
   const lines=[]; if(m.pre!=null) lines.push(`Pre-melt weight ${f2(m.pre)} g`);
   if(pr) lines.push(`Bar ${pr.bar}: ${f2(pr.barForBag)} g for this bag${pr.alloc==="ALLOCATED"?" (allocated)":""}, melt loss ${f2(pr.loss)} g (${f2(pr.lossPct)}%)`);
+  for(const x of r.other){ const xm=S.melt[x.id]||{}, xp=S.pours.find(q=>q.bag===x.id);
+    if(xm.pre!=null) lines.push(`${x.k}: pre-melt weight ${f2(xm.pre)} g`+(xp?`, bar ${xp.bar} ${f2(xp.barForBag)} g, melt loss ${f2(xp.loss)} g (${f2(xp.lossPct)}%)`:"")); }
   if(r.note) lines.push("Note: "+r.note);
   for(const l of lines.flatMap(l=>doc.splitTextToSize(l, W-80))){ doc.text(l, 40, y); y+=14; }
   y+=40; if(y>H-50){ doc.addPage(); y=80; }
@@ -1206,6 +1253,7 @@ async function makeTicket(b){
   wrote("Whole bag weight", b.actual!=null ? `${f2(b.actual)} g actual${b.expected!=null?` (exp. ${f2(b.expected)})`:""}` : `${f2(b.expected)} g expected`, y);
   wrote("Stone bag weight", ex.tot.miss ? "" : `about ${f2(Math.max(b.sent-ex.tot.net,0))} g`, y+=34);
   wrote("Stones (carats and count)", "", y+=34);
+  wrote("Other karat gold (g and karat)", "", y+=34);
   wrote("Extra unmeltable items (g, and what)", "", y+=34);
   y += 46; doc.setFontSize(11);
   [["Setter name",40],["Date",250],["Signature",420]].forEach(([t,x])=>{ doc.line(x, y, x+150, y); doc.setFontSize(9); doc.setTextColor(110); doc.text(t, x, y+12); doc.setTextColor(0); });
@@ -1234,6 +1282,7 @@ async function ticketBtn(btn){
 document.addEventListener("click",e=>{
   const tk=e.target.closest(".tktBtn"); if(tk) return ticketBtn(tk);
   const fn=e.target.closest(".finBtn"); if(fn) return finalBtn(fn);
+  const o=e.target.closest(".okBtn"); if(o) return openOther(o.dataset.batch);
   const u=e.target.closest(".umBtn"); if(u) return openUm(u.dataset.batch);
   const l=e.target.closest(".plBtn"); if(l) return packingBtn(l, l.dataset.batch);
   if(e.target.closest("#p2DraftList")) return packingBtn($("p2DraftList"), "");
@@ -1342,8 +1391,8 @@ function scanPick(inputId, selId, transform, after){
     if(o){ $(selId).value=v; after(); } else { $(inputId).placeholder=`${v} is not waiting here`; } });
 }
 scanPick("rScan","rBatch", v=>v.replace(/-(G|ST)$/,""), calcReturn);
-scanPick("pScan","pBag", v=>/-G$/.test(v)?v:v.replace(/-ST$/,"")+"-G", calcPre);
-$("rBatch").onchange=calcReturn; $("rKg").addEventListener("input",calcReturn); $("rActual").addEventListener("input",calcReturn); ["rGold","rStoneG","rUm"].forEach(i=>$(i).addEventListener("input",calcReturn));
+scanPick("pScan","pBag", v=>/-G(-|$)/.test(v)?v:v.replace(/-ST$/,"")+"-G", calcPre);
+$("rBatch").onchange=calcReturn; $("rKg").addEventListener("input",calcReturn); $("rActual").addEventListener("input",calcReturn); ["rGold","rStoneG","rUm","rOk","rOkK"].forEach(i=>$(i).addEventListener("input",calcReturn));
 $("pBag").onchange=calcPre; $("pWeight").addEventListener("input",calcPre);
 $("bBags").addEventListener("change",calcPour); $("bWeight").addEventListener("input",calcPour);
 $("reloadBtn").onclick=()=> load();
