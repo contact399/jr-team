@@ -210,10 +210,11 @@ main{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px))}
       <div class="calc" id="p2Calc"></div>
       <label>Note (optional, e.g. who it's going to)</label><input id="p2Note">
       <button class="btn" id="p2Ship">Close &amp; ship P2</button>
+      <button class="btn ghost" id="p2DraftList">Packing list (before shipping)</button>
       <button class="btn ghost" id="p2Clear">Clear this shipment</button>
       <div id="p2Msg"></div>
     </div>
-    <div class="card"><h2>P2 shipments</h2><div class="tbl"><table id="p2Table"><thead><tr><th>Shipment</th><th>Shipped</th><th>Pieces</th><th>Gross g</th><th>Net g</th><th>Note</th><th>Export</th></tr></thead><tbody></tbody></table></div></div>
+    <div class="card"><h2>P2 shipments</h2><div class="tbl"><table id="p2Table"><thead><tr><th>Shipment</th><th>Export</th><th>Shipped</th><th>Pieces</th><th>Gross g</th><th>Net g</th><th>Note</th></tr></thead><tbody></tbody></table></div></div>
     <div class="card" id="rcCard">
       <div class="step">Recheck</div>
       <h2>Recheck a setter bag, P2 shipment or lot</h2>
@@ -351,7 +352,7 @@ async function load(){
     ]);
     const st = { p2:{}, items:{}, master:new Set(), prescanned:{}, batches:{}, returns:{}, melt:{}, pours:[] };
     for(const r of items){ if(r[0]){ const k=String(r[0]).trim();
-      st.items[k] = {lot:r[5]||"", name:r[4]||"", path:String(r[6]||"").trim().toUpperCase(), state:r[7]||"", metal:r[9]||"", karat:r[10]||"", gross:num(r[11]), net:num(r[12]), src:r[14]||""};
+      st.items[k] = {ord:r[1]||"", lot:r[5]||"", name:r[4]||"", path:String(r[6]||"").trim().toUpperCase(), state:r[7]||"", metal:r[9]||"", karat:r[10]||"", gross:num(r[11]), net:num(r[12]), src:r[14]||""};
       st.items[k].list = st.items[k].lot || st.items[k].src || "(no lot or file)"; } }
     st.uuid={}; for(const r of master){ if(r[0]){ const sl=String(r[0]).trim(); st.master.add(sl); if(r[1]) st.uuid[String(r[1]).trim().toLowerCase()]=sl; } }
     for(const r of scans){ if(r[1]==="PRE-SCAN" && r[3] && /^MATCHED/.test(r[5]||"")) st.prescanned[String(r[3]).trim()] = r[0]; }
@@ -695,7 +696,7 @@ $("p2Ship").onclick = () => guarded("p2Ship","p2Msg", async ()=>{
   rows.push([t, txt(id), "SHIPPED", "", "", "", "", p2draft.skus.length, note]);
   await writeAll([["P2_Shipments", rows], ["Scans", p2draft.skus.map(s=>[t, "P2 SHIP", txt(id), txt(s), txt(id), note])]]);
   const n=p2draft.skus.length; const tt=p2Totals(p2draft.skus);
-  msg("p2Msg","ok",`${esc(id)} closed and shipped: ${n} P2 pieces, ${f2(tt.g)} g gross / ${f2(tt.n)} g net.<br><button class="btn csvBtn" style="margin-top:8px" data-batch="${esc(id)}">Download CSV for ${esc(id)}</button><button class="btn ghost pdfBtn" style="margin-top:8px" data-batch="${esc(id)}">Download PDF for ${esc(id)}</button>`);
+  msg("p2Msg","ok",`${esc(id)} closed and shipped: ${n} P2 pieces, ${f2(tt.g)} g gross / ${f2(tt.n)} g net.<br><button class="btn csvBtn" style="margin-top:8px" data-batch="${esc(id)}">Download CSV for ${esc(id)}</button><button class="btn ghost pdfBtn" style="margin-top:8px" data-batch="${esc(id)}">Download PDF for ${esc(id)}</button><button class="btn ghost plBtn" style="margin-top:8px" data-batch="${esc(id)}">Packing list for ${esc(id)}</button>`);
   { const cb=document.querySelector("#p2Msg .csvBtn"); if(cb) makeCsv(cb); }
   p2draft={id:"",skus:[]}; $("p2Note").value=""; msg("p2ScanMsg","","");
 });
@@ -799,9 +800,9 @@ function renderP2(){
     <span class="k">Net (Unvault)</span><span class="v">${f2(t.n)} g${t.nm?` <span class="flag">(${t.nm} MISSING)</span>`:""}</span>
     <span class="k">Fine gold</span><span class="v">${t.fm?'<span class="flag">MISSING for '+t.fm+'</span>':f2(t.f)+" g"}</span>`;
   if(p2draft.skus.length) h += `<span class="k total">Makeup by lot</span><span class="v total"></span>` + lotMakeup(p2draft.skus);
-  $("p2Calc").innerHTML=h; $("p2Ship").disabled=!p2draft.skus.length;
+  $("p2Calc").innerHTML=h; $("p2Ship").disabled=$("p2DraftList").disabled=!p2draft.skus.length;
   const rows=Object.values(S.p2).filter(x=>x.at).sort((a,b)=>a.id<b.id?1:-1).map(x=>{ const t=p2Totals(x.skus);
-    return `<tr><td><b>${esc(x.id)}</b></td><td>${esc(String(x.at).slice(0,16))}</td><td>${x.skus.length}</td><td>${f2(t.g)}</td><td>${f2(t.n)}</td><td style="text-align:left;white-space:normal">${esc(x.note)}</td><td><div style="display:flex;gap:4px"><button class="btn ghost csvBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px" data-batch="${esc(x.id)}">CSV</button> <button class="btn ghost pdfBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px" data-batch="${esc(x.id)}">PDF</button></div></td></tr>`; });
+    return `<tr><td><b>${esc(x.id)}</b></td><td><div style="display:flex;gap:4px"><button class="btn ghost plBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px;white-space:nowrap" data-batch="${esc(x.id)}">Packing list</button> <button class="btn ghost csvBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px" data-batch="${esc(x.id)}">CSV</button> <button class="btn ghost pdfBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px" data-batch="${esc(x.id)}">PDF</button></div></td><td>${esc(String(x.at).slice(0,16))}</td><td>${x.skus.length}</td><td>${f2(t.g)}</td><td>${f2(t.n)}</td><td style="text-align:left;white-space:normal">${esc(x.note)}</td></tr>`; });
   $("p2Table").querySelector("tbody").innerHTML = rows.join("") || `<tr><td colspan="7" class="muted" style="text-align:left">No P2 shipments yet.</td></tr>`;
   try{ localStorage.setItem("jr_p2_draft", JSON.stringify(p2draft)); }catch(e){}
 }
@@ -902,14 +903,33 @@ $("rcSave").onclick = () => guarded("rcSave","rcMsg", async ()=>{
 const EXP = {};   // batch ID -> server result, so repeat taps don't make another Drive copy
 async function getExport(id){
   if(EXP[id]) return EXP[id];
-  const r = await gs("exportBatchCsv", id);
-  if(r && r.csv) EXP[id] = r;
-  return r;
+  let r=null, why="";
+  try{ r = await Promise.race([gs("exportBatchCsv", id), new Promise((_,no)=>setTimeout(()=>no({message:"the server took over a minute"}), 60000))]); }
+  catch(e){ if(!S.p2[id] || !S.p2[id].skus.length) throw e; why = e && e.message || String(e); }
+  if(r && r.csv) return EXP[id] = r;
+  return S.p2[id] ? p2LocalExport(id, why || "the server sent no file") : r;   // not kept in EXP: the next tap tries the server again
 }
+/* P2 file made on this device from the loaded tracker, for when the server can't make it (no photo links or prices) */
+function p2LocalExport(id, why){
+  const x=S.p2[id], q=v=>{ v=String(v??""); return /[",\r\n]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; };
+  const rows=x.skus.map(s=>{ const it=S.items[s]||{}; return [s, it.ord, it.name||"MISSING", it.path, it.metal, karatLabel(it.karat), it.gross, it.net, it.lot, id, x.at]; });
+  const csv=[["SKU","Order Short ID","Item Name","Path","Metal Type","Karat","Gross Weight","Net Weight","Lot","P2 Shipment ID","Sent At"], ...rows].map(r=>r.map(q).join(",")).join("\r\n");
+  return {name:id+"_P2.csv", csv, pieces:x.skus.length, found:x.skus.filter(s=>S.items[s]).length, local:why};
+}
+let lastFile = null;
 function saveFile(name, blob){
+  try{ lastFile = new File([blob], name, {type:blob.type.split(";")[0]}); }catch(e){ lastFile=null; }
   const u = URL.createObjectURL(blob), a = document.createElement("a");
   a.href = u; a.download = name; a.rel = "noopener"; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(()=>URL.revokeObjectURL(u), 60000);
+}
+/* The home-screen app on a phone can ignore a download, so the message also offers the phone's own Save / Share sheet. */
+function shareBtnHtml(){
+  let ok=false; try{ ok = !!(lastFile && navigator.canShare && navigator.canShare({files:[lastFile]})); }catch(e){}
+  return ok ? '<br><button class="btn ghost" id="shareFile" type="button" style="margin-top:8px">Didn\u2019t save? Save or share the file</button>' : "";
+}
+async function shareLast(){
+  try{ await navigator.share({files:[lastFile]}); }catch(e){ if(!e || e.name!=="AbortError") msg("globalMsg","bad","Couldn\u2019t open the share sheet: "+esc(e&&e.message||e)); }
 }
 function parseCsv(t){
   const rows=[]; let row=[], f="", q=false;
@@ -924,6 +944,7 @@ function parseCsv(t){
 }
 function exportNotes(r){
   let h="";
+  if(r.local) h+=`<br><span class="flag">Made on this device because the server file failed (${esc(r.local)}). It has no photo links or prices.</span>`;
   if(r.missing&&r.missing.length) h+=`<br><span class="flag">${r.missing.length} piece(s) not in a raw lot file in Drive: ${esc(r.missing.slice(0,10).join(", "))}${r.missing.length>10?"…":""}</span>`;
   if(r.noFile&&r.noFile.length) h+=`<br><span class="flag">Raw lot file not found in Drive: ${esc(r.noFile.join(", "))}. Put it in the JR Melt Tracker – PRIVATE folder.</span>`;
   return h;
@@ -934,14 +955,14 @@ async function runExport(btn, label, work){
     const r = await getExport(id);
     if(!r || !r.csv) throw {message:"The server hasn't been updated for downloads yet. Use “Open in Drive” for now."+(r&&r.url?` <a href="${esc(r.url)}" target="_blank" rel="noopener">Open in Drive</a>`:"")};
     const done = await work(id, r);
-    msg("globalMsg", r.missing&&r.missing.length?"warn":"ok", done + exportNotes(r) + `<br><a href="${esc(r.url)}" target="_blank" rel="noopener" class="small">Copy in Drive</a>`);
+    msg("globalMsg", r.local||(r.missing&&r.missing.length)?"warn":"ok", done + exportNotes(r) + shareBtnHtml() + (r.url?`<br><a href="${esc(r.url)}" target="_blank" rel="noopener" class="small">Copy in Drive</a>`:""));
   }catch(e){ msg("globalMsg","bad", e&&e.message&&/server hasn/.test(e.message) ? e.message : errText(e)); }
   finally{ btn.disabled=false; btn.textContent=t; window.scrollTo(0,0); }
 }
 function makeCsv(btn){
   return runExport(btn, "Making CSV…", async (id, r)=>{
     saveFile(r.name, new Blob(["﻿"+r.csv], {type:"text/csv;charset=utf-8"}));
-    return `<b>${esc(r.name)}</b> downloaded: ${r.found} of ${r.pieces} pieces with Unvault's full details and image links.`;
+    return `<b>${esc(r.name)}</b> downloaded: ${r.found} of ${r.pieces} pieces${r.local?"":" with Unvault's full details and image links"}.`;
   });
 }
 
@@ -963,12 +984,12 @@ function makePdf(btn){
     const iSku=col("SKU","Slug"), iOrd=col("Order Short ID","Order ID"), iName=col("Item Name"), iG=col("Gross Weight","Gross (g)"), iN=col("Net Weight","Net (g)"),
           iP=col("Actual Unvault Offer","Item Value"), iSent=col("Sent At"), iK=col("Karat","Metal Karat","Metal Purity","Purity");
     const val=(x,i)=> i>=0 ? String(x[i]??"").trim() : "";
-    let tg=0, tn=0, tp=0; const byK={};
+    let tg=0, tn=0, tp=0, np=0; const byK={};
     const body = rows.map(x=>{
       const sku=val(x,iSku), it=S.items[sku]||{};
       const g=num(val(x,iG)) ?? it.gross, n=num(val(x,iN)) ?? it.net, p=num(val(x,iP));
       const kt=karatLabel(val(x,iK)||it.karat);
-      if(g!=null) tg+=g; if(n!=null) tn+=n; if(p!=null) tp+=p;
+      if(g!=null) tg+=g; if(n!=null) tn+=n; if(p!=null){ tp+=p; np++; }
       const b=byK[kt||"Not given"]||(byK[kt||"Not given"]={pcs:0,g:0,n:0}); b.pcs++; if(g!=null) b.g+=g; if(n!=null) b.n+=n;
       return [val(x,iName)||it.name||"", sku, val(x,iOrd), it.path||"", kt, g==null?"":f2(g), n==null?"":f2(n), p==null?"":"$"+f2(p)];
     });
@@ -980,7 +1001,7 @@ function makePdf(btn){
     doc.text(`${isP2?"P2 shipment":"Setter bag"} ${id}${sent?"  ·  sent "+sent.slice(0,16):""}  ·  ${body.length} pieces`, 40, 58);
     doc.autoTable({
       startY: 72, head: [["Name","SKU","Order ID","Path","Karat","Gross (g)","Net (g)","Price"]], body,
-      foot: [["Total","","","","",f2(tg),f2(tn),"$"+f2(tp)]], showFoot:"lastPage",
+      foot: [["Total","","","","",f2(tg),f2(tn),np?"$"+f2(tp):""]], showFoot:"lastPage",
       styles:{fontSize:8.5, cellPadding:4, overflow:"linebreak"},
       headStyles:{fillColor:[31,56,100]}, footStyles:{fillColor:[246,236,212], textColor:20, fontStyle:"bold"},
       columnStyles:{0:{cellWidth:220}, 4:{halign:"center"}},
@@ -997,9 +1018,42 @@ function makePdf(btn){
     });
     const name = r.name.replace(/\.csv$/i, "") + ".pdf";
     saveFile(name, doc.output("blob"));
-    return `<b>${esc(name)}</b> downloaded: ${body.length} pieces · ${f2(tg)} g gross · ${f2(tn)} g net · $${f2(tp)}.`;
+    return `<b>${esc(name)}</b> downloaded: ${body.length} pieces · ${f2(tg)} g gross · ${f2(tn)} g net${np?` · $${f2(tp)}`:""}.`;
   });
 }
+/* P2 packing list (PDF): made from the loaded tracker, no server call. No prices and no customer names. */
+async function makePacking(id){
+  const draft=!id, x=draft ? {id:p2draft.id, skus:p2draft.skus, at:"", note:$("p2Note").value.trim()} : S.p2[id];
+  if(!x || !x.skus.length) throw {message:"No pieces in this shipment. Tap Refresh and try again."};
+  await loadPdfLib();
+  const { jsPDF } = window.jspdf, doc = new jsPDF({unit:"pt", format:"letter"}), W=doc.internal.pageSize.getWidth(), H=doc.internal.pageSize.getHeight();
+  const t=p2Totals(x.skus), byK={};
+  const body=x.skus.map((s,i)=>{ const it=S.items[s]||{}, k=karatLabel(it.karat)||"Not given", b=byK[k]||(byK[k]={c:0,g:0,n:0}); b.c++; b.g+=it.gross||0; b.n+=it.net||0;
+    return [i+1, s, it.name||"MISSING", it.metal||"", k, it.gross==null?"MISSING":f2(it.gross), it.net==null?"MISSING":f2(it.net)]; });
+  doc.setFont(undefined,"bold"); doc.setFontSize(16); doc.text("Jupiter Rain, Inc.", 40, 44); doc.text("PACKING LIST", W-40, 44, {align:"right"});
+  doc.setFont(undefined,"normal"); doc.setFontSize(10.5);
+  doc.text(`P2 shipment ${x.id}  ·  ${draft?"DRAFT, not shipped yet":"shipped "+String(x.at).slice(0,16)}  ·  ${x.skus.length} pieces`, 40, 64);
+  if(x.note) doc.text(doc.splitTextToSize("Note: "+x.note, W-80).slice(0,2), 40, 79);
+  const right=a=>d=>{ if(d.column.index>=a) d.cell.styles.halign="right"; };
+  doc.autoTable({ startY:x.note?106:78, head:[["#","SKU","Description","Metal","Karat","Gross (g)","Net (g)"]], body,
+    foot:[["","","Total: "+x.skus.length+" pieces","","",f2(t.g)+(t.gm?` (${t.gm} missing)`:""),f2(t.n)+(t.nm?` (${t.nm} missing)`:"")]], showFoot:"lastPage",
+    styles:{fontSize:8.5, cellPadding:3.5, overflow:"linebreak"}, headStyles:{fillColor:[31,56,100]}, footStyles:{fillColor:[246,236,212], textColor:20, fontStyle:"bold"},
+    columnStyles:{2:{cellWidth:230}}, margin:{left:40,right:40,bottom:40}, didParseCell:right(5) });
+  doc.autoTable({ startY:doc.lastAutoTable.finalY+16, head:[["By karat","Pieces","Gross (g)","Net (g)"]], pageBreak:"avoid",
+    body:Object.keys(byK).sort((a,b)=>(karat(b)??-1)-(karat(a)??-1)).map(k=>[k, byK[k].c, f2(byK[k].g), f2(byK[k].n)]),
+    styles:{fontSize:9, cellPadding:3.5}, headStyles:{fillColor:[31,56,100]}, tableWidth:320, margin:{left:40,bottom:40}, didParseCell:right(1) });
+  const n=doc.internal.getNumberOfPages();
+  for(let i=1;i<=n;i++){ doc.setPage(i); doc.setFontSize(8); doc.setTextColor(120); doc.text(`${x.id} · page ${i} of ${n}`, W-40, H-20, {align:"right"}); }
+  const name=`${x.id}_packing-list${draft?"_draft":""}.pdf`;
+  saveFile(name, doc.output("blob"));
+  msg("globalMsg", t.gm||t.nm?"warn":"ok", `<b>${esc(name)}</b> downloaded: ${x.skus.length} pieces · ${f2(t.g)} g gross · ${f2(t.n)} g net.`+shareBtnHtml());
+}
+async function packingBtn(btn, id){
+  const t=btn.textContent; btn.disabled=true; btn.textContent="Making list…";
+  try{ await makePacking(id); }catch(e){ msg("globalMsg","bad","Packing list wasn\u2019t made: "+esc(e&&e.message||e)); }
+  finally{ btn.disabled=false; btn.textContent=t; window.scrollTo(0,0); }
+}
+
 /* ---------- Actual weight given to the setter (added or changed after the bag is closed) ---------- */
 let awId = "";
 function renderAw(){
@@ -1084,6 +1138,9 @@ async function ticketBtn(btn){
 }
 document.addEventListener("click",e=>{
   const tk=e.target.closest(".tktBtn"); if(tk) return ticketBtn(tk);
+  const l=e.target.closest(".plBtn"); if(l) return packingBtn(l, l.dataset.batch);
+  if(e.target.closest("#p2DraftList")) return packingBtn($("p2DraftList"), "");
+  if(e.target.closest("#shareFile")) return shareLast();
   const c=e.target.closest(".csvBtn"); if(c) return makeCsv(c);
   const p=e.target.closest(".pdfBtn"); if(p) return makePdf(p);
 });
