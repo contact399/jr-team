@@ -1070,10 +1070,10 @@ function makePdf(btn){
     return `<b>${esc(name)}</b> downloaded: ${body.length} pieces · ${f2(tg)} g gross · ${f2(tn)} g net${np?` · $${f2(tp)}`:""}.`;
   });
 }
-/* P2 packing list (PDF or CSV), laid out like Karan's own P2-0002 sheet: SKU, purity, gross, net, amt, item, totals.
-   Tapping Packing list opens a small panel with an optional buy offer %, which changes the amounts only.
-   Clients see this list: weights are always the actual ones, and the % and the full amount show in the app only, never in the file or its name.
-   Amount = Unvault's offer for the piece (same as Price on the PDF export), read from the server file. No customer names. */
+/* P2 lists (PDF or CSV), laid out like Karan's own P2-0002 sheet: SKU, purity, gross, net, amt, item, totals.
+   Tapping Packing list opens a panel that makes: one list at the original price, one at Karan's price (a % of the original), or one without prices.
+   Clients see these: weights are always the actual ones, no customer names, and the % and original total never show in the list at Karan's price.
+   Original price = Unvault's offer for the piece (same as Price on the PDF export), read from the server file. */
 let plId = null, plBusy = false;   // null = closed, "" = the shipment being scanned
 function plShip(){ return plId==="" ? {id:p2draft.id, skus:p2draft.skus, at:"", note:$("p2Note").value.trim(), draft:true} : S.p2[plId]; }
 /* ".6", "0.6", "60" and "60%" all mean 60%. Blank = 100%. null = not usable. */
@@ -1088,58 +1088,66 @@ function openPl(id, box){
   plId=id; $("plBox")?.remove();
   const x=plShip(); if(!x || !x.skus.length){ plId=null; return msg("globalMsg","bad","No pieces in this shipment."), window.scrollTo(0,0); }
   const d=document.createElement("div"); d.id="plBox"; d.className="msg warn"; d.style.cssText="color:var(--ink);margin:0 0 12px";
-  d.innerHTML=`<b>Packing list · ${esc(x.id)}</b> <span class="muted">· ${x.skus.length} pieces</span>
-    ${x.draft ? '<div class="small muted" style="margin-top:8px">Amounts and the buy offer % can be added once the shipment is closed.</div>' : '<label for="plPct">Buy offer % (e.g. .6 or 60; blank = full amount)</label><input id="plPct" inputmode="decimal" autocomplete="off" placeholder="100%"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="plAmt" checked style="width:auto;margin:0"> Show amounts</label><div class="small muted" style="margin-top:6px">The % changes the amounts. It is not printed on the list, and the weights stay actual.</div>'}
+  const row=(kind,title,sub)=>`<div style="border-top:1px solid var(--line,#ddd);margin-top:12px;padding-top:10px"><b>${title}</b>${sub}
+    <div class="row"><button class="btn plGo" type="button" data-kind="${kind}" data-csv="">Make PDF</button><button class="btn ghost plGo" type="button" data-kind="${kind}" data-csv="1">Make CSV</button></div></div>`;
+  d.innerHTML=`<b>Lists for ${esc(x.id)}</b> <span class="muted">· ${x.skus.length} pieces · ${f2(p2Totals(x.skus).n)} g net</span>
     <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="plNet" checked style="width:auto;margin:0"> Show net weight</label>
-    <div class="calc" id="plCalc"></div>
-    <div class="row"><button class="btn" id="plMake" type="button">Make PDF</button><button class="btn" id="plCsv" type="button">Make CSV</button></div>
+    ${x.draft ? '<div class="small muted" style="margin-top:8px">Price lists can be made once the shipment is closed.</div>' :
+      row("full","1 · Original price list",'<div class="calc" id="plFull"></div>') +
+      row("offer","2 · Your price list",'<label for="plPct">Your price as a % of the original (.6 or 60 = they see 60% of the price)</label><input id="plPct" inputmode="decimal" autocomplete="off" placeholder="e.g. .6"><div class="calc" id="plOffer"></div>')}
+    ${row("none","List without prices","")}
     <button class="btn ghost" id="plClose" type="button">Close</button><div id="plMsg"></div>`;
   box.prepend(d);
-  const pct=()=>$("plAmt")?.checked ? pctOf($("plPct").value) : 1;   // no amounts on the list: nothing for the % to change
-  const calc=()=>{ const p=pct();
-    if($("plPct")) $("plPct").disabled=!$("plAmt").checked;
-    $("plMake").disabled = $("plCsv").disabled = plBusy || p==null;
-    $("plCalc").innerHTML = `<span class="k">Net weight</span><span class="v">${f2(p2Totals(x.skus).n)} g</span>` + (p==null ? `<span class="k flag">Enter a % from 0 to 100</span><span class="v"></span>` : ""); };
-  if($("plPct")){ $("plPct").oninput=calc; $("plAmt").onchange=calc; } calc();
-  $("plClose").onclick=()=>{ plId=null; d.remove(); };
-  const make=csv=>async e=>{
-    const b=e.currentTarget, t=b.textContent, p=pct(); if(p==null) return;
-    const o={p, amt:!!$("plAmt")?.checked, net:$("plNet").checked, csv};
-    plBusy=true; calc(); b.textContent="Making list…"; msg("plMsg","","");
-    let out; try{ out=await makePacking(x, o); }catch(err){ out=["bad","Packing list wasn\u2019t made: "+esc(err&&err.message||err)]; }
-    plBusy=false; b.textContent=t; if($("plBox")){ msg("plMsg", ...out); if(d.isConnected) calc(); else $("plPct")?.oninput?.(); }
-  };
-  $("plMake").onclick=make(false); $("plCsv").onclick=make(true);
+  let amts=null, why="";   // prices, once the server has sent them
+  const el=q=>d.querySelector(q), pct=()=>{ const v=el("#plPct")?.value.trim(); return v ? pctOf(v) : null; };
+  const calc=()=>{ const p=pct(), typed=!!el("#plPct")?.value.trim();
+    d.querySelectorAll(".plGo").forEach(b=>{ const k=b.dataset.kind; b.disabled = plBusy || (k!=="none" && !amts) || (k==="offer" && (p==null || p===1)); });
+    if(x.draft) return;
+    const wait = why ? `<span class="k flag">${esc(why)}</span><span class="v"></span>` : '<span class="k">Reading prices…</span><span class="v"></span>', full=amts&&p2Sum(x.skus,amts,1);
+    el("#plFull").innerHTML = full ? `<span class="k">Original total</span><span class="v">$${f2(full.sum)}</span>`+(full.miss?`<span class="k flag">${full.miss} piece(s) have no price</span><span class="v"></span>`:"") : wait;
+    el("#plOffer").innerHTML = !full ? "" : !typed ? '<span class="k">Type your % to see the total</span><span class="v"></span>' : p==null ? '<span class="k flag">Enter a % from 0 to 100</span><span class="v"></span>'
+      : p===1 ? '<span class="k flag">That is the full original price</span><span class="v"></span>'
+      : `<span class="k">Original total</span><span class="v">$${f2(full.sum)}</span><span class="k">Your price is ${pctTxt(p)} of it (${pctTxt(1-p)} off)</span><span class="v total">$${f2(p2Sum(x.skus,amts,p).sum)}</span>`; };
+  if(el("#plPct")) el("#plPct").oninput=calc;
+  calc();
+  if(!x.draft) p2Amounts(x.id).then(a=>{ amts=a; }, e=>{ why="Prices couldn\u2019t be read: "+(e&&e.message||e); }).then(()=>{ if(d.isConnected) calc(); });
+  el("#plClose").onclick=()=>{ plId=null; d.remove(); };
+  d.querySelectorAll(".plGo").forEach(b=>b.onclick=async ()=>{
+    const t=b.textContent, k=b.dataset.kind, p=k==="offer"?pct():1; if(p==null) return;
+    plBusy=true; calc(); b.textContent="Making list…"; el("#plMsg").innerHTML="";
+    let out; try{ out=await makePacking(x, {kind:k, p, amts:k==="none"?null:amts, net:el("#plNet").checked, csv:!!b.dataset.csv}); }catch(err){ out=["bad","The list wasn\u2019t made: "+esc(err&&err.message||err)]; }
+    plBusy=false; b.textContent=t; if(d.isConnected){ calc(); msg("plMsg", ...out); } else $("plPct")?.oninput?.();
+  });
   d.scrollIntoView({behavior:"smooth",block:"center"});
 }
 async function p2Amounts(id){
   const r=await getExport(id);
-  if(!r || !r.csv || r.local) throw {message:`the amounts couldn\u2019t be read from the server${r&&r.local?` (${r.local})`:""}. Try again, or untick Show amounts.`};
+  if(!r || !r.csv || r.local) throw {message:`${r&&r.local||"the server sent no file"}. Close this and try again. The list without prices still works.`};
   const rows=parseCsv(r.csv), h=(rows.shift()||[]).map(c=>c.replace(/^\ufeff/,"")), iS=h.indexOf("SKU")>=0?h.indexOf("SKU"):h.indexOf("Slug"), iO=h.indexOf("Actual Unvault Offer"), iV=h.indexOf("Item Value"), o={};
   const iK=h.indexOf("Purity/Karat");
   for(const x of rows) if(x[iS]) o[x[iS].trim()] = {a:(iO>=0?num(x[iO]):null) ?? (iV>=0?num(x[iV]):null), k:iK>=0?x[iK].trim():""};
   return o;
 }
-async function makePacking(x, {p, amt, net, csv}){
-  const amts = amt ? await p2Amounts(x.id) : null;
-  const t=p2Totals(x.skus), usd=n=>"$"+f2(n), nf=csv ? (v=>r2(v).toFixed(2)) : f2, w=v=>v==null?"MISSING":nf(v), mis=n=>n?` (${n} missing)`:"";
-  let full=0, offer=0, am=0;   // offer adds up the rounded lines, so the printed total matches them
+/* Total at p of the original price. Each line is rounded first, so the printed total adds up. */
+function p2Sum(skus, amts, p){ let sum=0, miss=0; for(const s of skus){ const a=amts[s]?.a; if(a==null) miss++; else sum+=r2(a*p); } return {sum:r2(sum), miss}; }
+async function makePacking(x, {kind, p, amts, net, csv}){
+  const t=p2Totals(x.skus), nf=csv ? (v=>r2(v).toFixed(2)) : f2, w=v=>v==null?"MISSING":nf(v), mis=n=>n?` (${n} missing)`:"";   // plain numbers in the CSV
+  const tot=amts ? p2Sum(x.skus, amts, p) : {sum:0, miss:0}, am=tot.miss;
   const cols=(sku,kt,g,nw,a,item)=>[sku,kt,g].concat(net?[nw]:[], amts?[a]:[], [item]);
-  const body=x.skus.map(s=>{ const it=S.items[s]||{}, o=amts&&amts[s]||{}, a=o.a==null?null:r2(o.a*p);
-    if(amts){ if(a==null) am++; else { full+=o.a; offer+=a; } }
-    return cols(s, o.k||karatLabel(it.karat).toLowerCase(), w(it.gross), w(it.net), w(a), it.name||"MISSING"); });
-  const head=cols("SKU","Purity/Karat","Gross Weight","Net Weight","Amt","Item"), foot=cols("Total","",nf(t.g)+mis(t.gm),nf(t.n)+mis(t.nm),nf(offer)+mis(am),"");
-  const name=`${x.id}_packing-list${x.draft?"_draft":""}.${csv?"csv":"pdf"}`;
+  const body=x.skus.map(s=>{ const it=S.items[s]||{}, o=amts&&amts[s]||{};
+    return cols(s, o.k||karatLabel(it.karat).toLowerCase(), w(it.gross), w(it.net), w(o.a==null?null:r2(o.a*p)), it.name||"MISSING"); });
+  const head=cols("SKU","Purity/Karat","Gross Weight","Net Weight","Amt","Item"), foot=cols("Total","",nf(t.g)+mis(t.gm),nf(t.n)+mis(t.nm),nf(tot.sum)+mis(am),"");
+  const name=`${x.id}_${kind==="full"?"original-price-list":kind==="offer"?"price-list":"packing-list"}${x.draft?"_draft":""}.${csv?"csv":"pdf"}`;
   if(csv){
     const q=v=>{ v=String(v); return /[",\r\n]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; };
     saveFile(name, new Blob(["\ufeff"+[head, ...body, foot].map(r=>r.map(q).join(",")).join("\r\n")], {type:"text/csv;charset=utf-8"}));
-  } else await packingPdf(x, name, head, body, foot);
-  return [t.gm||(net&&t.nm)||am?"warn":"ok", `<b>${esc(name)}</b> downloaded: ${x.skus.length} pieces · ${net?f2(t.n)+" g net":"net weight left off"}${amts?` · ${usd(offer)}`:""}${amts&&p<1?`<br><span class="muted">Your ${pctTxt(p)} offer on ${usd(full)}. The % isn\u2019t on the list.</span>`:""}${am?`<br><span class="flag">${am} piece(s) have no amount.</span>`:""}`+shareBtnHtml()];
+  } else await packingPdf(x, name, amts?"Price list":"Packing list", head, body, foot);
+  return [t.gm||(net&&t.nm)||am?"warn":"ok", `<b>${esc(name)}</b> downloaded: ${x.skus.length} pieces · ${net?f2(t.n)+" g net":"net weight left off"}${amts?` · $${f2(tot.sum)} total`:""}${kind==="offer"?`<br><span class="muted">At ${pctTxt(p)} of the original. The % and the original total aren\u2019t on the list.</span>`:kind==="full"?`<br><span class="muted">This one has the original prices.</span>`:""}${am?`<br><span class="flag">${am} piece(s) have no amount.</span>`:""}`+shareBtnHtml()];
 }
-async function packingPdf(x, name, head, body, foot){
+async function packingPdf(x, name, title, head, body, foot){
   await loadPdfLib();
   const { jsPDF } = window.jspdf, doc = new jsPDF({unit:"pt", format:"letter"}), W=doc.internal.pageSize.getWidth(), H=doc.internal.pageSize.getHeight();
-  doc.setFont(undefined,"bold"); doc.setFontSize(13); doc.text(`Jupiter Rain, Inc.  ·  Packing list ${x.id}`, 40, 42);
+  doc.setFont(undefined,"bold"); doc.setFontSize(13); doc.text(`Jupiter Rain, Inc.  ·  ${title} ${x.id}`, 40, 42);
   doc.setFont(undefined,"normal"); doc.setFontSize(10);
   doc.text(`${x.draft?"DRAFT, not shipped yet  ·  ":""}${x.skus.length} pieces`, 40, 58);
   const lastNum=head.length-2;   // numbers sit between Purity/Karat and Item
