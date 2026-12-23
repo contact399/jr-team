@@ -220,7 +220,7 @@ main{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px))}
       <button class="btn ghost" id="p2Clear">Clear this shipment</button>
       <div id="p2Msg"></div>
     </div>
-    <div class="card"><h2>P2 shipments</h2><div class="tbl"><table id="p2Table"><thead><tr><th>Shipment</th><th>Export</th><th>Shipped</th><th>Pieces</th><th>Gross g</th><th>Net g</th><th>Note</th></tr></thead><tbody></tbody></table></div></div>
+    <div class="card"><h2>P2 shipments</h2><p class="small muted" style="margin:0 0 8px">Unvault CSV and Unvault PDF always show the full Unvault price. For your % use Price lists.</p><div class="tbl"><table id="p2Table"><thead><tr><th>Shipment</th><th>Export</th><th>Shipped</th><th>Pieces</th><th>Gross g</th><th>Net g</th><th>Note</th></tr></thead><tbody></tbody></table></div></div>
     <div class="card" id="rcCard">
       <div class="step">Recheck</div>
       <h2>Recheck a setter bag, P2 shipment or lot</h2>
@@ -857,7 +857,7 @@ function renderP2(){
   if(p2draft.skus.length) h += `<span class="k total">Makeup by lot</span><span class="v total"></span>` + lotMakeup(p2draft.skus);
   $("p2Calc").innerHTML=h; $("p2Ship").disabled=$("p2DraftList").disabled=!p2draft.skus.length;
   const rows=Object.values(S.p2).filter(x=>x.at).sort((a,b)=>a.id<b.id?1:-1).map(x=>{ const t=p2Totals(x.skus);
-    return `<tr><td><b>${esc(x.id)}</b></td><td><div style="display:flex;gap:4px"><button class="btn ghost plBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px;white-space:nowrap" data-batch="${esc(x.id)}">Price lists</button> <button class="btn ghost csvBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px" data-batch="${esc(x.id)}">CSV</button> <button class="btn ghost pdfBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px" data-batch="${esc(x.id)}">PDF</button></div></td><td>${esc(String(x.at).slice(0,16))}</td><td>${x.skus.length}</td><td>${f2(t.g)}</td><td>${f2(t.n)}</td><td style="text-align:left;white-space:normal">${esc(x.note)}</td></tr>`; });
+    return `<tr><td><b>${esc(x.id)}</b></td><td><div style="display:flex;gap:4px"><button class="btn ghost plBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px;white-space:nowrap" data-batch="${esc(x.id)}">Price lists</button> <button class="btn ghost csvBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px" data-batch="${esc(x.id)}">Unvault CSV</button> <button class="btn ghost pdfBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px" data-batch="${esc(x.id)}">Unvault PDF</button></div></td><td>${esc(String(x.at).slice(0,16))}</td><td>${x.skus.length}</td><td>${f2(t.g)}</td><td>${f2(t.n)}</td><td style="text-align:left;white-space:normal">${esc(x.note)}</td></tr>`; });
   $("p2Table").querySelector("tbody").innerHTML = rows.join("") || `<tr><td colspan="7" class="muted" style="text-align:left">No P2 shipments yet.</td></tr>`;
   const pick=$("plPick"), cur=pick.value;   // saved shipments, newest first; ones closed with no pieces are left out
   pick.innerHTML = '<option value="">Choose a shipment</option>' + Object.values(S.p2).filter(x=>x.at&&x.skus.length).sort((a,b)=>a.id<b.id?1:-1)
@@ -1105,7 +1105,7 @@ function openPl(id, box){
   d.innerHTML=`<b>Lists for ${esc(x.id)}</b> <span class="muted">· ${x.skus.length} pieces · ${f2(p2Totals(x.skus).n)} g net</span>
     <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="plNet" checked style="width:auto;margin:0"> Show net weight</label>
     ${x.draft ? '<div class="small muted" style="margin-top:8px">Price lists can be made once the shipment is closed.</div>' :
-      row("full","1 · Original price list",'<div class="calc" id="plFull"></div>') +
+      row("full","1 · Original price list (full price)",'<div class="calc" id="plFull"></div>') +
       row("offer","2 · Your price list",'<label for="plPct">Your price as a % of the original (.6 or 60 = they see 60% of the price)</label><input id="plPct" inputmode="decimal" autocomplete="off" placeholder="e.g. .6"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="plOw" style="width:auto;margin:0"> Add an Offer weight column</label><div class="small muted" style="margin-top:4px">Net weight at your %, shown next to the actual net weight. The client could work out your % from it.</div><div class="calc" id="plOffer"></div>')}
     ${row("none","List without prices","")}
     <button class="btn ghost" id="plClose" type="button">Close</button><div id="plMsg"></div>`;
