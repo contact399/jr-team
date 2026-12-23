@@ -1150,20 +1150,21 @@ async function makePacking(x, {kind, p, amts, net, ow, csv}){
   const cols=(sku,kt,g,nw,o,a,item)=>[sku,kt,g].concat(net?[nw]:[], ow?[o]:[], amts?[a]:[], [item]);
   const body=x.skus.map(s=>{ const it=S.items[s]||{}, o=amts&&amts[s]||{};
     return cols(s, o.k||karatLabel(it.karat).toLowerCase(), w(it.gross), w(it.net), w(it.net==null?null:r2(it.net*p)), w(o.a==null?null:r2(o.a*p)), it.name||"MISSING"); });
-  const head=cols("SKU","Purity/Karat","Gross Weight","Net Weight","Offer Weight","Amt","Item"), foot=cols("Total","",nf(t.g)+mis(t.gm),nf(t.n)+mis(t.nm),nf(ow?p2OfferWt(x.skus,p):0)+mis(t.nm),nf(tot.sum)+mis(am),"");
+  const head=cols("SKU","Purity/Karat","Gross Weight","Est. Net Weight","Offer Weight","Amt","Item"), foot=cols("Total","",nf(t.g)+mis(t.gm),nf(t.n)+mis(t.nm),nf(ow?p2OfferWt(x.skus,p):0)+mis(t.nm),nf(tot.sum)+mis(am),"");
   const name=`${x.id}_${kind==="full"?"original-price-list":kind==="offer"?"price-list":"packing-list"}${x.draft?"_draft":""}.${csv?"csv":"pdf"}`;
   if(csv){
     const q=v=>{ v=String(v); return /[",\r\n]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; };
-    saveFile(name, new Blob(["\ufeff"+[head, ...body, foot].map(r=>r.map(q).join(",")).join("\r\n")], {type:"text/csv;charset=utf-8"}));
+    saveFile(name, new Blob(["\ufeff"+[head, ...body, foot, [], [EST_NOTE]].map(r=>r.map(q).join(",")).join("\r\n")], {type:"text/csv;charset=utf-8"}));
   } else await packingPdf(x, name, amts?"Price list":"Packing list", head, body, foot);
   return [t.gm||(net&&t.nm)||am?"warn":"ok", `<b>${esc(name)}</b> downloaded: ${x.skus.length} pieces · ${net?f2(t.n)+" g net":"net weight left off"}${ow?` · ${f2(p2OfferWt(x.skus,p))} g offer weight`:""}${amts?` · $${f2(tot.sum)} total`:""}${kind==="offer"?`<br><span class="muted">At ${pctTxt(p)} of the original. The % and the original total aren\u2019t on the list${ow?", but the client can work out the % from the two weights":""}.</span>`:kind==="full"?`<br><span class="muted">This one has the original prices.</span>`:""}${am?`<br><span class="flag">${am} piece(s) have no amount.</span>`:""}`+shareBtnHtml()];
 }
+const EST_NOTE = "All weights are estimates.";   // Karan, Dec 23: this is old jewelry, so the lists say so
 async function packingPdf(x, name, title, head, body, foot){
   await loadPdfLib();
   const { jsPDF } = window.jspdf, doc = new jsPDF({unit:"pt", format:"letter"}), W=doc.internal.pageSize.getWidth(), H=doc.internal.pageSize.getHeight();
   doc.setFont(undefined,"bold"); doc.setFontSize(13); doc.text(`Jupiter Rain, Inc.  ·  ${title} ${x.id}`, 40, 42);
   doc.setFont(undefined,"normal"); doc.setFontSize(10);
-  doc.text(`${x.draft?"DRAFT, not shipped yet  ·  ":""}${x.skus.length} pieces`, 40, 58);
+  doc.text(`${x.draft?"DRAFT, not shipped yet  ·  ":""}${x.skus.length} pieces  ·  ${EST_NOTE}`, 40, 58);
   const lastNum=head.length-2;   // numbers sit between Purity/Karat and Item
   doc.autoTable({ startY:72, theme:"plain", head:[head], body,
     foot:[foot], showFoot:"lastPage",
