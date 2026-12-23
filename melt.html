@@ -80,6 +80,13 @@
   .bar i.over{background:var(--bad)}
   .kt{margin-top:12px} .kt td,.kt th{padding:6px 4px}
   .kt tr.tot td{font-weight:700;border-top:2px solid var(--line)}
+  .p2rRow{display:grid;grid-template-columns:auto 1fr 120px;align-items:center;gap:2px 10px;padding:8px 0;border-bottom:1px solid var(--line);margin:0}
+  .p2rRow label{display:block;margin:0;color:var(--ink);font-size:14px} .p2rRow input[type=checkbox]{width:20px;height:20px;margin:0} .p2rRow .of{padding:8px;text-align:right}
+  .p2rSplit{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px}
+  .cmp td,.cmp th{padding:8px 4px}
+  #p2rForm,#p2rRec{scroll-margin-top:120px}
+  #v-p2res h2 .pill{font-family:"Public Sans",system-ui,sans-serif;vertical-align:2px} #p2rMsg .msg{margin:0 0 12px}
+  .linkBtn{border:0;background:none;padding:6px 0;font:inherit;font-weight:700;color:var(--navy);text-decoration:underline;cursor:pointer}
   .kgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
 
 /* Phone-friendly */
@@ -107,6 +114,7 @@ main{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px))}
   <button data-v="prescan">0 · Pre-scan</button>
   <button data-v="send">1 · Send</button>
   <button data-v="p2ship">P2 Ship</button>
+  <button data-v="p2res">P2 Results</button>
   <button data-v="return">2 · Return</button>
   <button data-v="premelt">3 · Pre-melt</button>
   <button data-v="pour">4 · Post-melt</button>
@@ -236,6 +244,26 @@ main{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px))}
         <button class="btn ghost" id="rcClear" type="button">Start over</button>
       </div>
       <div id="rcMsg"></div>
+    </div>
+  </section>
+
+  <!-- P2 RESULTS -->
+  <section id="v-p2res" class="hidden">
+    <div class="stats" style="grid-template-columns:repeat(3,1fr)">
+      <div class="stat"><div class="n" id="p2rA">–</div><div class="l">Need shipping details</div></div>
+      <div class="stat"><div class="n" id="p2rB">–</div><div class="l">Waiting for result</div></div>
+      <div class="stat"><div class="n" id="p2rC">–</div><div class="l">Result in</div></div>
+    </div>
+    <div id="p2rMsg"></div>
+    <div id="p2rForm"></div>
+    <div id="p2rRec"></div>
+    <div class="card">
+      <h2>P2 shipments and melt results</h2>
+      <div class="row"><button class="btn" id="p2rShip" type="button" style="margin-top:0">Ship one or more</button><button class="btn" id="p2rAdd" type="button" style="margin-top:0">Add a melt result</button></div>
+      <p class="small muted" style="margin:12px 0 8px">One record per JR-P2 number. Tap a number to open it.</p>
+      <div class="tbl"><table id="p2rTable"><thead><tr><th>Shipment</th><th style="text-align:left">Status</th><th>Sent</th><th>Pieces</th><th>Est. net g</th><th>After melt g</th><th>Difference</th><th>Paid</th></tr></thead><tbody></tbody></table></div>
+      <div id="p2rComb"></div>
+      <button class="btn ghost" id="p2rCsv" type="button">Download all results (CSV)</button>
     </div>
   </section>
 
@@ -397,7 +425,8 @@ async function load(){
       b.sent = b.actual!=null ? b.actual : b.sent;   // setter loss uses the actual weight when there is one
     }
     st.p2={}; for(const r of p2){ const id=r[1]; if(!id) continue; const x=st.p2[id] ||= {id, skus:[], at:"", count:0, note:""};
-      if(r[2]==="ITEM IN") x.skus.push(String(r[3]||"").trim()); if(r[2]==="SHIPPED"){ x.at=r[0]; x.count=num(r[7])||0; x.note=r[8]||""; } }
+      if(r[2]==="ITEM IN") x.skus.push(String(r[3]||"").trim()); if(r[2]==="SHIPPED"){ x.at=r[0]; x.count=num(r[7])||0; x.note=r[8]||""; }
+      if(r[2]==="SENT OUT"||r[2]==="MELT RESULT"){ try{ const d=JSON.parse(r[8]); x[r[2]==="SENT OUT"?"out":"res"] = d.g ? d : null; }catch(e){} } }   // latest one counts; earlier ones stay as history
     for(const r of sr){ if(r[1]) st.returns[r[1]] = {at:r[0], meltBag:r[2], gold:num(r[3]), stoneBag:r[4], stoneG:num(r[5]), ct:num(r[6]), n:num(r[7]), sent:num(r[8]), loss:num(r[9]), lossPct:num(r[10]), note:r[11]||"",
       kg:Object.fromEntries(KG.map((k,i)=>[k, num(r[12+i])]).filter(([,v])=>v!=null))}; }
     for(const r of mb){
@@ -440,7 +469,7 @@ function nextId(prefix, existing, pad){
 
 /* ---------- Render ---------- */
 function refocus(){ const v=document.querySelector("#nav button.on")?.dataset.v; const f={prescan:"qSku",send:"sSku",p2ship:"p2Sku",return:"rScan",premelt:"pScan"}[v]; if(f && document.activeElement?.tagName!=="INPUT" && document.activeElement?.tagName!=="SELECT") $(f).focus(); }
-function renderAll(){ setTimeout(refocus,0); renderP2(); renderRecheck(); renderOverview(); renderLots(); renderPrescan(); renderSend(); renderReturn(); renderPre(); renderPour(); }
+function renderAll(){ setTimeout(refocus,0); renderP2(); renderP2r(); renderRecheck(); renderOverview(); renderLots(); renderPrescan(); renderSend(); renderReturn(); renderPre(); renderPour(); }
 
 function renderOverview(){
   const ids = Object.keys(S.batches).sort().reverse();
@@ -880,6 +909,167 @@ function addP2(raw){
   msg("p2ScanMsg","ok",`Added ${esc(s)}${it.lot?` · lot ${esc(it.lot)}`:""} · ${it.gross!=null?f2(it.gross)+" g":"gross MISSING"}`);
   renderP2();
 }
+
+/* ---------- P2 Results: what was sent to the refiner and what came back ----------
+   Saved as extra rows in P2_Shipments, one per JR-P2 number, details as JSON in the Note column:
+     SENT OUT    {g, date, to, track, note, offer}
+     MELT RESULT {g, date, w, pur, fine, paid, split:[{k,w,pur}], link, note}
+   g ties together the shipments that were sent (or melted) together. A result for several shipments is for all of them: it is never divided between them.
+   Rows are never edited: the latest one counts, and {"cleared":true} takes a shipment out of its group. */
+let p2rOpen=null, p2rF=null;   // open record; open form {kind:"out"|"res", g, base, split}
+const p2rAll = () => Object.values(S.p2).filter(x=>x.at&&x.skus.length).sort((a,b)=>a.id<b.id?1:-1);
+const p2rGroup = (kind,g) => g ? p2rAll().filter(x=>x[kind]&&x[kind].g===g).reverse() : [];
+const p2rBase = (kind,g) => JSON.stringify(p2rGroup(kind,g).map(x=>[x.id,x[kind]]));
+const p2rState = x => x.res ? ["Result in","p-poured"] : x.out ? ["Waiting for result","p-setter"] : ["Needs shipping details","p-pre"];
+const p2rDay = d => { const m=String(d||"").match(/^(\d{4})-(\d\d)-(\d\d)/); return m ? `${"Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[m[2]-1]} ${+m[3]}, ${m[1]}` : "–"; };
+const p2rSign = (n,after) => n==null||isNaN(n) ? "–" : (r2(n)<0?"−":r2(n)>0?"+":"")+f2(Math.abs(n))+after;
+const p2rPct = (a,b) => a==null||!b ? "–" : p2rSign((a-b)/b*100,"%");
+const p2rNum = v => { const t=String(v||"").replace(/[$,\s]/g,""); return !t ? null : /^(\d+\.?\d*|\.\d+)$/.test(t) ? +t : NaN; };   // blank = null, not a number = NaN
+const p2rPur = v => { const n=p2rNum(String(v||"").replace("%","")); return n==null||isNaN(n) ? n : n<=0||n>1000 ? NaN : n<=1 ? n*100 : n<=100 ? n : n/10; };   // 58.5, .585 and 585 all mean 58.5%
+/* Estimate for one or more shipments. Offer only when every one has it. */
+function p2rEst(list){
+  const t=p2Totals(list.flatMap(x=>x.skus)), offers=list.map(x=>x.out?x.out.offer:null);
+  return {pcs:list.reduce((n,x)=>n+x.skus.length,0), n:t.nm?null:r2(t.n), f:t.fm?null:r2(t.f), pur:t.nm||t.fm||!t.n?null:t.f/t.n*100, offer:offers.some(o=>o==null)?null:r2(offers.reduce((a,b)=>a+b,0))};
+}
+function renderP2r(){
+  const all=p2rAll(), c=[0,0,0];
+  $("p2rTable").querySelector("tbody").innerHTML = all.map(x=>{ c[x.res?2:x.out?1:0]++;
+    const [l,cls]=p2rState(x), e=p2rEst([x]), r=x.res, many=r&&p2rGroup("res",r.g).length>1, tog='<span class="muted">together ↓</span>';
+    return `<tr><td><button class="linkBtn p2rOpen" type="button" data-id="${esc(x.id)}">${esc(x.id)}</button></td><td style="text-align:left"><span class="pill ${cls}">${l}</span></td><td>${x.out?p2rDay(x.out.date).slice(0,-6):"–"}</td><td>${e.pcs}</td><td>${f2(e.n)}</td>
+      <td>${many?tog:r?f2(r.w):"–"}</td><td>${many?tog:r?p2rPct(r.w,e.n):"–"}</td><td>${many?tog:r&&r.paid!=null?"$"+f2(r.paid):"–"}</td></tr>`; }).join("") || `<tr><td colspan="8" class="muted" style="text-align:left">No P2 shipments yet.</td></tr>`;
+  $("p2rA").textContent=c[0]; $("p2rB").textContent=c[1]; $("p2rC").textContent=c[2];
+  $("p2rShip").disabled=!c[0]; $("p2rAdd").disabled=!c[1]; $("p2rCsv").disabled=!all.length;
+  const comb=[...new Set(all.filter(x=>x.res).map(x=>x.res.g))].map(g=>p2rGroup("res",g)).filter(l=>l.length>1);
+  $("p2rComb").innerHTML = comb.length ? `<h2 style="margin-top:16px">Melted together</h2><div class="tbl"><table><thead><tr><th>Shipments</th><th>Est. net g</th><th>After melt g</th><th>Difference</th><th>Paid</th></tr></thead><tbody>${comb.map(l=>{ const e=p2rEst(l), r=l[0].res;
+    return `<tr><td style="white-space:normal">${l.map(x=>esc(x.id)).join(", ")}</td><td>${f2(e.n)}</td><td>${f2(r.w)}</td><td>${p2rPct(r.w,e.n)}</td><td>${r.paid!=null?"$"+f2(r.paid):"–"}</td></tr>`; }).join("")}</tbody></table></div>` : "";
+  renderP2rRec();
+}
+function renderP2rRec(){
+  const x=p2rOpen&&S.p2[p2rOpen]; if(!x){ $("p2rRec").innerHTML=""; return; }
+  const [l,cls]=p2rState(x), o=x.out, r=x.res, kv=a=>`<div class="calc">${a.filter(v=>v[1]).map(([k,v])=>`<span class="k">${k}</span><span class="v" style="overflow-wrap:anywhere">${v}</span>`).join("")}</div>`;
+  const list=r?p2rGroup("res",r.g):[x], e=p2rEst(list), e1=p2rEst([x]), others=(k,g)=>p2rGroup(k,g).filter(y=>y!==x).map(y=>esc(y.id)).join(", ");
+  const line=(n,a,b,d)=>`<tr><td>${n}</td><td>${a}</td><td><b>${b}</b></td><td>${d}</td></tr>`, g=v=>v==null?"–":f2(v)+" g", p=v=>v==null?"–":f2(v)+"%", m=v=>v==null?"–":"$"+f2(v);
+  $("p2rRec").innerHTML=`<div class="card"><div class="step">P2 record</div><h2>${esc(x.id)} <span class="pill ${cls}">${l}</span></h2>
+    ${r&&list.length>1?`<div class="msg warn">Melted together with ${others("res",r.g)}. The figures below are for all ${list.length} shipments, not just this one.</div>`:""}
+    ${r?`<div class="tbl"><table class="cmp"><thead><tr><th></th><th>Estimate</th><th>Actual</th><th>Difference</th></tr></thead><tbody>${line("Net weight",g(e.n),g(r.w),p2rPct(r.w,e.n))}${line("Purity",p(e.pur),p(r.pur),r.pur==null||e.pur==null?"–":p2rSign(r.pur-e.pur," pts"))}${line("Fine gold",g(e.f),g(r.fine),p2rPct(r.fine,e.f))}${line("Money",m(e.offer),m(r.paid),p2rPct(r.paid,e.offer))}</tbody></table></div><div class="small muted" style="margin-top:6px">Money compares your offer with what they paid.</div>`:""}
+    <div class="step" style="margin-top:16px">1 · Shipped</div>
+    ${o?kv([["Sent",p2rDay(o.date)],["To",esc(o.to)],["Tracking",esc(o.track)],["Shipped with",others("out",o.g)],["Pieces",e1.pcs],["Est. net weight",g(e1.n)],["Your offer",o.offer==null?"":m(o.offer)],["Note",esc(o.note)]]):`<div class="muted">${e1.pcs} pieces · ${g(e1.n)} est. net. No shipping details yet.</div>`}
+    <button class="btn ${o?"ghost":""} p2rEdit" type="button" data-kind="out">${o?"Edit shipping details":"Ship this one, alone or with others"}</button>
+    ${o?`<div class="step" style="margin-top:16px">2 · Melt result</div>
+    ${r?kv([["Melted",p2rDay(r.date)],["Weight after melt",g(r.w)],...(r.split||[]).map(k=>[`&nbsp;&nbsp;${esc(k.k)}`,`${f2(k.w)} g${k.pur==null?"":" · "+f2(k.pur)+"%"}`]),["Purity",r.pur==null?"":p(r.pur)],["Fine gold",r.fine==null?"":g(r.fine)],["Paid",r.paid==null?"":m(r.paid)],["Their report",/^https?:\/\//i.test(r.link||"")?`<a href="${esc(r.link)}" target="_blank" rel="noopener">Open</a>`:""],["Note",esc(r.note)]]):'<div class="muted">Waiting for their result.</div>'}
+    <button class="btn ${r?"ghost":""} p2rEdit" type="button" data-kind="res">${r?"Edit result":"Add the melt result"}</button>`:""}
+    <button class="btn ghost" id="p2rClose" type="button">Close</button></div>`;
+}
+/* One form for both steps: tick the shipments it covers, enter the details once. */
+function openP2rForm(kind, id){
+  const cur=id&&S.p2[id][kind], g=cur?cur.g:now().replace(/\D/g,"")+"-"+Math.random().toString(36).slice(2,6), d=cur||{}, inGroup=x=>x[kind]&&x[kind].g===g;
+  const cand=p2rAll().filter(x=>inGroup(x) || (kind==="out" ? !x.out : x.out&&!x.res));
+  p2rF={kind, g, base:cur?p2rBase(kind,g):null, split:(d.split||[]).length>0};
+  const val=v=>v==null?"":esc(v), out=kind==="out", today=now().slice(0,10);
+  $("p2rForm").innerHTML=`<div class="card" style="border-color:var(--gold)"><div class="step">${out?"1 · Shipped":"2 · Melt result"}</div>
+    <h2>${out?"Ship P2 shipments":"Melt result"}</h2>
+    <div class="small muted">${out?"Tick every JR-P2 number going out in this package. You enter the details once and each number keeps its own record.":"Tick the JR-P2 number this result is for. If they melted several together and gave one result, tick them all."}</div>
+    <button class="linkBtn" id="p2rTick" type="button">Tick all</button>
+    <div style="max-height:320px;overflow-y:auto">${cand.map(x=>{ const e=p2rEst([x]), lock=out&&x.res; return `<div class="p2rRow"><input type="checkbox" id="pk-${esc(x.id)}" value="${esc(x.id)}" ${inGroup(x)||x.id===id?"checked":""} ${lock?"disabled":""}><label for="pk-${esc(x.id)}"><b>${esc(x.id)}</b><div class="small muted">${e.pcs} pcs · ${f2(e.n)} g est. net${lock?" · result in":out||!x.out?"":" · sent "+p2rDay(x.out.date).slice(0,-6)}</div></label>${out?`<input class="of" inputmode="decimal" autocomplete="off" placeholder="Offer $" aria-label="Your offer for ${esc(x.id)}" value="${x.out&&x.out.offer!=null?x.out.offer.toFixed(2):""}">`:"<span></span>"}</div>`; }).join("")}</div>
+    <div class="calc" id="p2rCalc"></div>
+    ${out?`<label for="p2rPctIn">Fill in the offers from your % (optional, .6 or 60 = 60% of Unvault's price)</label><div style="display:flex;gap:8px"><input id="p2rPctIn" inputmode="decimal" autocomplete="off" placeholder="e.g. .6"><button class="btn ghost" id="p2rFill" type="button" style="margin:0;width:auto;padding:0 16px;white-space:nowrap">Fill in offers</button></div><div id="p2rFillMsg"></div>
+    <div class="row"><div><label for="p2rDate">Date sent</label><input id="p2rDate" type="date" value="${esc(d.date||today)}"></div><div><label for="p2rTo">Sent to</label><input id="p2rTo" autocomplete="off" value="${val(d.to)}"></div></div>
+    <label for="p2rTrack">Tracking number (optional)</label><input id="p2rTrack" autocomplete="off" value="${val(d.track)}">`
+    :`<div class="row"><div><label for="p2rDate">Melt date</label><input id="p2rDate" type="date" value="${esc(d.date||today)}"></div><div><label for="p2rPaid">Amount paid ($, optional)</label><input id="p2rPaid" inputmode="decimal" autocomplete="off" value="${val(d.paid)}"></div></div>
+    <div class="row" id="p2rOne"><div><label for="p2rW">Weight after melt (g)</label><input id="p2rW" inputmode="decimal" autocomplete="off" value="${val(d.w)}"></div><div><label for="p2rP">Purity (%, optional)</label><input id="p2rP" inputmode="decimal" autocomplete="off" placeholder="e.g. 54.1" value="${val(d.pur)}"></div></div>
+    <div id="p2rSplits"><div id="p2rLines"></div><button class="linkBtn" id="p2rMore" type="button">Add another karat</button></div>
+    <button class="linkBtn" id="p2rSplitBtn" type="button"></button>
+    <div class="calc" id="p2rFine"></div>
+    <label for="p2rLink">Link to their report (optional, e.g. from Google Drive)</label><input id="p2rLink" type="url" autocomplete="off" placeholder="https://" value="${val(d.link)}">`}
+    <label for="p2rNote">Note (optional)</label><input id="p2rNote" autocomplete="off" value="${val(d.note)}">
+    <button class="btn" id="p2rSave" type="button">${out?"Save shipment":"Save result"}</button><button class="btn ghost" id="p2rCancel" type="button">Cancel</button><div id="p2rFormMsg"></div></div>`;
+  if(!out) ((d.split||[]).length?d.split:[{},{}]).forEach(addP2rLine);
+  msg("p2rMsg","",""); calcP2r(); $("p2rForm").scrollIntoView({behavior:"smooth",block:"start"});
+}
+function addP2rLine(k){ const q=v=>v==null?"":esc(v), d=document.createElement("div"); d.className="p2rSplit";
+  d.innerHTML=`<input placeholder="Karat, e.g. 14K" aria-label="Karat" autocomplete="off" value="${q(k.k)}"><input inputmode="decimal" placeholder="Weight g" aria-label="Weight after melt, grams" autocomplete="off" value="${q(k.w)}"><input inputmode="decimal" placeholder="Purity %" aria-label="Purity, percent" autocomplete="off" value="${q(k.pur)}">`; $("p2rLines").append(d); }
+const p2rPicked = () => [...$("p2rForm").querySelectorAll(".p2rRow input:checked")].map(b=>S.p2[b.value]).filter(Boolean);
+/* The typed result: {w, pur, fine, split} or {err} */
+function p2rTyped(){
+  if(!p2rF.split){ const w=p2rNum($("p2rW").value), pur=p2rPur($("p2rP").value);
+    if(!w) return {err:"Enter the weight after melt in grams."}; if(Number.isNaN(pur)) return {err:"Enter the purity as a percentage, e.g. 54.1."};
+    return {w, pur, fine:pur==null?null:r2(w*pur/100)}; }
+  const rows=[...$("p2rLines").children].map(d=>[...d.children].map(i=>i.value.trim())).filter(v=>v.some(Boolean));
+  if(!rows.length) return {err:"Enter at least one karat."};
+  const split=rows.map(([k,w,q])=>({k:karatLabel(k), w:p2rNum(w), pur:p2rPur(q)}));
+  if(split.some(x=>!x.k||!x.w)) return {err:"Each karat line needs a karat and a weight in grams."}; if(split.some(x=>Number.isNaN(x.pur))) return {err:"Enter each purity as a percentage, e.g. 58.5."};
+  const w=r2(split.reduce((n,x)=>n+x.w,0)), f=split.some(x=>x.pur==null)?null:split.reduce((n,x)=>n+x.w*x.pur/100,0);
+  return {w, fine:f==null?null:r2(f), pur:f==null?null:r2(f/w*100), split};
+}
+function calcP2r(){
+  if(!p2rF) return; const list=p2rPicked(), e=p2rEst(list), out=p2rF.kind==="out";
+  let h=`<span class="k">Ticked</span><span class="v">${list.length} shipment${list.length===1?"":"s"} · ${e.pcs} pieces</span><span class="k">Est. net weight</span><span class="v">${list.length?f2(e.n):"0.00"} g</span>`;
+  if(out){ let sum=0,any=false; $("p2rForm").querySelectorAll(".p2rRow").forEach(r=>{ const on=r.querySelector("[type=checkbox]").checked, i=r.querySelector(".of"); i.style.visibility=on?"":"hidden"; const v=p2rNum(i.value); if(on&&v){ sum+=v; any=true; } });
+    if(any) h+=`<span class="k">Your offer, total</span><span class="v">$${f2(sum)}</span>`; }
+  $("p2rCalc").innerHTML=h; $("p2rSave").disabled=!list.length;
+  if(out) return;
+  $("p2rOne").classList.toggle("hidden",p2rF.split); $("p2rSplits").classList.toggle("hidden",!p2rF.split); $("p2rSplitBtn").textContent=p2rF.split?"Use one weight instead":"Split by karat (optional)";
+  const t=p2rTyped(); let r="";
+  if(!t.err && list.length){ if(p2rF.split) r+=`<span class="k">Total after melt</span><span class="v">${f2(t.w)} g</span>`;
+    r+=`<span class="k">Weight against estimate</span><span class="v">${p2rPct(t.w,e.n)}</span>`;
+    if(t.fine!=null) r+=`<span class="k">Fine gold (estimate ${f2(e.f)} g)</span><span class="v">${f2(t.fine)} g</span>`;
+    if((e.n&&Math.abs(t.w-e.n)/e.n>.15)||(t.pur!=null&&e.pur!=null&&Math.abs(t.pur-e.pur)>10)) r+=`<span class="k flag">That is far from the estimate (${f2(e.n)} g at ${f2(e.pur)}%). Check the numbers and the ticked shipments.</span><span class="v"></span>`; }
+  $("p2rFine").innerHTML=r;
+}
+async function fillP2rOffers(){
+  const p=pctOf($("p2rPctIn").value), list=p2rPicked(), f=p2rF, b=$("p2rFill"), bad=[];
+  if(p==null||!$("p2rPctIn").value.trim()) return msg("p2rFillMsg","bad","Enter a % from 0 to 100.");
+  if(!list.length) return msg("p2rFillMsg","bad","Tick the shipments first.");
+  b.disabled=true;
+  for(const [i,x] of list.entries()){ msg("p2rFillMsg","warn",`Reading prices: ${i+1} of ${list.length}…`);
+    let why=""; try{ const s=p2Sum(x.skus, await p2Amounts(x.id), p); if(s.miss) why=`${s.miss} piece(s) have no price`; else if(p2rF===f){ const c=$("pk-"+x.id); if(c) c.parentNode.querySelector(".of").value=s.sum.toFixed(2); } }catch(e){ why="prices couldn’t be read"; }
+    if(p2rF!==f) return; if(why) bad.push(`${x.id}: ${why}`); }
+  b.disabled=false; calcP2r();
+  msg("p2rFillMsg", bad.length?"warn":"ok", bad.length?`Not filled in: ${esc(bad.join("; "))}. You can type those yourself.`:`Offers filled in at ${pctTxt(p)}.`);
+}
+async function saveP2r(){
+  const f=p2rF, out=f.kind==="out", ids=p2rPicked().map(x=>x.id), v=i=>$(i).value.trim(), no=t=>msg("p2rFormMsg","bad",t);
+  const d={g:f.g, date:v("p2rDate"), note:v("p2rNote")}, offers={};
+  if(!ids.length) return no("Tick at least one shipment."); if(!d.date) return no(out?"Enter the date sent.":"Enter the melt date.");
+  if(out){ d.to=v("p2rTo"); d.track=v("p2rTrack"); if(!d.to) return no("Enter who it was sent to.");
+    for(const id of ids){ const n=p2rNum($("pk-"+id).parentNode.querySelector(".of").value); if(Number.isNaN(n)) return no(`The offer for ${esc(id)} isn’t a number.`); offers[id]=n; } }
+  else { const t=p2rTyped(), paid=p2rNum(v("p2rPaid")); if(t.err) return no(t.err); if(Number.isNaN(paid)) return no("The amount paid isn’t a number.");
+    d.link=v("p2rLink"); if(d.link && !/^https?:\/\//i.test(d.link)) return no("The report link should start with https://"); Object.assign(d,t,{paid}); }
+  msg("p2rFormMsg","",""); let ok=false;
+  await guarded("p2rSave","p2rFormMsg", async ()=>{
+    if(!await load()) throw {message:"Couldn’t read the sheet, so nothing was saved."};
+    const had=p2rGroup(f.kind,f.g).map(x=>x.id);
+    if(f.base==null && had.length) throw {message:"This was already saved. Tap Cancel to see it."};
+    if(f.base!=null && p2rBase(f.kind,f.g)!==f.base) throw {message:"Someone changed this record while it was open. Tap Cancel and open it again."};
+    for(const id of ids){ const x=S.p2[id], c=x&&x[f.kind]; if(!x || (c&&c.g!==f.g) || (!out&&!x.out)) throw {message:`${id} was changed while this was open. Tap Cancel and try again.`}; }
+    const t=now(), ev=out?"SENT OUT":"MELT RESULT", row=(id,o)=>[t, txt(id), ev, "", "", "", "", "", JSON.stringify(o)];
+    await writeAll([["P2_Shipments", ids.map(id=>row(id, out?{...d, offer:offers[id]}:d)).concat(had.filter(id=>!ids.includes(id)).map(id=>row(id,{cleared:true})))]]);
+    ok=true;
+  });
+  if(!ok){ if($("p2rSave")) $("p2rSave").disabled=false; return; }
+  closeP2rForm(); p2rOpen = ids.length===1 ? ids[0] : null; renderP2rRec();
+  msg("p2rMsg","ok",`${out?"Shipped":"Result saved for"} ${ids.map(esc).join(", ")}${out?` to ${esc(d.to)}`:""}.`); $("p2rMsg").scrollIntoView({behavior:"smooth",block:"center"});
+}
+function closeP2rForm(){ p2rF=null; $("p2rForm").innerHTML=""; }
+/* One line per melt, so totals add up: shipments melted together share a line. */
+function p2rCsvFile(){
+  const seen=new Set(), n=v=>v==null||isNaN(v)?"":r2(v).toFixed(2), uniq=a=>[...new Set(a.filter(Boolean))].join("; "), rows=[];
+  for(const x of p2rAll().reverse()){ const r=x.res; if(r){ if(seen.has(r.g)) continue; seen.add(r.g); }
+    const l=r?p2rGroup("res",r.g):[x], e=p2rEst(l), o=l.map(y=>y.out||{}), q=r||{};
+    rows.push([l.map(y=>y.id).join(" + "), p2rState(x)[0], uniq(o.map(y=>y.date)), uniq(o.map(y=>y.to)), uniq(o.map(y=>y.track)), e.pcs, n(e.n), n(q.w), r&&e.n!=null?n(q.w-e.n):"", n(e.pur), n(q.pur), n(e.f), n(q.fine), n(e.offer), n(q.paid), q.paid!=null&&e.offer!=null?n(q.paid-e.offer):"", q.date||"", (q.split||[]).map(k=>`${k.k} ${n(k.w)} g${k.pur==null?"":" "+n(k.pur)+"%"}`).join("; "), q.link||"", uniq([...o.map(y=>y.note), q.note])]); }
+  const c=v=>{ v=String(v); return /[",\r\n]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; };
+  const head=["P2 Shipment","Status","Sent","Sent To","Tracking","Pieces","Est. Net (g)","After Melt (g)","Weight Difference (g)","Est. Purity %","Purity %","Est. Fine Gold (g)","Fine Gold (g)","Offer ($)","Paid ($)","Paid minus Offer ($)","Melt Date","Karat Split","Report","Notes"];
+  saveFile(`P2-results_${now().slice(0,10)}.csv`, new Blob(["\ufeff"+[head,...rows].map(r=>r.map(c).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}));
+  msg("p2rMsg","ok","Results downloaded. Shipments melted together share one line."+shareBtnHtml()); $("p2rMsg").scrollIntoView({block:"center"});
+}
+$("v-p2res").addEventListener("click",e=>{
+  const b=e.target.closest("button"); if(!b) return;
+  if(b.classList.contains("p2rOpen")){ p2rOpen=b.dataset.id; closeP2rForm(); msg("p2rMsg","",""); renderP2rRec(); return $("p2rRec").scrollIntoView({behavior:"smooth",block:"start"}); }
+  if(b.classList.contains("p2rEdit")) return openP2rForm(b.dataset.kind, p2rOpen);
+  const on={p2rShip:()=>openP2rForm("out"), p2rAdd:()=>openP2rForm("res"), p2rCsv:p2rCsvFile, p2rClose:()=>{ p2rOpen=null; renderP2rRec(); }, p2rCancel:closeP2rForm, p2rSave:saveP2r, p2rFill:fillP2rOffers,
+    p2rTick:()=>{ $("p2rForm").querySelectorAll(".p2rRow [type=checkbox]:not(:disabled)").forEach(c=>c.checked=true); calcP2r(); }, p2rMore:()=>addP2rLine({}), p2rSplitBtn:()=>{ p2rF.split=!p2rF.split; calcP2r(); }}[b.id]; if(on) on();
+});
+$("p2rForm").addEventListener("input",calcP2r);
 
 /* ---------- Recheck: scan what is physically in a shipped P2 bag or setter bag and compare ---------- */
 let rc = { id: "", scans: [] };
