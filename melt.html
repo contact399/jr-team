@@ -198,6 +198,12 @@ main{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px))}
 
   <!-- P2 SHIP -->
   <section id="v-p2ship" class="hidden">
+    <div class="card" id="plCard">
+      <h2>Price lists for saved shipments</h2>
+      <label for="plPick">Pick a saved P2 shipment to get its original price list or yours</label>
+      <select id="plPick"></select>
+      <div id="plTop" style="margin-top:12px"></div>
+    </div>
     <div class="card">
       <div class="step">P2 shipment · no bag weight needed</div>
       <h2>Ship P2 pieces</h2>
@@ -738,7 +744,7 @@ $("p2Ship").onclick = () => guarded("p2Ship","p2Msg", async ()=>{
   rows.push([t, txt(id), "SHIPPED", "", "", "", "", p2draft.skus.length, note]);
   await writeAll([["P2_Shipments", rows], ["Scans", p2draft.skus.map(s=>[t, "P2 SHIP", txt(id), txt(s), txt(id), note])]]);
   const n=p2draft.skus.length; const tt=p2Totals(p2draft.skus);
-  msg("p2Msg","ok",`${esc(id)} closed and shipped: ${n} P2 pieces, ${f2(tt.g)} g gross / ${f2(tt.n)} g net.<br><button class="btn csvBtn" style="margin-top:8px" data-batch="${esc(id)}">Download CSV for ${esc(id)}</button><button class="btn ghost pdfBtn" style="margin-top:8px" data-batch="${esc(id)}">Download PDF for ${esc(id)}</button><button class="btn ghost plBtn" style="margin-top:8px" data-batch="${esc(id)}">Packing list for ${esc(id)}</button>`);
+  msg("p2Msg","ok",`${esc(id)} closed and shipped: ${n} P2 pieces, ${f2(tt.g)} g gross / ${f2(tt.n)} g net.<br><button class="btn csvBtn" style="margin-top:8px" data-batch="${esc(id)}">Download CSV for ${esc(id)}</button><button class="btn ghost pdfBtn" style="margin-top:8px" data-batch="${esc(id)}">Download PDF for ${esc(id)}</button><button class="btn ghost plBtn" style="margin-top:8px" data-batch="${esc(id)}">Price lists for ${esc(id)}</button>`);
   { const cb=document.querySelector("#p2Msg .csvBtn"); if(cb) makeCsv(cb); }
   p2draft={id:"",skus:[]}; $("p2Note").value=""; msg("p2ScanMsg","","");
 });
@@ -851,10 +857,15 @@ function renderP2(){
   if(p2draft.skus.length) h += `<span class="k total">Makeup by lot</span><span class="v total"></span>` + lotMakeup(p2draft.skus);
   $("p2Calc").innerHTML=h; $("p2Ship").disabled=$("p2DraftList").disabled=!p2draft.skus.length;
   const rows=Object.values(S.p2).filter(x=>x.at).sort((a,b)=>a.id<b.id?1:-1).map(x=>{ const t=p2Totals(x.skus);
-    return `<tr><td><b>${esc(x.id)}</b></td><td><div style="display:flex;gap:4px"><button class="btn ghost plBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px;white-space:nowrap" data-batch="${esc(x.id)}">Packing list</button> <button class="btn ghost csvBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px" data-batch="${esc(x.id)}">CSV</button> <button class="btn ghost pdfBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px" data-batch="${esc(x.id)}">PDF</button></div></td><td>${esc(String(x.at).slice(0,16))}</td><td>${x.skus.length}</td><td>${f2(t.g)}</td><td>${f2(t.n)}</td><td style="text-align:left;white-space:normal">${esc(x.note)}</td></tr>`; });
+    return `<tr><td><b>${esc(x.id)}</b></td><td><div style="display:flex;gap:4px"><button class="btn ghost plBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px;white-space:nowrap" data-batch="${esc(x.id)}">Price lists</button> <button class="btn ghost csvBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px" data-batch="${esc(x.id)}">CSV</button> <button class="btn ghost pdfBtn" style="margin:0;padding:6px 10px;width:auto;font-size:12px" data-batch="${esc(x.id)}">PDF</button></div></td><td>${esc(String(x.at).slice(0,16))}</td><td>${x.skus.length}</td><td>${f2(t.g)}</td><td>${f2(t.n)}</td><td style="text-align:left;white-space:normal">${esc(x.note)}</td></tr>`; });
   $("p2Table").querySelector("tbody").innerHTML = rows.join("") || `<tr><td colspan="7" class="muted" style="text-align:left">No P2 shipments yet.</td></tr>`;
+  const pick=$("plPick"), cur=pick.value;   // saved shipments, newest first; ones closed with no pieces are left out
+  pick.innerHTML = '<option value="">Choose a shipment</option>' + Object.values(S.p2).filter(x=>x.at&&x.skus.length).sort((a,b)=>a.id<b.id?1:-1)
+    .map(x=>`<option value="${esc(x.id)}">${esc(x.id)} · ${esc(String(x.at).slice(0,10))} · ${x.skus.length} pcs</option>`).join("");
+  pick.value=cur; if(pick.selectedIndex<0) pick.value="";
   try{ localStorage.setItem("jr_p2_draft", JSON.stringify(p2draft)); }catch(e){}
 }
+$("plPick").onchange=()=>{ const id=$("plPick").value; if(id) openPl(id, $("plTop")); else { plId=null; $("plBox")?.remove(); } };
 function addP2(raw){
   const s=String(raw||"").trim(); if(!s) return;
   const it=S.items[s];
@@ -1071,7 +1082,7 @@ function makePdf(btn){
   });
 }
 /* P2 lists (PDF or CSV), laid out like Karan's own P2-0002 sheet: SKU, purity, gross, net, amt, item, totals.
-   Tapping Packing list opens a panel that makes: one list at the original price, one at Karan's price (a % of the original), or one without prices.
+   Picking a saved shipment at the top of P2 Ship, or tapping Price lists on its row, opens a panel that makes: one list at the original price, one at Karan's price (a % of the original), or one without prices.
    Clients see these: weights are always the actual ones, no customer names, and the % and original total never show in the list at Karan's price.
    Original price = Unvault's offer for the piece (same as Price on the PDF export), read from the server file. */
 let plId = null, plBusy = false;   // null = closed, "" = the shipment being scanned
@@ -1085,7 +1096,7 @@ function pctOf(v){
 }
 const pctTxt = p => (Math.round(p*10000)/100)+"%";
 function openPl(id, box){
-  plId=id; $("plBox")?.remove();
+  plId=id; $("plBox")?.remove(); if(box!==$("plTop")) $("plPick").value="";
   const x=plShip(); if(!x || !x.skus.length){ plId=null; return msg("globalMsg","bad","No pieces in this shipment."), window.scrollTo(0,0); }
   const d=document.createElement("div"); d.id="plBox"; d.className="msg warn"; d.style.cssText="color:var(--ink);margin:0 0 12px";
   const row=(kind,title,sub)=>`<div style="border-top:1px solid var(--line,#ddd);margin-top:12px;padding-top:10px"><b>${title}</b>${sub}
@@ -1111,7 +1122,7 @@ function openPl(id, box){
   if(el("#plPct")) el("#plPct").oninput=calc;
   calc();
   if(!x.draft) p2Amounts(x.id).then(a=>{ amts=a; }, e=>{ why="Prices couldn\u2019t be read: "+(e&&e.message||e); }).then(()=>{ if(d.isConnected) calc(); });
-  el("#plClose").onclick=()=>{ plId=null; d.remove(); };
+  el("#plClose").onclick=()=>{ plId=null; d.remove(); $("plPick").value=""; };
   d.querySelectorAll(".plGo").forEach(b=>b.onclick=async ()=>{
     const t=b.textContent, k=b.dataset.kind, p=k==="offer"?pct():1; if(p==null) return;
     plBusy=true; calc(); b.textContent="Making list…"; el("#plMsg").innerHTML="";
