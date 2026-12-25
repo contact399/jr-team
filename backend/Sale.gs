@@ -23,7 +23,7 @@ var MOD_SALE = (function () {
   var COLS = ['id', 'order', 'added', 'source', 'name', 'metal', 'karat', 'gross', 'net', 'stones', 'itemValue', 'offer', 'price',
               'status', 'title', 'post', 'photos', 'postedAt', 'postedBy', 'emailedAt', 'soldAt', 'soldTo', 'soldPrice', 'note', 'updated',
               'link', 'path', 'category', 'thumb', 'photo', 'slug', 'videos', 'desc', 'gallery', 'sortAt', 'po', 'dealer', 'photoReq', 'photoReqAt', 'selPath', 'orderBy', 'orderAt', 'orderNote'];
-  // status: new | pick | live | sold | pass   ("Unsold – decide" = live and past the 3-day mark)
+  // status: hold (new, not shown to clients until Karan releases it) | new | pick | live | sold | pass   ("Unsold – decide" = live and past the 3-day mark)
 
   // Own lock (user lock = this API's account), so W&W Sale never waits behind Tasks, Bins, Melt etc.
   function lock_(fn) {
@@ -515,8 +515,45 @@ var MOD_SALE = (function () {
   function pick(id, on) {
     return lock_(function () {
       var r = find_(id); if (r.status === 'live' || r.status === 'sold') throw new Error('That piece is already posted.');
+      if (on !== 'pass') holdCheck_(r);
       r.status = on === 'pass' ? 'pass' : on ? 'pick' : 'new'; write_(r); return pub_(r);
     });
+  }
+  /** Hidden new pieces reach clients only when Karan says so. */
+  function holdCheck_(r) { if (r.status === 'hold' && !karan_()) throw new Error('This piece is still hidden from clients. Only Karan can show it.'); }
+  /** Karan: show hidden new pieces to clients. ids = [] means all of them. */
+  function release(ids) {
+    if (!karan_()) throw new Error('Only Karan can show hidden pieces to clients.');
+    var want = null, n = 0; if (Array.isArray(ids) && ids.length) { want = {}; ids.forEach(function (i) { want[String(i)] = 1; }); }
+    lock_(function () {
+      var rows = rows_(); rows.forEach(function (r) { if (r.status === 'hold' && (!want || want[String(r.id)])) { r.status = 'new'; n++; } });
+      if (n) items_().getRange(2, COLS.indexOf('status') + 1, rows.length, 1).setValues(rows.map(function (r) { return [r.status || '']; }));
+    });
+    var b = boot(); b.msg = n + ' piece' + (n === 1 ? '' : 's') + ' now shown to clients.'; return b;
+  }
+  /** New pieces from Unvault's "to sort" and "in progress" exports. Added hidden from clients (status hold), at the usual price
+   *  (Actual Unvault Offer + 10%). Pieces already on the list are left exactly as they are. "Completed" pieces are not added. */
+  function addHidden(text, fileName) {
+    var t = parseCsv_(text), H = (t[0] || []).map(function (h) { return String(h).trim().toLowerCase(); });
+    function col(r, name) { var i = H.indexOf(name); return i < 0 ? '' : String(r[i] == null ? '' : r[i]).trim(); }
+    if (['slug', 'item name', 'distribution stage'].some(function (c) { return H.indexOf(c) < 0; })) throw new Error('That file has no Slug, Item Name and Distribution Stage columns.');
+    var add = [];
+    lock_(function () {
+      var have = {}, noSlug = {};
+      rows_().forEach(function (r) { have[String(r.id)] = 1; if (r.slug) have[String(r.slug)] = 1; else noSlug[String(r.order).toUpperCase() + '|' + String(r.name).trim().toLowerCase()] = 1; });
+      t.slice(1).forEach(function (r) {
+        var id = col(r, 'slug'), st = col(r, 'distribution stage'), name = labFix_(col(r, 'item name'));
+        if (!id || have[id] || !name || !/^(to sort|in progress)$/i.test(st) || noSlug[col(r, 'order short id').toUpperCase() + '|' + name.toLowerCase()]) return;
+        have[id] = 1; var stones = [];
+        for (var s = 1; s <= 6; s++) { var ty = col(r, 'stone ' + s + ' type'), ct = col(r, 'stone ' + s + ' total carat'); if (ty) stones.push([col(r, 'stone ' + s + ' origin'), ty].filter(String).join(' ') + (ct ? ' ' + ct + ' ct' : '')); }
+        var iv = num_(col(r, 'item value')), of = num_(col(r, 'actual unvault offer')), ph = col(r, 'item photo');
+        var o = { id: id, slug: id, order: col(r, 'order short id'), added: now_(), source: 'New: ' + txt_(fileName, 80), name: name, metal: col(r, 'metal type'), karat: col(r, 'purity/karat'), gross: col(r, 'gross weight'), net: col(r, 'net weight'),
+                  stones: stones.join('; '), itemValue: iv, offer: of, price: priceOf_({ offer: of, itemValue: iv }), status: 'hold', updated: now_(), category: cat_(name), path: stagePath_(st), sortAt: when_(col(r, 'sort in progress at')), photo: /^https:\/\//.test(ph) ? ph.slice(0, 1500) : '' };
+        add.push(COLS.map(function (c) { return o[c] == null ? '' : o[c]; }));
+      });
+      if (add.length) items_().getRange(items_().getLastRow() + 1, 1, add.length, COLS.length).setValues(add);
+    });
+    return { added: add.length, status: photoStatus() };
   }
   /** Tick several cards at once: on = true (Selected), 'pass' (Not selling) or false (back to Master). */
   function pickMany(ids, on) {
@@ -526,6 +563,7 @@ var MOD_SALE = (function () {
       var st = on === 'pass' ? 'pass' : on ? 'pick' : 'new', n = 0;
       rows_().forEach(function (r) {
         if (!want[String(r.id)] || r.status === 'live' || r.status === 'sold') return;
+        if (on !== 'pass') holdCheck_(r);
         r.status = st; write_(r); n++;
       });
       var b = boot(); b.msg = n + ' piece' + (n === 1 ? '' : 's') + (st === 'pick' ? ' moved to Selected.' : st === 'pass' ? ' marked Not selling.' : ' moved back to Master.'); return b;
@@ -699,6 +737,7 @@ var MOD_SALE = (function () {
       if (f.title != null) r.title = txt_(f.title, 120);
       if (f.thumb) r.thumb = /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(f.thumb) ? String(f.thumb).slice(0, 45000) : r.thumb;
       if (!r.post) throw new Error('Write the post first.');
+      holdCheck_(r);
       if (r.status !== 'live') { r.status = 'live'; r.postedAt = now_(); r.postedBy = JR__name; }
       write_(r); return pub_(r);
     });
@@ -1070,7 +1109,7 @@ var MOD_SALE = (function () {
     return { msg: 'Test email sent to karan@jupiterrain.com only.' };
   }
 
-  return { boot: boot, rates: rates, item: item, photoUrls: photoUrls, photoStatus: photoStatus, photoTodo: photoTodo, photoPull: photoPull, photoKeep: photoKeep, photoLinks: photoLinks, catBig: catBig, importGmail: importGmail, importCsv: importCsv, pick: pick, pickMany: pickMany, save: save, addPhotos: addPhotos, describe: describe,
+  return { boot: boot, rates: rates, item: item, photoUrls: photoUrls, photoStatus: photoStatus, photoTodo: photoTodo, photoPull: photoPull, photoKeep: photoKeep, photoLinks: photoLinks, addHidden: addHidden, release: release, catBig: catBig, importGmail: importGmail, importCsv: importCsv, pick: pick, pickMany: pickMany, save: save, addPhotos: addPhotos, describe: describe,
            post: post, sold: sold, undo: undo, decide: decide, photo: photo, removePhoto: removePhoto, clearPhotos: clearPhotos, startVideo: startVideo, videoChunk: videoChunk, video: video, setDealers: setDealers, sendEmail: sendEmail, testEmail: testEmail,
            catalog: catalog, catPhotos: catPhotos, catShot: catShot, catRequestPhotos: catRequestPhotos, catOrder: catOrder, orderDone: orderDone, catPartnerRequest: catPartnerRequest, catListAdd: catListAdd, shareCosts: shareCosts, photoDone: photoDone, setPath: setPath, setPathMany: setPathMany, catalogInfo: catalogInfo, catalogSet: catalogSet, shareCreate: shareCreate, shareList: shareList, shareDelete: shareDelete, shareGet: shareGet, shareUpdate: shareUpdate, adminInfo: adminInfo,
            _auto: function () { JR__name = 'Karan'; return sendEmail(true); }, _ss: ss_ };
@@ -1078,7 +1117,7 @@ var MOD_SALE = (function () {
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_SALE_MOD_ = { who: ['Karan', 'Leo'],
-  pub: ['boot', 'rates', 'item', 'photoUrls', 'photoStatus', 'photoTodo', 'photoPull', 'photoKeep', 'photoLinks', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'removePhoto', 'clearPhotos', 'photoDone', 'orderDone', 'setPath', 'setPathMany', 'startVideo', 'videoChunk', 'video', 'setDealers', 'sendEmail', 'testEmail', 'catalogInfo', 'catalogSet', 'shareCreate', 'shareList', 'shareDelete', 'shareGet', 'shareUpdate', 'adminInfo', 'shareCosts'],
+  pub: ['boot', 'rates', 'item', 'photoUrls', 'photoStatus', 'photoTodo', 'photoPull', 'photoKeep', 'photoLinks', 'addHidden', 'release', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'removePhoto', 'clearPhotos', 'photoDone', 'orderDone', 'setPath', 'setPathMany', 'startVideo', 'videoChunk', 'video', 'setDealers', 'sendEmail', 'testEmail', 'catalogInfo', 'catalogSet', 'shareCreate', 'shareList', 'shareDelete', 'shareGet', 'shareUpdate', 'adminInfo', 'shareCosts'],
   open: ['catalog', 'catPhotos', 'catBig', 'catShot', 'catRequestPhotos', 'catOrder', 'catPartnerRequest', 'catListAdd'] };   // client catalog: no sign-in, checked against the private link key instead
 JR_MODS.sale = JR_SALE_MOD_;
 var JR_route_before_sale_ = JR_route_;
