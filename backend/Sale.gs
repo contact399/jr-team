@@ -165,10 +165,148 @@ var MOD_SALE = (function () {
     return { at: 0, src: 'not available' };
   }
   function rates() { return rates_(true); }
-  /** Photo links for the cards on screen. */
+  /** Photos for the cards on screen: our own saved copy first, else the original link while it still works. */
   function photoUrls(ids) {
-    var want = {}; (Array.isArray(ids) ? ids : []).slice(0, 200).forEach(function (i) { want[String(i)] = 1; });
-    var out = {}; rows_().forEach(function (r) { if (want[String(r.id)] && r.photo) out[String(r.id)] = icon_(r.photo); });
+    ids = (Array.isArray(ids) ? ids : []).slice(0, 200).map(String);
+    var out = smalls_(ids), want = {}, left = 0; ids.forEach(function (i) { if (!out[i]) { want[i] = 1; left++; } });
+    if (left) rows_().forEach(function (r) { if (want[String(r.id)] && live_(r.photo)) out[String(r.id)] = icon_(r.photo); });
+    return out;
+  }
+
+  /* ---- our own copy of every Unvault photo ----
+     Unvault's photo links stop working 7 days after each export, so the W&W Sale page downloads every photo while its
+     link works, makes it smaller and sends it here. Kept in a private Drive folder ("Unvault photos"); clients only get
+     them through this server, after the same link + PIN check as before.
+     Tab "Photos" of the sale sheet: id, big (Drive file), pack (Drive file with the small card pictures of that batch), src, at. */
+  var PCOLS = ['id', 'big', 'pack', 'src', 'at'];
+  /** When a signed link stops working (ms), or 0 when it has no end date. */
+  function exp_(u) {
+    var m = /[?&]token=[^.&]+\.([^.&]+)\./.exec(String(u || '')); if (!m) return 0;
+    try { return Number(JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(m[1] + '==='.slice((m[1].length + 3) % 4))).getDataAsString()).exp) * 1000 || 0; } catch (e) { return 0; }
+  }
+  function live_(u) { u = String(u || ''); if (!/^https:\/\//.test(u)) return false; var x = exp_(u); return !x || x > Date.now() + 60000; }
+  /** The photo itself, whatever link it came with (each export gives the same photo a new link). */
+  function src_(u) { return String(u || '').split('?')[0].slice(-300); }
+  function keepSheet_() {
+    var ss = ss_(), sh = ss.getSheetByName('Photos');
+    if (!sh) { sh = ss.insertSheet('Photos'); sh.appendRow(PCOLS); sh.setFrozenRows(1); }
+    return sh;
+  }
+  /** Saved copies by piece id: { id: [big, pack, src] }. A later row for the same piece wins. */
+  function keep_() {
+    var k = 'sale_keep_' + (CV.get('sale_kver') || '0'), hit = bigGet_(k); if (hit) return JSON.parse(hit);
+    var sh = keepSheet_(), n = sh.getLastRow() - 1, out = {};
+    if (n > 0) sh.getRange(2, 1, n, 4).getValues().forEach(function (r) { out[String(r[0])] = [String(r[1]), String(r[2]), String(r[3])]; });
+    bigPut_(k, JSON.stringify(out), 21600); return out;
+  }
+  function keepFolder_() {
+    var id = P.getProperty('sale.PHFOLDER'); if (id) { try { return DriveApp.getFolderById(id); } catch (e) {} }
+    var f = folder_().createFolder('Unvault photos'); P.setProperty('sale.PHFOLDER', f.getId()); return f;
+  }
+  /** Small card pictures of these pieces, as data links. */
+  function smalls_(ids) {
+    var all = keep_(), packs = {}, want = {}, out = {};
+    ids.forEach(function (i) { i = String(i); if (all[i]) { want[i] = all[i][1]; packs[all[i][1]] = 1; } });
+    var list = Object.keys(packs); if (!list.length) return out;
+    var tok = ScriptApp.getOAuthToken(), res = [];
+    try {
+      res = UrlFetchApp.fetchAll(list.map(function (f) {
+        return { url: 'https://www.googleapis.com/drive/v3/files/' + f + '?alt=media', headers: { Authorization: 'Bearer ' + tok }, muteHttpExceptions: true };
+      }));
+    } catch (e) {}
+    list.forEach(function (f, n) {
+      var t = '';
+      if (res[n] && res[n].getResponseCode() === 200) t = res[n].getContentText();
+      else { try { t = DriveApp.getFileById(f).getBlob().getDataAsString(); } catch (e) {} }
+      t.split('\n').forEach(function (l) { var c = l.indexOf('\t'), i = l.slice(0, c); if (c > 0 && want[i] === f) out[i] = 'data:image/jpeg;base64,' + l.slice(c + 1); });
+    });
+    return out;
+  }
+  function big_(id) { var k = keep_()[String(id)]; if (!k) return null; return { b64: Utilities.base64Encode(DriveApp.getFileById(k[0]).getBlob().getBytes()), mime: 'image/jpeg' }; }
+  function kept_(r, all) { var k = all[String(r.id)]; return !!k && k[2] === src_(r.photo); }
+  /** How many photos are saved, can be saved now, or have a link that already stopped working. */
+  function photoStatus() {
+    var ck = 'sale_phst_' + ver_() + '_' + (CV.get('sale_kver') || '0'), hit = CV.get(ck); if (hit) return JSON.parse(hit);
+    var all = keep_(), o = { total: 0, saved: 0, ready: 0, expired: 0 };
+    rows_().forEach(function (r) { if (!r.photo) return; o.total++; if (kept_(r, all)) o.saved++; else if (live_(r.photo)) o.ready++; else if (all[String(r.id)]) o.saved++; else o.expired++; });
+    CV.put(ck, JSON.stringify(o), 3600); return o;
+  }
+  /** The next photos to save, newest pieces first. skip = pieces that failed in this run. */
+  function photoTodo(skip) {
+    var all = keep_(), no = {}, out = []; (Array.isArray(skip) ? skip : []).forEach(function (i) { no[String(i)] = 1; });
+    var rows = rows_();
+    for (var i = rows.length - 1; i >= 0 && out.length < 400; i--) { var r = rows[i]; if (r.photo && !no[String(r.id)] && !kept_(r, all) && live_(r.photo)) out.push({ id: String(r.id), u: String(r.photo), s: src_(r.photo) }); }
+    var room = null; try { room = DriveApp.getStorageLimit() - DriveApp.getStorageUsed(); } catch (e) {}
+    if (out.length && room != null && room > -1 && room < 500 * 1024 * 1024) throw new Error('Google Drive is almost full. Free some space, then save the photos again.');
+    return out;
+  }
+  /** The original photo, for when the browser is not allowed to read it straight from Unvault. */
+  function photoPull(id) {
+    var r = find_(id); if (!live_(r.photo)) throw new Error('That photo link has expired.');
+    var res = UrlFetchApp.fetch(String(r.photo), { muteHttpExceptions: true });
+    if (res.getResponseCode() !== 200) throw new Error('Photo not available (' + res.getResponseCode() + ').');
+    var b = res.getBlob(); return { b64: Utilities.base64Encode(b.getBytes()), mime: b.getContentType() || 'image/jpeg' };
+  }
+  /** Saves up to 10 photos: list of { id, s: source, b: big jpeg, t: small jpeg } (base64). Returns the ids that were saved. */
+  function photoKeep(list) {
+    var ok = /^[A-Za-z0-9+\/]+=*$/;
+    list = (Array.isArray(list) ? list : []).slice(0, 10).filter(function (x) {
+      return x && /^[^\t\r\n]{1,80}$/.test(String(x.id)) && ok.test(String(x.b)) && ok.test(String(x.t)) && x.b.length < 6e6 && x.t.length < 1e5; });
+    if (!list.length) throw new Error('No photo to save.');
+    var fol = keepFolder_().getId(), tok = ScriptApp.getOAuthToken(), stamp = Date.now();
+    function req(name, mime, b64) {
+      return { url: 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', method: 'post', muteHttpExceptions: true,
+        contentType: 'multipart/related; boundary=jrph', headers: { Authorization: 'Bearer ' + tok },
+        payload: '--jrph\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify({ name: name, parents: [fol] }) +
+          '\r\n--jrph\r\nContent-Type: ' + mime + '\r\nContent-Transfer-Encoding: base64\r\n\r\n' + b64 + '\r\n--jrph--' };
+    }
+    var reqs = [req('cards-' + stamp + '.txt', 'text/plain', Utilities.base64Encode(list.map(function (x) { return x.id + '\t' + x.t; }).join('\n')))]
+      .concat(list.map(function (x) { return req(x.id + '.jpg', 'image/jpeg', x.b); }));
+    var ids = reqs.map(function () { return ''; });
+    for (var go = 0; go < 3 && ids.indexOf('') >= 0; go++) {          // Drive sometimes asks to slow down: try those again
+      if (go) Utilities.sleep(go * 2000);
+      var idx = []; ids.forEach(function (v, n) { if (!v) idx.push(n); });
+      UrlFetchApp.fetchAll(idx.map(function (n) { return reqs[n]; })).forEach(function (r, j) { if (r.getResponseCode() === 200) ids[idx[j]] = JSON.parse(r.getContentText()).id; });
+    }
+    if (!ids[0]) throw new Error('Google Drive did not take the photos. Try again in a minute.');
+    var add = []; list.forEach(function (x, n) { if (ids[n + 1]) add.push([String(x.id), ids[n + 1], ids[0], String(x.s || '').slice(-300), now_()]); });
+    if (add.length) {
+      var l = LockService.getUserLock(); if (!l.tryLock(30000)) throw new Error('Busy saving another change. Try again in a few seconds.');
+      try {
+        var sh = keepSheet_(), at = sh.getLastRow() + 1;
+        if (at + add.length > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), 500);
+        sh.getRange(at, 1, add.length, 1).setNumberFormat('@'); sh.getRange(at, 1, add.length, PCOLS.length).setValues(add); SpreadsheetApp.flush();
+        CV.put('sale_kver', String(Date.now()), 21600);
+      } finally { l.releaseLock(); }
+    }
+    return add.map(function (a) { return a[0]; });
+  }
+  /** Photos-only upload: takes fresh photo links from an Unvault export for pieces already on the list.
+   *  Changes nothing else: no prices, no offers, no paths, and no new pieces. */
+  function photoLinks(text) {
+    var t = parseCsv_(text), H = (t[0] || []).map(function (h) { return String(h).trim().toLowerCase(); });
+    function at(n) { return H.indexOf(n); }
+    var cs = at('slug'), co = at('order short id'), cn = at('item name'), cp = at('item photo');
+    if (cp < 0 || (cs < 0 && (co < 0 || cn < 0))) throw new Error('That file has no photos in it. It needs the Item Photo column, and Slug or Order Short ID + Item Name.');
+    function val(r, i) { return i < 0 ? '' : String(r[i] == null ? '' : r[i]).trim(); }
+    var out = { matched: 0, dead: 0 };
+    lock_(function () {
+      var rows = rows_(), bySlug = {}, byKey = {}, used = {};
+      rows.forEach(function (r) {
+        if (r.slug) bySlug[String(r.slug)] = r; else { var k = String(r.order).toUpperCase() + '|' + String(r.name).trim().toLowerCase(); (byKey[k] = byKey[k] || []).push(r); }
+        if (!bySlug[String(r.id)]) bySlug[String(r.id)] = r;
+      });
+      t.slice(1).forEach(function (r) {
+        var u = val(r, cp).slice(0, 1500); if (!/^https:\/\//.test(u)) return;
+        var x = bySlug[val(r, cs)];
+        if (!x) x = (byKey[val(r, co).toUpperCase() + '|' + String(labFix_(val(r, cn))).toLowerCase()] || []).filter(function (c) { return !used[c.id]; })[0];
+        if (!x) return;
+        if (!live_(u)) { out.dead++; return; }
+        used[x.id] = 1; x.photo = u; out.matched++;
+      });
+      if (out.matched) items_().getRange(2, COLS.indexOf('photo') + 1, rows.length, 1).setValues(rows.map(function (r) { return [r.photo || '']; }));
+    });
+    out.status = photoStatus();
     return out;
   }
   /** When the markup changes, re-price every piece whose price still follows the old rule (hand-typed prices are kept). */
@@ -710,7 +848,7 @@ var MOD_SALE = (function () {
                 c: String(r.category || ''), a: r.added instanceof Date ? Utilities.formatDate(r.added, TZ, 'yyyy-MM-dd') : '' };
       if (r.stones) o.st = txt_(r.stones, 160);
       if (num_(r.price)) o.p = Math.round(num_(r.price));
-      if (r.photo) { o.h = 1; ph[o.i] = icon_(r.photo); }
+      if (r.photo) { o.h = 1; ph[o.i] = String(r.photo); }
       if (r.desc) o.d = txt_(r.desc, 1200);
       if (r.gallery) o.gl = String(r.gallery).split(' ').filter(String).slice(0, 12);
       if (num_(r.net)) o.w = num_(r.net);
@@ -741,9 +879,16 @@ var MOD_SALE = (function () {
   }
   function catPhotos(key, pass, ids) {
     var only = catAuth_(key, pass);
-    var ph = catData_().ph, out = {};
-    (Array.isArray(ids) ? ids : []).slice(0, 120).forEach(function (i) { i = String(i); if ((!only || only[i]) && ph[i]) out[i] = ph[i]; });
+    var ph = catData_().ph; ids = (Array.isArray(ids) ? ids : []).slice(0, 120).map(String).filter(function (i) { return (!only || only[i]) && ph[i]; });
+    var out = smalls_(ids);
+    ids.forEach(function (i) { if (!out[i] && live_(ph[i])) out[i] = icon_(ph[i]); });
     return out;
+  }
+  /** Large saved photo of one piece, for the piece view. */
+  function catBig(key, pass, id) {
+    var only = catAuth_(key, pass); id = String(id); if (only && !only[id]) throw new Error('This piece is not in your list.');
+    if (!catData_().ph[id]) throw new Error('This piece is no longer available.');
+    return big_(id);
   }
   function catShot(key, pass, id, n) { var only = catAuth_(key, pass); if (only && !only[String(id)]) throw new Error('This piece is not in your list.'); var r = find_(id); if (!catOpen_(r)) throw new Error('This piece is no longer available.'); return photo(id, n); }
   /** Client asks for more photos of one or more pieces (from the catalog). Shows up on the team's "Photo requests" tab. */
@@ -878,7 +1023,8 @@ var MOD_SALE = (function () {
   function emailHtml_(list, inline) {
     var cards = list.map(function (r, i) {
       var ids = String(r.photos || '').split(',').filter(String), img = '';
-      if (!ids[0] && /^https:\/\//.test(String(r.photo || ''))) img = '<img src="' + esc_(r.photo) + '" width="280" style="width:280px;max-width:100%;border-radius:8px;display:block;margin-bottom:8px" alt="">';
+      var own = !ids[0] && keep_()[String(r.id)]; if (own) ids = [own[0]];
+      if (!ids[0] && live_(r.photo)) img = '<img src="' + esc_(r.photo) + '" width="280" style="width:280px;max-width:100%;border-radius:8px;display:block;margin-bottom:8px" alt="">';
       if (ids[0]) { try { inline['p' + i] = DriveApp.getFileById(ids[0]).getBlob().setName('p' + i + '.jpg'); img = '<img src="cid:p' + i + '" width="280" style="width:280px;max-width:100%;border-radius:8px;display:block;margin-bottom:8px" alt="">'; } catch (e) {} }
       return '<td style="vertical-align:top;padding:10px;width:50%">' + img +
         '<div style="font:600 16px Georgia,serif;color:#1C2420">' + esc_(r.title || r.name) + '</div>' +
@@ -924,7 +1070,7 @@ var MOD_SALE = (function () {
     return { msg: 'Test email sent to karan@jupiterrain.com only.' };
   }
 
-  return { boot: boot, rates: rates, item: item, photoUrls: photoUrls, importGmail: importGmail, importCsv: importCsv, pick: pick, pickMany: pickMany, save: save, addPhotos: addPhotos, describe: describe,
+  return { boot: boot, rates: rates, item: item, photoUrls: photoUrls, photoStatus: photoStatus, photoTodo: photoTodo, photoPull: photoPull, photoKeep: photoKeep, photoLinks: photoLinks, catBig: catBig, importGmail: importGmail, importCsv: importCsv, pick: pick, pickMany: pickMany, save: save, addPhotos: addPhotos, describe: describe,
            post: post, sold: sold, undo: undo, decide: decide, photo: photo, removePhoto: removePhoto, clearPhotos: clearPhotos, startVideo: startVideo, videoChunk: videoChunk, video: video, setDealers: setDealers, sendEmail: sendEmail, testEmail: testEmail,
            catalog: catalog, catPhotos: catPhotos, catShot: catShot, catRequestPhotos: catRequestPhotos, catOrder: catOrder, orderDone: orderDone, catPartnerRequest: catPartnerRequest, catListAdd: catListAdd, shareCosts: shareCosts, photoDone: photoDone, setPath: setPath, setPathMany: setPathMany, catalogInfo: catalogInfo, catalogSet: catalogSet, shareCreate: shareCreate, shareList: shareList, shareDelete: shareDelete, shareGet: shareGet, shareUpdate: shareUpdate, adminInfo: adminInfo,
            _auto: function () { JR__name = 'Karan'; return sendEmail(true); }, _ss: ss_ };
@@ -932,8 +1078,8 @@ var MOD_SALE = (function () {
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_SALE_MOD_ = { who: ['Karan', 'Leo'],
-  pub: ['boot', 'rates', 'item', 'photoUrls', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'removePhoto', 'clearPhotos', 'photoDone', 'orderDone', 'setPath', 'setPathMany', 'startVideo', 'videoChunk', 'video', 'setDealers', 'sendEmail', 'testEmail', 'catalogInfo', 'catalogSet', 'shareCreate', 'shareList', 'shareDelete', 'shareGet', 'shareUpdate', 'adminInfo', 'shareCosts'],
-  open: ['catalog', 'catPhotos', 'catShot', 'catRequestPhotos', 'catOrder', 'catPartnerRequest', 'catListAdd'] };   // client catalog: no sign-in, checked against the private link key instead
+  pub: ['boot', 'rates', 'item', 'photoUrls', 'photoStatus', 'photoTodo', 'photoPull', 'photoKeep', 'photoLinks', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'removePhoto', 'clearPhotos', 'photoDone', 'orderDone', 'setPath', 'setPathMany', 'startVideo', 'videoChunk', 'video', 'setDealers', 'sendEmail', 'testEmail', 'catalogInfo', 'catalogSet', 'shareCreate', 'shareList', 'shareDelete', 'shareGet', 'shareUpdate', 'adminInfo', 'shareCosts'],
+  open: ['catalog', 'catPhotos', 'catBig', 'catShot', 'catRequestPhotos', 'catOrder', 'catPartnerRequest', 'catListAdd'] };   // client catalog: no sign-in, checked against the private link key instead
 JR_MODS.sale = JR_SALE_MOD_;
 var JR_route_before_sale_ = JR_route_;
 JR_route_ = function (q) {

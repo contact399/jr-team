@@ -57,6 +57,7 @@
         });
       } catch (e) {}
       try { sessionStorage.clear(); } catch (e) {}
+      try { if (window.caches) caches.delete('jr-ph'); } catch (e) {}   // small W&W photos kept by sale.html
     },
     signOut: function () {
       JR.clearLocal();

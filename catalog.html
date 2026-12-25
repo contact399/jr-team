@@ -503,7 +503,20 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     var need = [].map.call(document.querySelectorAll('[data-ph]'), function (e) { return e.dataset.ph; }).filter(function (id) { return !ASKED[id]; });
     if (!need.length) return;
     need.forEach(function (id) { ASKED[id] = 1; });
-    rpc('catPhotos', [KEY, PASS, need]).then(function (urls) {
+    for (var n = 0; n < need.length; n += 24) askBatch(need.slice(n, n + 24));   // small groups, so the first photos show sooner
+  }
+  /* Small pictures stay on this device for two weeks, so a piece seen before shows at once. Separate per link. */
+  var PC = 'https://app.jupiterrain.com/ph/' + encodeURIComponent(KEY) + '/';
+  function pcGet(ids) {
+    var o = {}; if (!window.caches) return Promise.resolve(o);
+    return caches.open('ww-ph').then(function (c) { return Promise.all(ids.map(function (id) { return c.match(PC + encodeURIComponent(id)).then(function (r) { return r && r.text(); }).then(function (t) { if (!t) return; var k = t.indexOf('|'); if (Number(t.slice(0, k)) > Date.now() - 12096e5) o[id] = t.slice(k + 1); }); })); }).then(function () { return o; }, function () { return o; });
+  }
+  function pcPut(m) { if (window.caches) caches.open('ww-ph').then(function (c) { Object.keys(m).forEach(function (id) { if (/^data:/.test(m[id])) c.put(PC + encodeURIComponent(id), new Response(Date.now() + '|' + m[id])).catch(function () {}); }); }).catch(function () {}); }
+  function askBatch(need) {
+    pcGet(need).then(function (have) {
+      var ask = need.filter(function (id) { return !have[id]; }); if (!ask.length) return have;
+      return rpc('catPhotos', [KEY, PASS, ask]).then(function (urls) { pcPut(urls); Object.keys(urls).forEach(function (id) { have[id] = urls[id]; }); return have; });
+    }).then(function (urls) {
       Object.keys(urls).forEach(function (id) { PH[id] = urls[id]; });
       need.forEach(function (id) {
         var el = document.querySelector('[data-ph="' + CSS.escape(id) + '"]'); if (!el) return;
@@ -778,10 +791,16 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     }
     var first = i.t || PH[i.i] || '';
     $('dmain').innerHTML = first ? '<img src="' + esc(first) + '" alt="' + esc(i.n) + '" referrerpolicy="no-referrer">' : '<span class="none" style="font:500 16px Cormorant Garamond,Georgia,serif;color:#B8B2A6;text-transform:uppercase;letter-spacing:.08em">' + (i.h ? 'Loading photo…' : 'Photo on request') + '</span>';
-    if (!first && i.h) rpc('catPhotos', [KEY, PASS, [i.i]]).then(function (u) { if (CUR !== i) return; if (u[i.i]) { PH[i.i] = u[i.i]; $('dmain').innerHTML = '<img src="' + esc(u[i.i]) + '" alt="' + esc(i.n) + '" referrerpolicy="no-referrer">'; } else noPhoto(); }, function () { if (CUR === i && !$('dmain').querySelector('img')) noPhoto(); });
+    if (!first && i.h) rpc('catPhotos', [KEY, PASS, [i.i]]).then(function (u) { if (CUR !== i) return; if (u[i.i]) { PH[i.i] = u[i.i]; $('dmain').innerHTML = '<img src="' + esc(u[i.i]) + '" alt="' + esc(i.n) + '" referrerpolicy="no-referrer">'; bigPhoto(i); } else noPhoto(); }, function () { if (CUR === i && !$('dmain').querySelector('img')) noPhoto(); });
+    bigPhoto(i);
     if (i.o) teamShots(i, true);
     drawTray();
     $('dlg').showModal();
+  }
+  /* The card shows a small saved copy; the piece view swaps in the large one as soon as it arrives. */
+  function bigPhoto(i) {
+    if (i.t || i.o || !/^data:/.test(PH[i.i] || '')) return;
+    rpc('catBig', [KEY, PASS, i.i]).then(function (r) { if (CUR === i && r && r.b64) $('dmain').innerHTML = '<img src="data:' + r.mime + ';base64,' + r.b64 + '" alt="' + esc(i.n) + '">'; }, function () {});
   }
   /* Studio photos taken by the Jupiter Rain team (kept in order as they arrive). */
   function teamShots(i, lead) {
