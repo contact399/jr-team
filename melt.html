@@ -965,9 +965,8 @@ function renderP2r(){
     return `<tr><td style="white-space:normal">${l.map(x=>esc(x.id)).join(", ")}</td><td>${f2(e.f)}</td>${p2rCells(r,e)}</tr>`; }).join("")}</tbody></table></div>` : "";
   renderP2rLots(); renderP2rRec();
 }
-/* The whole Unvault lot as one melt. JR-P2 numbers only split a lot into parts that are easy to ship and track; Unvault gets one result.
+/* The whole Unvault lot as one melt. JR-P2 numbers only split a lot into parts that are easy to ship and track; Karan reports the lot to Unvault as one melt, in Unvault’s own system; here it is only marked as reported.
    Gold is compared for the parts that have a result, so a half-finished lot doesn't look like a loss. Parts melted together (or holding pieces of two lots) stay in one total. */
-let p2rShow={money:false, exp:false, parts:false};   // what the report for Unvault shows; everything off until ticked
 function p2rLots(){
   let L=[]; const p2Of=Object.entries(S.items).filter(([k,it])=>it.path==="P2"&&!isNotForMelt(it));
   for(const l of new Set(p2Of.map(([k,it])=>it.list))) L.push({lots:[l], list:[]});
@@ -1000,9 +999,6 @@ function renderP2rLots(){
     <div class="calc">${row("Pieces in JR-P2 numbers",n(o.pcs))}${full?"":row("Est. pure gold in all of them",g(o.all.f))}${some?row(full?"Pure gold shipped (est.)":"Est. pure in parts with results",g(e.f))+row("Pure gold back",g(r.fine))+row("Melt loss (waste)",p2rLoss(r,e))+row("Diamonds back",r.dct==null?"":f2(r.dct)+" ct"+(r.dn==null?"":` · ${n(r.dn)} stones`))
       +row("Gold payment",r.paid==null?"":m(r.paid))+row("Diamonds’ value",r.dval==null?"":m(r.dval))+r.exp.map(x=>row(esc(x.k),"−"+m(x.a))).join("")+(p2rNet(r)==null?"":`<span class="k total">Net received</span><span class="v total">${m(p2rNet(r))}</span>`):""}</div>
     ${o.noPaid&&some?`<div class="small flag" style="margin-top:6px">${o.noPaid} result${o.noPaid>1?"s have":" has"} no gold payment entered.</div>`:""}${o.noVal?`<div class="small flag" style="margin-top:6px">${o.noVal} result${o.noVal>1?"s have":" has"} diamonds without a value.</div>`:""}
-    <div style="margin-top:12px;font-weight:600">Report for Unvault</div><div class="small muted">Shows the lot as one melt: pieces, gold and diamonds. Tick anything else they should see.</div>
-    ${[["money","Gold payment and diamonds’ value"],["exp","Expenses and net"],["parts","Each JR-P2 number"]].map(([k,l])=>`<label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" class="p2rShow" data-k="${k}" ${p2rShow[k]?"checked":""} style="width:20px;height:20px;margin:0">${l}</label>`).join("")}
-    <button class="btn p2rRep" type="button" data-i="${i}" ${some?"":"disabled"}>${full?"Make the report (PDF)":"Make a partial report (PDF)"}</button>
     ${full||(o.rep&&!changed)?`<button class="btn ghost p2rDone" type="button" data-i="${i}" data-off="${o.rep&&!changed?1:""}">${o.rep&&!changed?"Undo reported to Unvault":"Mark as reported to Unvault"}</button>`:""}<div id="p2rLotMsg${i}"></div>`}${N?"</div>":""}`; }).join("");
 }
 async function markP2rLot(i, btn){
@@ -1012,32 +1008,6 @@ async function markP2rLot(i, btn){
     const t=now(); await writeAll([["P2_Shipments",[[t, txt("LOT"), "LOT REPORTED", "", txt(name), "", "", "", JSON.stringify(off?{lot:name,cleared:true}:{lot:name,date:t.slice(0,10),pcs:o.e.pcs,fine:o.r.fine})]]]]);
   }catch(e){ err=errText(e); }
   await load(); if(err && $(box)) msg(box,"bad",err);
-}
-/* What Unvault sees. Lines follow the ticks; a report made before every result is in says so. */
-function p2rReportRows(o, show){
-  const {r,e}=o, g=v=>v==null?"not entered":f2(v)+" g", m=v=>"$"+f2(v), full=o.done.length===o.list.length, d=o.dates, loss=e.f&&r.fine!=null?r2(e.f-r.fine):null;
-  const rows=[["Pieces melted",e.pcs.toLocaleString("en-US")],["Estimated net weight, mixed karats",g(e.n)],["Estimated pure gold (24K)",g(e.f)],["Pure gold returned (24K)",g(r.fine)]];
-  if(loss!=null) rows.push([loss>=0?"Melt loss":"More than estimated",`${f2(Math.abs(loss))} g (${f2(Math.abs(loss)/e.f*100)}%)`]);
-  if(r.dct!=null) rows.push(["Diamonds returned",f2(r.dct)+" ct"+(r.dn==null?"":`, ${r.dn.toLocaleString("en-US")} stones`)]);
-  if(show.money||show.exp){ if(r.paid!=null) rows.push(["Gold payment",m(r.paid)]); if(r.dval!=null) rows.push(["Diamonds, value",m(r.dval)]); }
-  if(show.exp){ r.exp.forEach(x=>rows.push([x.k,"-"+m(x.a)])); if(p2rNet(r)!=null) rows.push(["Net",m(p2rNet(r))]); }
-  return {rows, note:full?"":`PARTIAL: ${e.pcs.toLocaleString("en-US")} of ${o.pcs.toLocaleString("en-US")} pieces shipped have results`, dates:d.length?(d[0]===d[d.length-1]?p2rDay(d[0]):`${p2rDay(d[0])} to ${p2rDay(d[d.length-1])}`):""};
-}
-async function makeP2rReport(i, btn){
-  const o=p2rLots()[i], show={...p2rShow}, t=btn.textContent; btn.disabled=true; btn.textContent="Making report…";
-  try{
-    await loadPdfLib(); const { jsPDF }=window.jspdf, doc=new jsPDF({unit:"pt",format:"letter"}), R=p2rReportRows(o,show); let y=58;
-    const line=(s,b,z)=>{ doc.setFont(undefined,b?"bold":"normal"); doc.setFontSize(z||10); const w=doc.splitTextToSize(s,530); doc.text(w,40,y); y+=w.length*(z||10)*1.35+3; };
-    y=44; line("Jupiter Rain, Inc.  ·  Melt report",true,14); line(`Unvault lot: ${o.name}`); line(`Acid melt (refining)${R.dates?"  ·  melted "+R.dates:""}`); if(R.note) line(R.note,true);
-    const opt={theme:"plain", margin:{left:40,right:40}, styles:{fontSize:10.5,cellPadding:5,textColor:20,lineColor:210,lineWidth:{bottom:.5}}, headStyles:{fontStyle:"bold"}};
-    doc.autoTable({...opt, startY:y+6, body:R.rows, columnStyles:{1:{halign:"right",fontStyle:"bold"}}});
-    if(show.parts){ const seen=new Set(), body=[]; for(const x of o.done){ if(seen.has(x.res.g)) continue; seen.add(x.res.g); const l=o.done.filter(z=>z.res.g===x.res.g), e=p2rEst(l), r=x.res; body.push([l.map(z=>z.id).join(", "), e.pcs, f2(e.n), f2(e.f), f2(r.fine), p2rPct(r.fine,e.f).replace("−","-"), f2(r.dct)]); }
-      doc.autoTable({...opt, startY:doc.lastAutoTable.finalY+22, styles:{...opt.styles,fontSize:9,halign:"right"}, head:[["Part","Pieces","Est. net g","Est. pure g","Pure back g","Difference","Diamonds ct"]], body, columnStyles:{0:{halign:"left",cellWidth:150}}, didParseCell:c=>{ if(c.section==="head"&&c.column.index===0) c.cell.styles.halign="left"; }}); }
-    y=doc.lastAutoTable.finalY+22; doc.setTextColor(110); line("Shipped weights are estimates: net weight of each piece times its tested karat.",false,9);
-    const name=`Melt-report_${o.name.replace(/[^\w-]+/g,"_")}${R.note?"_PARTIAL":""}.pdf`; saveFile(name, doc.output("blob"));
-    msg("p2rMsg",R.note?"warn":"ok",`<b>${esc(name)}</b> downloaded.${R.note?" It is marked partial.":""}${show.exp?" Expenses are on it.":" Expenses are not on it."}`+shareBtnHtml());
-  }catch(e){ msg("p2rMsg","bad","The report wasn’t made: "+esc(e&&e.message||e)); }
-  btn.disabled=false; btn.textContent=t; $("p2rMsg").scrollIntoView({behavior:"smooth",block:"center"});
 }
 function renderP2rRec(){
   const x=p2rOpen&&S.p2[p2rOpen]; if(!x){ $("p2rRec").innerHTML=""; return; }
@@ -1177,13 +1147,11 @@ function p2rCsvFile(){
 $("v-p2res").addEventListener("click",e=>{
   const b=e.target.closest("button"); if(!b) return;
   if(b.classList.contains("p2rOpen")){ p2rOpen=b.dataset.id; closeP2rForm(); msg("p2rMsg","",""); renderP2rRec(); return $("p2rRec").scrollIntoView({behavior:"smooth",block:"start"}); }
-  if(b.classList.contains("p2rRep")) return makeP2rReport(+b.dataset.i, b);
   if(b.classList.contains("p2rDone")) return markP2rLot(+b.dataset.i, b);
   if(b.classList.contains("p2rEdit")) return openP2rForm(b.dataset.kind, p2rOpen);
   const on={p2rShip:()=>openP2rForm("out"), p2rAdd:()=>openP2rForm("res"), p2rCsv:p2rCsvFile, p2rClose:()=>{ p2rOpen=null; renderP2rRec(); }, p2rCancel:closeP2rForm, p2rSave:saveP2r, p2rFill:fillP2rOffers,
     p2rTick:()=>{ $("p2rForm").querySelectorAll(".p2rRow [type=checkbox]:not(:disabled)").forEach(c=>c.checked=true); calcP2r(); }, p2rMore:()=>addP2rLine({}), p2rExpMore:()=>addP2rExp({}), p2rSplitBtn:()=>{ p2rF.split=!p2rF.split; calcP2r(); }}[b.id]; if(on) on();
 });
-$("p2rLots").addEventListener("change",e=>{ const c=e.target.closest(".p2rShow"); if(c){ p2rShow[c.dataset.k]=c.checked; if(c.dataset.k==="exp"&&c.checked) p2rShow.money=true; if(c.dataset.k==="money"&&!c.checked) p2rShow.exp=false; renderP2rLots(); } });
 $("p2rForm").addEventListener("input",()=>{ calcP2r(); msg("p2rFormMsg","",""); });
 
 /* ---------- Recheck: scan what is physically in a shipped P2 bag or setter bag and compare ---------- */
