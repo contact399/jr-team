@@ -109,6 +109,9 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
 .mini[aria-pressed=true]{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc);background:#EEF3EF}
 .mini[aria-pressed=true] .ck{background:var(--acc);border-color:var(--acc)}
 .mini[aria-pressed=true] .ck::after{content:"";position:absolute;left:5px;top:2px;width:4px;height:8px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+#outbar{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0 0 10px;font-size:14px;color:var(--ink)}#outbar.hide{display:none}
+#outres h3{font-size:14px;margin:12px 0 4px}#outres details{margin:8px 0 0}#outres summary{cursor:pointer;font-weight:600;min-height:32px}
+.orow{display:flex;gap:8px;align-items:center;border-top:1px solid var(--line);padding:7px 0;font-size:13px}.orow>span{flex:1;min-width:0;overflow-wrap:anywhere}.orow small{display:block;color:var(--muted)}
 #phbar{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0 0 10px;font-size:13px;color:var(--ink)}
 #phbar.hide{display:none}#phtxt{flex:1 1 220px}.phb{flex:1 0 100%;height:6px;border-radius:3px;background:var(--line);overflow:hidden}.phb.hide{display:none}.phb i{display:block;height:100%;width:0;background:var(--acc)}
 .sbar{position:sticky;bottom:calc(8px + env(safe-area-inset-bottom,0px));margin-top:10px;background:var(--acc);color:#fff;border-radius:14px;padding:10px 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;box-shadow:0 6px 20px rgba(0,0,0,.18)}
@@ -125,6 +128,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
 </header>
 <main>
   <div id="note" role="status" aria-live="polite"></div>
+  <div id="outbar" class="hide"><button class="btn gold full" id="outGo" type="button">Hide sold + memo pieces from clients</button><div id="outres" role="status" aria-live="polite"></div></div>
   <div id="phbar" class="hide"><span id="phtxt" role="status"></span>
     <button class="btn sm" id="phGo" type="button"></button>
     <label class="btn ghost sm" id="phUp" style="margin:0;color:var(--acc);font-size:13px">Update photos + new pieces<input type="file" id="fPhCsv" accept=".csv,text/csv" multiple class="hide"></label>
@@ -207,6 +211,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
   }
 
   function draw() {
+    $('outbar').classList.toggle('hide', !D.karan);
     var tb = $('tabs'); tb.innerHTML = '';
     TABS.concat(D.karan ? [['set', 'Email', null]] : []).forEach(function (t) {
       var b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', TAB === t[0]);
@@ -677,6 +682,41 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     var f = (this.files || [])[0]; this.value = ''; if (!f) return;
     note('Reading ' + f.name + '…', 'info');
     f.text().then(function (t) { return run('importCsv', [compact(t), f.name]); }).then(function (r) { TAB = 'new'; load(r); phStatus().then(function (s) { if (s && s.ready) phSave(); }); }, function (e) { note(e.message, 'bad'); });
+  };
+  /* One click: hide every piece that Uploadify has sold or out on memo, and say plainly what was checked and what could not be. */
+  var OUT = null;
+  function plural(n, w) { return n.toLocaleString('en-US') + ' ' + w + (n === 1 ? '' : 's'); }
+  function outDraw() {
+    var o = OUT; if (!o) return;
+    var age = (Date.now() - o.readAt) / 36e5, when = new Date(o.readAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
+    var row = function (t, sub, b) { return '<div class="orow"><span>' + t + '<small>' + sub + '</small></span>' + (b || '') + '</div>'; };
+    var piece = function (x, label) { return row('<b>' + esc(x.sku) + '</b> ' + esc(x.name), esc(x.why) + (x.was === 'hold' ? ' · was not shown to clients yet' : ''), x.undone ? '<b>Shown again</b>' : '<button type="button" class="btn ghost sm" data-back="' + esc(x.id) + '">' + label + '</button>'); };
+    var line = function (x) {
+      return row(esc(x.text), esc(x.st + ', ' + x.doc + ' · ' + x.date) + (x.maybe && x.maybe.length ? '<br>Could be ' + x.maybe.map(function (m) { return '<b>' + esc(m.sku) + '</b> ' + esc(m.name) + (m.shown ? '' : ' (not shown to clients)'); }).join('<br>or ') : ''));
+    };
+    var more = function (t, rows) { return rows.length ? '<details><summary>' + t + '</summary>' + rows.map(line).join('') + '</details>' : ''; };
+    var vis = o.hide.filter(function (x) { return x.was !== 'hold'; }).length;
+    $('outres').innerHTML = '<div class="msg ' + (age > 26 ? 'bad' : 'ok') + '">' + (o.hide.length ? 'Hid ' + plural(vis, 'piece') + ' that clients could see' + (o.hide.length > vis ? ', plus ' + plural(o.hide.length - vis, 'new hidden piece') : '') + '.' : 'No new match. Nothing had to be hidden.') +
+      ' Checked against Uploadify as of ' + esc(when) + '. Anything sold or sent on memo after that is not included.' + (age > 26 ? ' That is more than a day old, so do not rely on it for the latest memos and invoices.' : '') + '</div>' +
+      '<div class="m" style="font-size:12px;color:var(--muted)">' + plural(o.pieces, 'piece') + ' compared by SKU with ' + plural(o.checked, 'line') + ' on ' + o.docs.toLocaleString('en-US') + ' Uploadify invoices and memos, stock and non-stock.' + (o.piecesNoSku ? ' ' + plural(o.piecesNoSku, 'piece') + ' on this list ' + (o.piecesNoSku === 1 ? 'has' : 'have') + ' no SKU, so could not be checked.' : '') + '</div>' +
+      (o.hide.length ? '<h3>Hidden now</h3>' + o.hide.map(function (x) { return piece(x, 'Undo'); }).join('') : '') +
+      (o.back.length ? '<h3>Hidden earlier, no longer sold or on memo</h3>' + o.back.map(function (x) { return piece(x, 'Show again'); }).join('') : '') +
+      (o.odd.length ? '<h3>Check these: the SKU looks mistyped</h3>' + o.odd.map(line).join('') : '') +
+      more('Could not check: ' + plural(o.noSku.length, 'non-stock line') + ' with no SKU', o.noSku);
+  }
+  $('outGo').onclick = function () {
+    var b = this; busy(b, true, 'Checking…'); note('');
+    run('memoCheck', [true]).then(function (o) {
+      busy(b, false); OUT = o; var w = {}; o.hide.forEach(function (x) { w[x.id] = 1; });
+      D.items.forEach(function (i) { if (w[i.id]) { i.status = 'pass'; i.decide = false; } }); outDraw(); draw();
+    }, function (e) { busy(b, false); $('outres').innerHTML = '<div class="msg bad">' + 'The check did not finish. ' + esc(e.message) + '</div>'; });
+  };
+  $('outres').onclick = function (e) {
+    var b = e.target.closest('button[data-back]'); if (!b) return; var id = b.dataset.back; busy(b, true, '…');
+    run('memoUndo', [[id]]).then(function (ids) {
+      if (!ids.length) throw new Error('This piece was changed since, so it was left as it is.');
+      OUT.hide.concat(OUT.back).forEach(function (x) { if (x.id === id) x.undone = 1; }); outDraw(); return run('item', [id]).then(upd);
+    }).catch(function (er) { busy(b, false); note(er.message, 'bad'); });
   };
   /* Our own copy of every photo. Unvault's links stop working after 7 days, so this page downloads each photo while its link
      works, makes it smaller and saves it in the private Drive folder. It can stop at any time and go on later. */

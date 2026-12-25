@@ -531,6 +531,130 @@ var MOD_SALE = (function () {
     });
     var b = boot(); b.msg = n + ' piece' + (n === 1 ? '' : 's') + ' now shown to clients.'; return b;
   }
+  /* ---- Hide what is out on memo or sold in Uploadify (Karan's button, Dec 25 2026) ----
+   * Uploadify has no feed, so Claude reads its products, invoices and memos in the office Chrome and sends the whole
+   * picture here through the sync-key route (uploadifyRead). It is kept in the "Uploadify out" tab, without customer names.
+   * Pieces are matched by SKU, including SKUs typed into the text of NON-STOCK lines ("AF1706_key", "Gold Hoops AX2153").
+   * Nothing changes until Karan presses the button (memoCheck(true)). Matched pieces go to "Not selling", which no client page shows. */
+  var OUT_TAB = 'Uploadify out', OUT_NOTE = 'Uploadify check: ';
+  function up_(v) { return String(v == null ? '' : v).trim().toUpperCase(); }
+  /** SKUs in a typed line. have = SKUs on the W&W list. hits: on the list; other: a SKU that isn't; odd: looks like a SKU but mistyped. */
+  function skusIn_(text, have) {
+    var o = { hits: [], other: [], odd: [] }, tk = up_(text).replace(/[^A-Z0-9-]+/g, ' ').trim().split(/ +/);
+    function add(k, v) { if (o[k].indexOf(v) < 0) o[k].push(v); }
+    tk.forEach(function (t, n) {
+      if (have[t]) return add('hits', t);
+      t.split('-').forEach(function (x) {
+        if (have[x]) add('hits', x);
+        else if (/^(PT|AU|AG)\d{3}$/.test(x)) return;                                    // metal stamps, not SKUs
+        else if (/^[A-Z]{2}\d{4}$|^(UN|VN|N)\d{3}$|^16\d{5}$/.test(x)) add('other', x);
+        else if (/^[A-Z]{1,4}\d{3,6}$/.test(x)) add('odd', x);
+      });
+      if (/^[A-Z]{2}$/.test(t) && /^\d{4}$/.test(tk[n + 1] || '') && have[t + tk[n + 1]]) add('odd', t + ' ' + tk[n + 1]);   // "AT 1500" may be a price
+    });
+    return o;
+  }
+  /** Listed SKUs one typing slip away (an extra letter or digit, or a space). */
+  function near_(code, have) {
+    var c = code.replace(/ /g, ''), out = have[c] ? [c] : [];
+    for (var i = 0; i < c.length; i++) { var x = c.slice(0, i) + c.slice(i + 1); if (have[x] && out.indexOf(x) < 0) out.push(x); }
+    return out;
+  }
+  /** rows = W&W pieces, lines = [type, no, date, item id, text, status]. Pure: decides, changes nothing. */
+  function outPlan_(rows, lines) {
+    var have = {}, seen = {}, prod = {}, plan = { out: {}, odd: [], noSku: [], other: 0, checked: 0 }, other = {};
+    rows.forEach(function (r) { [up_(r.id), up_(r.slug)].forEach(function (k) { if (k) have[k] = r; }); });
+    function see(k) { return seen[k] = seen[k] || { inv: 0, sold: null, memo: null, memoSold: null }; }
+    lines.forEach(function (l) {
+      var type = String(l[0]), id = up_(l[3]), st = up_(l[5]), isOut = st !== 'RETURNED', doc = type + ' ' + l[1], ks;
+      if (type === 'Product') { if (have[id] && (st === 'SOLD' || st === 'ON MEMO')) prod[id] = st === 'SOLD' ? 'Sold' : 'On memo'; return; }
+      plan.checked++;
+      if (!/^NON[- ]?STOCK/.test(id) && id) ks = have[id] ? [id] : [];
+      else {
+        var f = skusIn_(l[4], have); ks = f.hits;
+        if (isOut) {
+          var x = { doc: doc, date: String(l[2]), text: txt_(l[4], 90), st: st === 'ON MEMO' ? 'On memo' : 'Sold' };
+          f.other.forEach(function (k) { other[k] = 1; });
+          if (f.odd.length) { x.maybe = []; f.odd.forEach(function (c) { near_(c, have).forEach(function (k) { x.maybe.push({ sku: k, name: txt_(have[k].title || have[k].name, 60), shown: shown_(have[k]) }); }); }); plan.odd.push(x); }
+          else if (!ks.length && !f.other.length) plan.noSku.push(x);
+        }
+      }
+      ks.forEach(function (k) {
+        var s = see(k);
+        if (type === 'Invoice') { s.inv++; if (isOut) s.sold = doc; }
+        else if (st === 'ON MEMO') s.memo = doc;
+        else if (isOut) s.memoSold = doc;                                               // sold from a memo: the invoice, when there is one, says if it came back
+      });
+    });
+    Object.keys(prod).forEach(function (k) { see(k); });
+    Object.keys(seen).forEach(function (k) {
+      var s = seen[k], why = s.sold ? 'Sold, ' + s.sold : s.memo ? 'On memo, ' + s.memo : s.memoSold && !s.inv ? 'Sold, ' + s.memoSold : prod[k] || '', id = String(have[k].id);
+      if (why && !plan.out[id]) plan.out[id] = why;
+    });
+    plan.other = Object.keys(other).length;
+    function late(a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; }
+    plan.odd.sort(late); plan.noSku.sort(late);
+    return plan;
+  }
+  function shown_(r) { return catOpen_(r); }
+  function outLines_() {
+    var sh = ss_().getSheetByName(OUT_TAB), n = sh ? sh.getLastRow() - 1 : 0;
+    return n > 0 ? sh.getRange(2, 1, n, 6).getDisplayValues() : [];
+  }
+  /** Sync-key route: the complete, fresh reading of Uploadify. A partial reading is refused, so the last good one stays. */
+  function uploadifyRead(d) {
+    d = d || {}; var docs = Number(d.docs) || 0, lines = Array.isArray(d.lines) ? d.lines : [], prods = Array.isArray(d.products) ? d.products : [];
+    var last = JSON.parse(setting_('uplRead') || '{}');
+    if (Number(d.failed)) throw new Error(d.failed + ' documents could not be read. Nothing was saved.');
+    if (!docs || !lines.length || !prods.length) throw new Error('That reading is empty. Nothing was saved.');
+    if (docs < (last.docs || 0) * 0.95 || prods.length < (last.products || 0) * 0.8) throw new Error('That reading is much smaller than the last one (' + docs + ' documents, ' + prods.length + ' products). Nothing was saved.');
+    var rows = lines.map(function (l) { return [l[0] === 'memo' ? 'Memo' : 'Invoice', txt_(l[1], 30), txt_(l[2], 20), txt_(l[3], 60), txt_(l[4], 300).replace(/^[=+]+/, ''), txt_(l[5], 30)]; })
+      .concat(prods.map(function (p) { return ['Product', '', '', txt_(p[0], 60), '', txt_(p[1], 30)]; }));
+    var at = Date.now();
+    lock_(function () {
+      var ss = ss_(), sh = ss.getSheetByName(OUT_TAB) || ss.insertSheet(OUT_TAB);
+      if (sh.getMaxRows() < rows.length + 1) sh.insertRowsAfter(sh.getMaxRows(), rows.length + 1 - sh.getMaxRows());
+      sh.getRange(1, 1, sh.getMaxRows(), 6).clearContent().setNumberFormat('@');         // plain text: "1/2" must not become a date
+      sh.getRange(1, 1, rows.length + 1, 6).setValues([['type', 'no', 'date', 'item', 'text', 'status']].concat(rows));
+      setting_('uplRead', JSON.stringify({ at: at, docs: docs, lines: lines.length, products: prods.length }));
+    });
+    return { saved: rows.length, at: at };
+  }
+  /** The button. go = true hides every match from clients (Karan only); anything else only reports. */
+  function memoCheck(go) {
+    go = go === true; if (go && !karan_()) throw new Error('Only Karan can hide these pieces.');
+    return lock_(function () {
+      var read = JSON.parse(setting_('uplRead') || '{}'), lines = outLines_();
+      if (!read.at || lines.length !== read.lines + read.products) throw new Error('Uploadify has not been read yet, so nothing was checked.');
+      var rows = rows_(), plan = outPlan_(rows, lines), hide = [], back = [], noSku = 0;
+      rows.forEach(function (r) {
+        var why = plan.out[String(r.id)], st = String(r.status || 'new'), mine = st === 'pass' && String(r.note).indexOf(OUT_NOTE) === 0;
+        if (shown_(r) && !r.slug && !/^[A-Z]{2}\d{4}$/.test(up_(r.id))) noSku++;
+        if (why && (shown_(r) || st === 'hold')) {
+          hide.push({ id: String(r.id), sku: String(r.slug || r.id), name: txt_(r.title || r.name, 90), why: why, was: st });
+          if (go) { var old = String(r.note || '').replace(/^Uploadify check: .*? \(was \w+\)(?: \| )?/, ''); r.note = OUT_NOTE + why + ' (was ' + st + ')' + (old ? ' | ' + old : ''); r.status = 'pass'; }
+        } else if (mine && !why) back.push({ id: String(r.id), sku: String(r.slug || r.id), name: txt_(r.title || r.name, 90), why: String(r.note).slice(OUT_NOTE.length).split(' (was ')[0] });
+      });
+      if (go && hide.length) outSave_(rows);
+      return { hidden: go, hide: hide, back: back, odd: plan.odd, noSku: plan.noSku, other: plan.other, checked: plan.checked, docs: read.docs, readAt: read.at, pieces: rows.length, piecesNoSku: noSku };
+    });
+  }
+  function outSave_(rows) {                                                               // only these two columns, so prices, photos and posts are never touched
+    ['status', 'note'].forEach(function (c) { items_().getRange(2, COLS.indexOf(c) + 1, rows.length, 1).setValues(rows.map(function (r) { return [r[c] == null ? '' : r[c]]; })); });
+  }
+  /** Karan: put pieces the button hid back where they were. */
+  function memoUndo(ids) {
+    if (!karan_()) throw new Error('Only Karan can show pieces to clients.');
+    var want = {}, done = []; (Array.isArray(ids) ? ids : []).forEach(function (i) { want[String(i)] = 1; });
+    lock_(function () {
+      var rows = rows_(); rows.forEach(function (r) {
+        var m = String(r.note).match(/^Uploadify check: .*? \(was (new|pick|live|hold)\)(?: \| ([\s\S]*))?$/);
+        if (want[String(r.id)] && r.status === 'pass' && m) { r.status = m[1]; r.note = m[2] || ''; done.push(String(r.id)); }
+      });
+      if (done.length) outSave_(rows);
+    });
+    return done;
+  }
   /** New pieces from Unvault's "to sort" and "in progress" exports. Added hidden from clients (status hold), at the usual price
    *  (Actual Unvault Offer + 10%). Pieces already on the list are left exactly as they are. "Completed" pieces are not added. */
   function addHidden(text, fileName) {
@@ -1109,7 +1233,7 @@ var MOD_SALE = (function () {
     return { msg: 'Test email sent to karan@jupiterrain.com only.' };
   }
 
-  return { boot: boot, rates: rates, item: item, photoUrls: photoUrls, photoStatus: photoStatus, photoTodo: photoTodo, photoPull: photoPull, photoKeep: photoKeep, photoLinks: photoLinks, addHidden: addHidden, release: release, catBig: catBig, importGmail: importGmail, importCsv: importCsv, pick: pick, pickMany: pickMany, save: save, addPhotos: addPhotos, describe: describe,
+  return { boot: boot, rates: rates, item: item, photoUrls: photoUrls, photoStatus: photoStatus, photoTodo: photoTodo, photoPull: photoPull, photoKeep: photoKeep, photoLinks: photoLinks, addHidden: addHidden, release: release, memoCheck: memoCheck, memoUndo: memoUndo, uploadifyRead: uploadifyRead, catBig: catBig, importGmail: importGmail, importCsv: importCsv, pick: pick, pickMany: pickMany, save: save, addPhotos: addPhotos, describe: describe,
            post: post, sold: sold, undo: undo, decide: decide, photo: photo, removePhoto: removePhoto, clearPhotos: clearPhotos, startVideo: startVideo, videoChunk: videoChunk, video: video, setDealers: setDealers, sendEmail: sendEmail, testEmail: testEmail,
            catalog: catalog, catPhotos: catPhotos, catShot: catShot, catRequestPhotos: catRequestPhotos, catOrder: catOrder, orderDone: orderDone, catPartnerRequest: catPartnerRequest, catListAdd: catListAdd, shareCosts: shareCosts, photoDone: photoDone, setPath: setPath, setPathMany: setPathMany, catalogInfo: catalogInfo, catalogSet: catalogSet, shareCreate: shareCreate, shareList: shareList, shareDelete: shareDelete, shareGet: shareGet, shareUpdate: shareUpdate, adminInfo: adminInfo,
            _auto: function () { JR__name = 'Karan'; return sendEmail(true); }, _ss: ss_ };
@@ -1117,11 +1241,16 @@ var MOD_SALE = (function () {
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_SALE_MOD_ = { who: ['Karan', 'Leo'],
-  pub: ['boot', 'rates', 'item', 'photoUrls', 'photoStatus', 'photoTodo', 'photoPull', 'photoKeep', 'photoLinks', 'addHidden', 'release', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'removePhoto', 'clearPhotos', 'photoDone', 'orderDone', 'setPath', 'setPathMany', 'startVideo', 'videoChunk', 'video', 'setDealers', 'sendEmail', 'testEmail', 'catalogInfo', 'catalogSet', 'shareCreate', 'shareList', 'shareDelete', 'shareGet', 'shareUpdate', 'adminInfo', 'shareCosts'],
+  pub: ['boot', 'rates', 'item', 'photoUrls', 'photoStatus', 'photoTodo', 'photoPull', 'photoKeep', 'photoLinks', 'addHidden', 'release', 'memoCheck', 'memoUndo', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'removePhoto', 'clearPhotos', 'photoDone', 'orderDone', 'setPath', 'setPathMany', 'startVideo', 'videoChunk', 'video', 'setDealers', 'sendEmail', 'testEmail', 'catalogInfo', 'catalogSet', 'shareCreate', 'shareList', 'shareDelete', 'shareGet', 'shareUpdate', 'adminInfo', 'shareCosts'],
   open: ['catalog', 'catPhotos', 'catBig', 'catShot', 'catRequestPhotos', 'catOrder', 'catPartnerRequest', 'catListAdd'] };   // client catalog: no sign-in, checked against the private link key instead
 JR_MODS.sale = JR_SALE_MOD_;
 var JR_route_before_sale_ = JR_route_;
 JR_route_ = function (q) {
+  if (q && String(q.m || '') === 'sync' && String(q.f || '') === 'uploadifyRead') {   // Claude's reading of Uploadify, same sync key as the catalog sync
+    var sk = PropertiesService.getScriptProperties().getProperty('BT_SYNC_KEY');
+    if (!sk || sk.length < 24 || String(q.k || '') !== sk) throw new Error('Sync key refused.');
+    return MOD_SALE.uploadifyRead(Array.isArray(q.a) ? q.a[0] : null);
+  }
   JR_MODS.sale = JR_SALE_MOD_;
   if (q && String(q.m || '') === 'sale') {
     var f = String(q.f || ''), a = Array.isArray(q.a) ? q.a : [];
