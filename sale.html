@@ -127,7 +127,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
   <div id="note" role="status" aria-live="polite"></div>
   <div id="phbar" class="hide"><span id="phtxt" role="status"></span>
     <button class="btn sm" id="phGo" type="button"></button>
-    <label class="btn ghost sm" id="phUp" style="margin:0;color:var(--acc);font-size:13px">Upload photos only<input type="file" id="fPhCsv" accept=".csv,text/csv" multiple class="hide"></label>
+    <label class="btn ghost sm" id="phUp" style="margin:0;color:var(--acc);font-size:13px">Update photos + new pieces<input type="file" id="fPhCsv" accept=".csv,text/csv" multiple class="hide"></label>
     <div class="phb hide" id="phb"><i id="phi"></i></div></div>
   <div class="tabs" role="tablist" id="tabs"></div>
   <div id="list"></div>
@@ -190,6 +190,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
   function busy(b, on, t) { if (!b) return; if (on) { b.dataset.t = b.innerHTML; b.disabled = true; b.innerHTML = '<span class="spin" aria-hidden="true"></span> ' + (t || 'Working…'); } else { b.disabled = false; if (b.dataset.t) b.innerHTML = b.dataset.t; } }
   var TABS = [
     ['new', 'Master', function (i) { return i.status === 'new'; }],
+    ['hold', '🔒 New – hidden', function (i) { return i.status === 'hold'; }],
     ['pick', 'Selected', function (i) { return i.status === 'pick'; }],
     ['live', 'Live', function (i) { return i.status === 'live' && !i.decide; }],
     ['decide', 'Unsold – decide', function (i) { return i.decide; }],
@@ -220,7 +221,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     var f = (TABS.filter(function (t) { return t[0] === TAB; })[0] || TABS[0])[2], list = D.items.filter(f);
     var hint = { photo: 'Clients asked for more photos of these pieces. Take good photos (light box or camera roll); once saved, the piece leaves this list and the client sees the new photos in the catalog.', pick: 'Open each piece, take 2–3 photos and post it.', live: 'Posted. 3 days to sell each piece.', decide: 'Still unsold after 3 days: repost for 3 more days, or leave it with Unvault. Nothing goes to any melt list from here.' }[TAB];
     var h = hint ? '<p class="m" style="font-size:13px;color:var(--muted);margin:0 0 8px">' + esc(hint) + '</p>' : '';
-    if (TAB === 'new') { master(list); return; }
+    if (TAB === 'new' || TAB === 'hold') { master(list); return; }
     if (TAB === 'pick' && list.length) h = '<div class="acts" style="margin:0 0 10px"><button class="btn gold full" type="button" data-fast="1">⚡ Fast shoot — ' + list.length + ' piece' + (list.length === 1 ? '' : 's') + '</button></div>' + h;
     if (!list.length) { $('list').innerHTML = h + '<div class="empty">Nothing here.</div>'; return; }
     if (TAB === 'pick' || TAB === 'photo') {   // grouped by the day the piece went into sort in progress (newest first)
@@ -305,6 +306,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
   function brandOf(i) { var n = String(i.name || ''); for (var b = 0; b < BRANDS.length; b++) if (BRANDS[b][1].test(n)) return BRANDS[b][0]; return ''; }
   function master(list) {
     Object.keys(SEL).forEach(function (k) { if (!list.some(function (i) { return i.id === k; })) delete SEL[k]; });
+    if (!list.length && TAB === 'hold') { $('list').innerHTML = '<div class="empty">No hidden pieces.</div>'; return; }
     if (!list.length) { $('list').innerHTML = '<div class="empty">The master list is empty. Tap “Upload master” and choose Unvault\'s CSV.</div>'; return; }
     var paths = list.map(function (i) { return i.path || ''; }).filter(function (p, k, a) { return p && a.indexOf(p) === k; }).sort();
     if (PF && paths.indexOf(PF) < 0) PF = '';
@@ -342,7 +344,8 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
       (paths.length > 1 ? grp('List', opt('pf', '', PF, 'All lists') + paths.map(function (p) { return opt('pf', p, PF, esc(p), nP[p]); }).join('')) : '') +
       '</aside><div class="scrim' + (SIDE ? ' open' : '') + '" data-side="close"></div>';
     var n = Object.keys(SEL).length;
-    $('list').innerHTML = '<div class="mlay">' + side + '<div class="mmain">' +
+    var hold = TAB === 'hold', hb = hold ? '<div class="rate"><span>New pieces from Unvault. Clients can\'t see these' + (D.karan ? '.' : ' until Karan shows them.') + '</span>' + (D.karan ? '<button type="button" class="btn sm" data-rel="all">Show all ' + list.length.toLocaleString('en-US') + ' to clients</button>' : '') + '</div>' : '';
+    $('list').innerHTML = '<div class="mlay">' + side + '<div class="mmain">' + hb +
       '<div class="find"><button type="button" class="btn ghost sm fbtn" data-side="open">☰ Filters' + (active ? ' (' + active + ')' : '') + '</button><label for="q" class="hide">Search</label><input id="q" type="search" placeholder="Search ' + list.length + ' pieces (SKU, name, 18k…)" value="' + esc(Q) + '"></div>' +
       rateLine() +
       '<p class="m" style="font-size:12px;color:var(--muted);margin:0 0 6px">' + shown.length + ' piece' + (shown.length === 1 ? '' : 's') + (shown.length > MORE ? ', showing ' + MORE : '') + '</p>' +
@@ -356,7 +359,7 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
       (n ? '<div class="sbar" role="region" aria-label="Ticked pieces"><span class="c">' + n + ' ticked</span>' +
         '<button type="button" class="btn ghost sm" data-m="clear">Clear</button><button type="button" class="btn ghost sm" data-m="pass">Not selling</button>' +
         '<span class="c">Path:</span>' + ['P1', 'P2'].map(function (p) { return '<button type="button" class="btn ghost sm" data-m="path:' + p + '">' + p + '</button>'; }).join('') +
-        '<button type="button" class="btn sm" data-m="pick">Move to Selected</button></div>' : '');
+        (!hold ? '<button type="button" class="btn sm" data-m="pick">Move to Selected</button>' : D.karan ? '<button type="button" class="btn sm" data-rel="sel">Show to clients</button>' : '') + '</div>' : '');
     setTimeout(fillPhotos, 0);
     var qi = $('q'); qi.oninput = function () { Q = qi.value; MORE = 60; var p = qi.selectionStart; draw(); var x = $('q'); x.focus(); try { x.setSelectionRange(p, p); } catch (e) {} };
   }
@@ -405,6 +408,12 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
     var sob = e.target.closest('button[data-so]'); if (sob) { SORT = sob.dataset.so; MORE = 60; draw(); return; }
     var mi = e.target.closest('.mini');
     if (mi) { var k = mi.dataset.id; if (SEL[k]) delete SEL[k]; else SEL[k] = 1; draw(); return; }
+    var rel = e.target.closest('button[data-rel]');
+    if (rel) {
+      var rs = rel.dataset.rel === 'all' ? [] : Object.keys(SEL), rn = rs.length || D.items.filter(function (i) { return i.status === 'hold'; }).length;
+      if (!window.confirm('Show ' + rn.toLocaleString('en-US') + ' new piece' + (rn === 1 ? '' : 's') + ' to clients on the client page?')) return;
+      busy(rel, true); run('release', [rs]).then(function (r) { SEL = {}; load(r); }, function (er) { busy(rel, false); note(er.message, 'bad'); }); return;
+    }
     var mb = e.target.closest('button[data-m]');
     if (mb) {
       var m = mb.dataset.m, ids = Object.keys(SEL);
@@ -673,8 +682,8 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
      works, makes it smaller and saves it in the private Drive folder. It can stop at any time and go on later. */
   var PS = null, SAVING = false;
   function phDraw(run) {
-    var s = PS || {}, open = (s.total || 0) - (s.saved || 0);
-    $('phbar').classList.toggle('hide', !PS || (!open && !run));
+    var s = PS || {};
+    $('phbar').classList.toggle('hide', !PS && !run);
     $('phtxt').textContent = run ? 'Saving photos: ' + run.done.toLocaleString('en-US') + ' of ' + run.of.toLocaleString('en-US') + (run.bad ? ' · ' + run.bad + ' could not be saved' : '') + '. Keep this page open.'
       : (s.saved || 0).toLocaleString('en-US') + ' of ' + (s.total || 0).toLocaleString('en-US') + ' photos saved' + (s.ready ? ' · ' + s.ready.toLocaleString('en-US') + ' ready to save' : '') + (s.expired ? ' · ' + s.expired.toLocaleString('en-US') + ' need a fresh Unvault file (links expired)' : '') + '.';
     $('phGo').classList.toggle('hide', !run && !s.ready); $('phGo').textContent = run ? 'Stop' : 'Save photos now';
@@ -730,24 +739,38 @@ a.ph{font-size:13px;color:var(--acc);font-weight:600}
   }
   window.addEventListener('beforeunload', function (e) { if (SAVING) { e.preventDefault(); e.returnValue = ''; } });
   $('phGo').onclick = function () { if (SAVING) { SAVING = false; $('phGo').textContent = 'Stopping…'; } else phSave(); };
+  /* Unvault exports (to sort, in progress, completed): refresh the photos of listed pieces and add new pieces hidden from clients. */
   $('fPhCsv').onchange = function () {
     var fs = [].slice.call(this.files || []); this.value = ''; if (!fs.length) return;
-    var slug = {}, ord = {}, out = ['Slug,Order Short ID,Item Name,Item Photo'];
+    if (!D.items.length) { note('The list is still loading. Try again in a few seconds.', 'bad'); return; }
+    var slug = {}, ord = {}, links = ['Slug,Order Short ID,Item Name,Item Photo'], names = [], fresh = [];
+    var NEW = ['Slug', 'Order Short ID', 'Item Name', 'Item Photo', 'Item Value', 'Actual Unvault Offer', 'Sort In Progress At', 'Metal Type', 'Purity/Karat', 'Gross Weight', 'Net Weight', 'Distribution Stage'];
+    for (var k = 1; k <= 6; k++) NEW.push('Stone ' + k + ' Type', 'Stone ' + k + ' Origin', 'Stone ' + k + ' Total Carat');
     D.items.forEach(function (i) { slug[i.slug || i.id] = slug[i.id] = 1; if (i.order) ord[String(i.order).toUpperCase()] = 1; });
-    // One file at a time. Only these four columns, and only pieces on the list, leave this computer (no seller names or emails).
+    // One file at a time. Only the columns named here leave this computer (no seller names or emails).
     function next() {
-      var f = fs.shift(); if (!f) return run('photoLinks', [out.join('\n')]);
+      var f = fs.shift(); if (!f) return;
       note('Reading ' + f.name + '…', 'info');
       return f.text().then(function (t) {
-        var rows = parseCsv(t), h = (rows[0] || []).map(function (c) { return String(c).trim().toLowerCase(); }), at = ['slug', 'order short id', 'item name', 'item photo'].map(function (c) { return h.indexOf(c); });
-        if (at[3] < 0 || at[0] < 0 && at[1] < 0) throw new Error(f.name + ' has no photos in it. It needs the Item Photo and Slug columns.');
-        rows.slice(1).forEach(function (r) { if (r[at[3]] && (!D.items.length || slug[r[at[0]]] || ord[String(r[at[1]] || '').toUpperCase()])) out.push(at.map(function (i) { return csvCell(i < 0 ? '' : r[i]); }).join(',')); });
+        var rows = parseCsv(t), h = (rows[0] || []).map(function (c) { return String(c).trim().toLowerCase(); }), ix = function (c) { return h.indexOf(c.toLowerCase()); }, at = ['Slug', 'Order Short ID', 'Item Name', 'Item Photo'].map(ix), nw = NEW.map(ix), stage = ix('Distribution Stage');
+        if (at[3] < 0 || at[0] < 0) throw new Error(f.name + ' is not an Unvault distribution export. It needs the Slug and Item Photo columns.');
+        var line = function (r, cols) { return cols.map(function (i) { return csvCell(i < 0 ? '' : r[i]); }).join(','); };
+        rows.slice(1).forEach(function (r) {
+          var known = slug[r[at[0]]];
+          if (r[at[3]] && (known || ord[String(r[at[1]] || '').toUpperCase()])) links.push(line(r, at));
+          if (!known && stage >= 0 && /^\s*(to sort|in progress)\s*$/i.test(r[stage] || '')) { if (names.indexOf(f.name) < 0) names.push(f.name); fresh.push(line(r, nw)); }
+        });
         return next();
       });
     }
-    next().then(function (r) {
-      PS = r.status; PH = {}; phDraw(); draw();
-      note('Fresh photo links for ' + r.matched.toLocaleString('en-US') + ' pieces.' + (r.dead ? ' ' + r.dead.toLocaleString('en-US') + ' links in the file have already expired.' : '') + ' Prices and pieces were not changed.', r.matched ? 'ok' : 'bad');
+    var n = function (x) { return x.toLocaleString('en-US'); }, got = null, added = 0;
+    next().then(function () { note('Updating photo links…', 'info'); return run('photoLinks', [links.join('\n')]); }).then(function (r) {
+      got = r; PS = r.status; if (!fresh.length) return;
+      note('Adding new pieces, hidden from clients…', 'info');
+      return run('addHidden', [[NEW.join(',')].concat(fresh).join('\n'), names.join(', ')]).then(function (a) { added = a.added; PS = a.status; return run('boot').then(load); });
+    }).then(function () {
+      PH = {}; phDraw(); draw();
+      note('Fresh photo links for ' + n(got.matched) + ' pieces.' + (got.dead ? ' ' + n(got.dead) + ' links in the files have already expired.' : '') + (added ? ' ' + n(added) + ' new pieces added under “New – hidden”; clients can\'t see them yet.' : ' No new pieces.') + ' Pieces already on the list keep their prices.');
       if (PS.ready) phSave();
     }, function (e) { note(e.message, 'bad'); });
   };
