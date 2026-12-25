@@ -1023,20 +1023,23 @@ function renderP2rRec(){
     <button class="btn ${o?"ghost":""} p2rEdit" type="button" data-kind="out">${o?"Edit shipping details":"Ship this one, alone or with others"}</button>
     ${o?`<div class="step" style="margin-top:16px">2 · Melt result</div>
     ${r?kv([["Melted",p2rDay(r.date)],["Gold back",g(r.w)],...(r.split||[]).map(k=>[`&nbsp;&nbsp;${esc(k.k)}`,`${f2(k.w)} g${k.pur==null?"":" · "+f2(k.pur)+"%"}`]),["Purity",r.pur==null?"":p(r.pur)],["Pure gold back",r.fine==null?"":g(r.fine)],["Melt loss (waste)",p2rLoss(r,e)],["Worth, for information",p2rLossUsd(r,e)],["Gold payment",r.paid==null?"":m(r.paid)],["Diamonds back",[r.dct==null?"":f2(r.dct)+" ct",r.dn==null?"":r.dn+" stones"].filter(Boolean).join(" · ")],["Diamonds’ value",r.dval==null?"":m(r.dval)],...(r.exp||[]).map(x=>[esc(x.k),"−"+m(x.a)]),["Net received",r.dval!=null||(r.exp||[]).length?m(p2rNet(r)):""],["Their report",/^https?:\/\//i.test(r.link||"")?`<a href="${esc(r.link)}" target="_blank" rel="noopener">Open</a>`:""],["Note",esc(r.note)]]):'<div class="muted">Waiting for their result.</div>'}
-    <button class="btn ${r?"ghost":""} p2rEdit" type="button" data-kind="res">${r?"Edit result":"Add the melt result"}</button>`:""}
+    <button class="btn ${r?"ghost":""} p2rEdit" type="button" data-kind="res">${r?"Edit result":p2rMates(x).length>1?`Add the result for all ${p2rMates(x).length} shipped together`:"Add the melt result"}</button>`:""}
     <button class="btn ghost" id="p2rClose" type="button">Close</button></div>`;
 }
-/* One form for both steps: tick the shipments it covers, enter the details once. */
+/* Shipments sent in the same package as x that have no result yet, x included. They come back as one result (Karan, Dec 25). */
+const p2rMates = x => x.out ? p2rGroup("out",x.out.g).filter(y=>y===x||!y.res) : [x];
+/* One form for both steps: tick the shipments it covers, enter the details once. A new result covers the whole package unless some are unticked. */
 function openP2rForm(kind, id){
   const cur=id&&S.p2[id][kind], g=cur?cur.g:now().replace(/\D/g,"")+"-"+Math.random().toString(36).slice(2,6), d=cur||{}, inGroup=x=>x[kind]&&x[kind].g===g;
   const cand=p2rAll().filter(x=>inGroup(x) || (kind==="out" ? !x.out : x.out&&!x.res));
+  const sent=new Set(cand.map(x=>x.out&&x.out.g)), pre=kind!=="res"||cur ? [] : id ? p2rMates(S.p2[id]) : sent.size===1 ? cand : [];   // only one package waiting: tick it
   p2rF={kind, g, base:cur?p2rBase(kind,g):null, split:(d.split||[]).length>0};
   const val=v=>v==null?"":esc(v), out=kind==="out", today=now().slice(0,10);
   $("p2rForm").innerHTML=`<div class="card" style="border-color:var(--gold)"><div class="step">${out?"1 · Shipped":"2 · Melt result"}</div>
     <h2>${out?"Ship P2 shipments":"Melt result"}</h2>
-    <div class="small muted">${out?"Tick every JR-P2 number going out in this package. You enter the details once and each number keeps its own record.":"Tick the JR-P2 number this result is for. If they melted several together and gave one result, tick them all."}</div>
+    <div class="small muted">${out?"Tick every JR-P2 number going out in this package. You enter the details once and each number keeps its own record.":"Numbers shipped together get one result, so ticking one ticks them all. Untick any that this result doesn’t cover."}</div>
     <button class="linkBtn" id="p2rTick" type="button">Tick all</button>
-    <div style="max-height:320px;overflow-y:auto">${cand.map(x=>{ const e=p2rEst([x]), lock=out&&x.res; return `<div class="p2rRow" ${out?"":'style="grid-template-columns:auto 1fr"'}><input type="checkbox" id="pk-${esc(x.id)}" value="${esc(x.id)}" ${inGroup(x)||x.id===id?"checked":""} ${lock?"disabled":""}><label for="pk-${esc(x.id)}"><b>${esc(x.id)}</b><div class="small muted">${e.pcs} pcs · ${f2(e.n)} g est. net${lock?" · result in":out||!x.out?"":" · sent "+p2rDay(x.out.date).slice(0,-6)}</div></label>${out?`<input class="of" inputmode="decimal" autocomplete="off" placeholder="Offer $" aria-label="Your offer for ${esc(x.id)}" value="${x.out&&x.out.offer!=null?x.out.offer.toFixed(2):""}">`:""}</div>`; }).join("")}</div>
+    <div style="max-height:320px;overflow-y:auto">${cand.map(x=>{ const e=p2rEst([x]), lock=out&&x.res; return `<div class="p2rRow" ${out?"":'style="grid-template-columns:auto 1fr"'}><input type="checkbox" id="pk-${esc(x.id)}" value="${esc(x.id)}" ${inGroup(x)||x.id===id||pre.includes(x)?"checked":""} ${lock?"disabled":""}><label for="pk-${esc(x.id)}"><b>${esc(x.id)}</b><div class="small muted">${e.pcs} pcs · ${f2(e.n)} g est. net${lock?" · result in":out||!x.out?"":" · sent "+p2rDay(x.out.date).slice(0,-6)+(p2rMates(x).length>1?" with "+p2rMates(x).filter(y=>y!==x).map(y=>esc(y.id.replace(/^JR-P2-/,""))).join(", "):"")}</div></label>${out?`<input class="of" inputmode="decimal" autocomplete="off" placeholder="Offer $" aria-label="Your offer for ${esc(x.id)}" value="${x.out&&x.out.offer!=null?x.out.offer.toFixed(2):""}">`:""}</div>`; }).join("")}</div>
     <div class="calc" id="p2rCalc"></div>
     ${out?`<label for="p2rPctIn">Fill in the offers from your % (optional, .6 or 60 = 60% of Unvault's price)</label><div style="display:flex;gap:8px"><input id="p2rPctIn" inputmode="decimal" autocomplete="off" placeholder="e.g. .6"><button class="btn ghost" id="p2rFill" type="button" style="margin:0;width:auto;padding:0 16px;white-space:nowrap">Fill in offers</button></div><div id="p2rFillMsg"></div>
     <div class="row"><div><label for="p2rDate">Date sent</label><input id="p2rDate" type="date" value="${esc(d.date||today)}"></div><div><label for="p2rTo">Sent to</label><input id="p2rTo" autocomplete="off" value="${val(d.to)}"></div></div>
@@ -1152,7 +1155,8 @@ $("v-p2res").addEventListener("click",e=>{
   const on={p2rShip:()=>openP2rForm("out"), p2rAdd:()=>openP2rForm("res"), p2rCsv:p2rCsvFile, p2rClose:()=>{ p2rOpen=null; renderP2rRec(); }, p2rCancel:closeP2rForm, p2rSave:saveP2r, p2rFill:fillP2rOffers,
     p2rTick:()=>{ $("p2rForm").querySelectorAll(".p2rRow [type=checkbox]:not(:disabled)").forEach(c=>c.checked=true); calcP2r(); }, p2rMore:()=>addP2rLine({}), p2rExpMore:()=>addP2rExp({}), p2rSplitBtn:()=>{ p2rF.split=!p2rF.split; calcP2r(); }}[b.id]; if(on) on();
 });
-$("p2rForm").addEventListener("input",()=>{ calcP2r(); msg("p2rFormMsg","",""); });
+$("p2rForm").addEventListener("input",e=>{ const x=p2rF&&p2rF.kind==="res"&&!p2rF.base&&e.target.type==="checkbox"&&e.target.checked&&S.p2[e.target.value];
+  if(x) p2rMates(x).forEach(y=>{ const c=$("pk-"+y.id); if(c) c.checked=true; }); calcP2r(); msg("p2rFormMsg","",""); });
 
 /* ---------- Recheck: scan what is physically in a shipped P2 bag or setter bag and compare ---------- */
 let rc = { id: "", scans: [] };
