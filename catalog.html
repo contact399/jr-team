@@ -200,7 +200,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     <div class="fine" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">Change all by <input id="spct" type="number" step="1" placeholder="%" style="width:70px;font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px"> % <button type="button" id="spctgo" style="font:inherit;font-size:12px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer">Apply</button> <span id="scostbox" class="hide">· Our cost + <input id="scostpct" type="number" step="1" value="10" style="width:56px;font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px"> % <button type="button" id="scostgo" style="font:inherit;font-size:12px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer">Fill</button></span> <button type="button" id="sclear" style="font:inherit;font-size:12px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer">Use catalog prices</button></div>
     <div id="sitems" style="max-height:38vh;overflow:auto;border:1px solid var(--line);border-radius:10px"></div>
     <div id="spartner" class="hide" style="display:flex;flex-direction:column;gap:6px;border:1px solid var(--line);border-radius:10px;padding:10px">
-      <label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="sbrowse"> Client can browse all pieces and add to this list</label>
+      <label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="sbrowse"> Client can browse the client site and add to this list</label>
       <label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="spask"> Show “Become a partner” button on this link</label>
       <div id="spstat" class="fine"></div>
     </div>
@@ -492,7 +492,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   function draw() {
     var list = filtered(), part = list.slice(0, SHOW);
     $('msg').classList.toggle('hide', !!list.length);
-    if (!list.length) $('msg').textContent = 'No pieces match. Try a different search or clear the filters.';
+    if (!list.length) $('msg').textContent = ALL.length ? 'No pieces match. Try a different search or clear the filters.' : 'New pieces are being selected. Please check back soon, or call us at 212-754-4966.';
     $('grid').innerHTML = part.map(cardHtml).join('');
     $('cnt').textContent = list.length.toLocaleString('en-US') + ' piece' + (list.length === 1 ? '' : 's') + (list.length > part.length ? ' · showing ' + part.length : '');
     $('more').classList.toggle('hide', list.length <= SHOW);
@@ -509,9 +509,9 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   var PC = 'https://app.jupiterrain.com/ph/' + encodeURIComponent(KEY) + '/';
   function pcGet(ids) {
     var o = {}; if (!window.caches) return Promise.resolve(o);
-    return caches.open('ww-ph').then(function (c) { return Promise.all(ids.map(function (id) { return c.match(PC + encodeURIComponent(id)).then(function (r) { return r && r.text(); }).then(function (t) { if (!t) return; var k = t.indexOf('|'); if (Number(t.slice(0, k)) > Date.now() - 12096e5) o[id] = t.slice(k + 1); }); })); }).then(function () { return o; }, function () { return o; });
+    return caches.open('ww-ph2').then(function (c) { return Promise.all(ids.map(function (id) { return c.match(PC + encodeURIComponent(id)).then(function (r) { return r && r.text(); }).then(function (t) { if (!t) return; var k = t.indexOf('|'); if (Number(t.slice(0, k)) > Date.now() - 12096e5) o[id] = t.slice(k + 1); }); })); }).then(function () { return o; }, function () { return o; });
   }
-  function pcPut(m) { if (window.caches) caches.open('ww-ph').then(function (c) { Object.keys(m).forEach(function (id) { if (/^data:/.test(m[id])) c.put(PC + encodeURIComponent(id), new Response(Date.now() + '|' + m[id])).catch(function () {}); }); }).catch(function () {}); }
+  function pcPut(m) { if (window.caches) caches.open('ww-ph2').then(function (c) { Object.keys(m).forEach(function (id) { if (/^data:/.test(m[id])) c.put(PC + encodeURIComponent(id), new Response(Date.now() + '|' + m[id])).catch(function () {}); }); }).catch(function () {}); }
   function askBatch(need) {
     pcGet(need).then(function (have) {
       var ask = need.filter(function (id) { return !have[id]; }); if (!ask.length) return have;
@@ -617,7 +617,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     $('sitems').innerHTML = ids.map(function (id) {
       var i = byId(id), pr = prices && prices[id] ? prices[id] : '';
       var rm = '<button type="button" class="rm" data-srm="' + esc(id) + '" aria-label="Take this piece off the link">✕</button>';
-      if (!i) return '<div class="si"><span>Piece ' + esc(id) + '<small>No longer in the catalog (sold or removed)</small></span><span></span>' + rm + '</div>';
+      if (!i) return '<div class="si"><span>Piece ' + esc(id) + '<small>Not in Selected, so not on the main client site. This person still sees it here unless it has sold.</small></span><label><span class="hide">Price for piece ' + esc(id) + '</span><input type="number" min="1" step="1" inputmode="numeric" data-sp="' + esc(id) + '" value="' + pr + '"></label>' + rm + '</div>';
       return '<div class="si"><span>SKU ' + esc(i.s) + ' – ' + esc(String(i.n).slice(0, 60)) + '<small>Catalog: ' + (i.p ? money(i.p) : 'no price') + '</small></span>' +
         '<label><span class="hide">Price for SKU ' + esc(i.s) + '</span><input type="number" min="1" step="1" inputmode="numeric" data-sp="' + esc(id) + '" value="' + (pr || '') + '" placeholder="' + (i.p ? Math.round(i.p) : '') + '"></label>' + rm + '</div>';
     }).join('');
@@ -836,9 +836,10 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   }
   /* The last collection is kept on the device so the page opens straight away; fresh data replaces it a few seconds later. */
   var CK = 'https://app.jupiterrain.com/ww-cache/' + KEY;
-  function cacheGet() { try { return caches.open('ww').then(function (c) { return c.match(CK); }).then(function (r) { return r ? r.json() : null; }).catch(function () { return null; }); } catch (e) { return Promise.resolve(null); } }
-  function cachePut(r) { try { caches.open('ww').then(function (c) { return c.put(CK, new Response(JSON.stringify(r), { headers: { 'Content-Type': 'application/json' } })); }).catch(function () {}); } catch (e) {} }
-  function cacheDrop() { try { caches.open('ww').then(function (c) { return c.delete(CK); }).catch(function () {}); } catch (e) {} }
+  try { if (window.caches) { caches.delete('ww'); caches.delete('ww-ph'); } } catch (e) {}   // Dec 26 2026: drop the old copies of the full list and its photos kept on this device
+  function cacheGet() { try { return caches.open('ww2').then(function (c) { return c.match(CK); }).then(function (r) { return r ? r.json() : null; }).catch(function () { return null; }); } catch (e) { return Promise.resolve(null); } }
+  function cachePut(r) { try { caches.open('ww2').then(function (c) { return c.put(CK, new Response(JSON.stringify(r), { headers: { 'Content-Type': 'application/json' } })); }).catch(function () {}); } catch (e) {} }
+  function cacheDrop() { try { caches.open('ww2').then(function (c) { return c.delete(CK); }).catch(function () {}); } catch (e) {} }
   var SHOWN = false;
   document.addEventListener('click', function (e) {
     if (e.target && e.target.id === 'xopen') {
@@ -879,7 +880,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   function setBrowse(on) {
     if (on === BROWSE) return;
     if (on && !BOK) return;   // only a link Karan switched browsing on for (new server only)
-    lstat(on ? 'Loading every piece…' : 'Loading your list…');
+    lstat(on ? 'Loading the selected pieces…' : 'Loading your list…');
     rpc('catalog', [KEY, PASS, on ? 'all' : '']).then(function (r) {
       if (on && !(r.browse === true && r.browseOk)) { lstat(''); return; }
       BROWSE = on && !!r.all; SHOW = 48; show(r); lstat(BROWSE ? 'Tap + on any piece to add it to your list.' : '');

@@ -232,7 +232,7 @@ html body.ww h1,html body.ww h2,html body.ww h3{font-family:"Instrument Sans","P
       <button class="btn ghost" id="bTest" type="button">Send test to me</button>
       <button class="btn gold" id="bSend" type="button">Send today's email now</button></div>
     <h2 style="margin:22px 0 4px;font:600 20px 'Cormorant Garamond',Georgia,serif">Client catalog</h2>
-    <div class="m" style="font-size:13px;color:var(--muted)">A private page clients open to search every piece for sale (Master, Selected and Live). They see SKU, description, photos and the trade price, never the Unvault value, markup or gold value. Send the link only to trade clients.</div>
+    <div class="m" style="font-size:13px;color:var(--muted)">A private page for your clients. They see only the pieces in Selected and Live, with SKU, description, photos and the trade price, never the Unvault value, markup or gold value. Send the link only to trade clients.</div>
     <input id="catUrl" readonly style="margin-top:8px;font-size:13px" aria-label="Client catalog link">
     <div class="acts"><button class="btn" id="bCatCopy" type="button">Copy link</button>
       <a class="btn ghost" id="bCatOpen" target="_blank" rel="noopener" style="text-decoration:none">Open as a client</a>
@@ -318,7 +318,7 @@ html body.ww h1,html body.ww h2,html body.ww h3{font-family:"Instrument Sans","P
     $('list').classList.toggle('hide', TAB === 'set');
     if (TAB === 'set') { $('dl').value = D.dealerList || ''; $('emInfo').textContent = (D.dealers || 0) + ' dealer emails saved · ' + (D.emailWaiting || 0) + ' piece(s) waiting for today\'s email (goes out by itself at 5 PM)' + (D.quota != null ? ' · email quota left today: ' + D.quota : ''); catLoad(); return; }
     var f = (TABS.filter(function (t) { return t[0] === TAB; })[0] || TABS[0])[2], list = D.items.filter(f);
-    var hint = { photo: 'Clients asked for more photos of these pieces. Take good photos (light box or camera roll); once saved, the piece leaves this list and the client sees the new photos in the catalog.', pick: 'Open each piece, take 2–3 photos and post it.', live: 'Posted. 3 days to sell each piece.', decide: 'Still unsold after 3 days: repost for 3 more days, or leave it with Unvault. Nothing goes to any melt list from here.' }[TAB];
+    var hint = { photo: 'Clients asked for more photos of these pieces. Take good photos (light box or camera roll); once saved, the piece leaves this list and the client sees the new photos in the catalog.', pick: 'These pieces are on the client site now. Open each one, take 2–3 photos and post it. Back takes it off the client site.', live: 'Posted. 3 days to sell each piece.', decide: 'Still unsold after 3 days: repost for 3 more days, or leave it with Unvault. Nothing goes to any melt list from here.' }[TAB];
     var h = hint ? '<p class="m" style="font-size:13px;color:var(--muted);margin:0 0 8px">' + esc(hint) + '</p>' : '';
     if (TAB === 'new' || TAB === 'hold') { master(list); return; }
     if (TAB === 'pick' && list.length) h = '<div class="acts" style="margin:0 0 10px"><button class="btn gold full" type="button" data-fast="1">Fast shoot: ' + list.length + ' piece' + (list.length === 1 ? '' : 's') + '</button></div>' + h;
@@ -442,7 +442,7 @@ html body.ww h1,html body.ww h2,html body.ww h3{font-family:"Instrument Sans","P
       (paths.length > 1 ? grp('List', opt('pf', '', PF, 'All lists') + paths.map(function (p) { return opt('pf', p, PF, esc(p), nP[p]); }).join('')) : '') +
       '</aside><div class="scrim' + (SIDE ? ' open' : '') + '" data-side="close"></div>';
     var n = Object.keys(SEL).length;
-    var hold = TAB === 'hold', hb = hold ? '<div class="rate"><span>New pieces from Unvault. Clients can\'t see these' + (D.karan ? '.' : ' until Karan shows them.') + '</span>' + (D.karan ? '<button type="button" class="btn sm" data-rel="all">Show all ' + list.length.toLocaleString('en-US') + ' to clients</button>' : '') + '</div>' : '';
+    var hold = TAB === 'hold', hb = hold ? '<div class="rate"><span>New pieces from Unvault, not in Master yet' + (D.karan ? '.' : '. Karan moves them there.') + '</span>' + (D.karan ? '<button type="button" class="btn sm" data-rel="all">Move all ' + list.length.toLocaleString('en-US') + ' to Master</button>' : '') + '</div>' : '<div class="rate"><span>Clients see only the pieces in <b>Selected</b> and <b>Live</b>. Tick pieces here and press Move to Selected to put them on the client site.</span></div>';
     var VN = { u250: 'Under $250', u500: '$250–500', u1k: '$500–1,000', u2500: '$1,000–2,500', o2500: '$2,500+', none: 'No value' };
     var chips = [['cf', CF, CF], ['xf', XF, XF === 'need' ? 'No path on file' : XF], ['kf', KF, KF], ['vf', VF, VN[VF]], ['bf', BF, BF === '*' ? 'All branded' : BF], ['pf', PF, PF]].filter(function (c) { return c[1]; })
       .map(function (c) { return '<button type="button" class="fchip" data-un="' + c[0] + '" aria-label="Remove filter ' + esc(c[2]) + '">' + esc(c[2]) + '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button>'; }).join('');
@@ -469,7 +469,7 @@ html body.ww h1,html body.ww h2,html body.ww h3{font-family:"Instrument Sans","P
       (n ? '<div class="sbar" role="region" aria-label="Ticked pieces"><span class="c">' + n + ' ticked</span>' +
         '<button type="button" class="btn ghost sm" data-m="clear">Clear</button><button type="button" class="btn ghost sm" data-m="pass">Not selling</button>' +
         '<span class="c">Path:</span>' + ['P1', 'P2'].map(function (p) { return '<button type="button" class="btn ghost sm" data-m="path:' + p + '">' + p + '</button>'; }).join('') +
-        (!hold ? '<button type="button" class="btn sm" data-m="pick">Move to Selected</button>' : D.karan ? '<button type="button" class="btn sm" data-rel="sel">Show to clients</button>' : '') + '</div>' : '');
+        (!hold ? '<button type="button" class="btn sm" data-m="pick">Move to Selected</button>' : D.karan ? '<button type="button" class="btn sm" data-rel="sel">Move to Master</button>' : '') + '</div>' : '');
     if (sideTop && $('side')) $('side').scrollTop = sideTop;
     setTimeout(fillPhotos, 0);
   }
@@ -551,7 +551,7 @@ html body.ww h1,html body.ww h2,html body.ww h3{font-family:"Instrument Sans","P
     var rel = e.target.closest('button[data-rel]');
     if (rel) {
       var rs = rel.dataset.rel === 'all' ? [] : Object.keys(SEL), rn = rs.length || D.items.filter(function (i) { return i.status === 'hold'; }).length;
-      if (!window.confirm('Show ' + rn.toLocaleString('en-US') + ' new piece' + (rn === 1 ? '' : 's') + ' to clients on the client page?')) return;
+      if (!window.confirm('Move ' + rn.toLocaleString('en-US') + ' new piece' + (rn === 1 ? '' : 's') + ' to Master?')) return;
       busy(rel, true); run('release', [rs]).then(function (r) { SEL = {}; load(r); }, function (er) { busy(rel, false); note(er.message, 'bad'); }); return;
     }
     var mb = e.target.closest('button[data-m]');
@@ -832,13 +832,13 @@ html body.ww h1,html body.ww h2,html body.ww h3{font-family:"Instrument Sans","P
     var o = OUT; if (!o) return;
     var age = (Date.now() - o.readAt) / 36e5, when = new Date(o.readAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
     var row = function (t, sub, b) { return '<div class="orow"><span>' + t + '<small>' + sub + '</small></span>' + (b || '') + '</div>'; };
-    var piece = function (x, label) { return row('<b>' + esc(x.sku) + '</b> ' + esc(x.name), esc(x.why) + (x.was === 'hold' ? ' · was not shown to clients yet' : ''), x.undone ? '<b>Shown again</b>' : '<button type="button" class="btn ghost sm" data-back="' + esc(x.id) + '">' + label + '</button>'); };
+    var piece = function (x, label) { return row('<b>' + esc(x.sku) + '</b> ' + esc(x.name), esc(x.why) + (x.was === 'pick' || x.was === 'live' ? '' : ' · was not on the client site'), x.undone ? '<b>Shown again</b>' : '<button type="button" class="btn ghost sm" data-back="' + esc(x.id) + '">' + label + '</button>'); };
     var line = function (x) {
       return row(esc(x.text), esc(x.st + ', ' + x.doc + ' · ' + x.date) + (x.maybe && x.maybe.length ? '<br>Could be ' + x.maybe.map(function (m) { return '<b>' + esc(m.sku) + '</b> ' + esc(m.name) + (m.shown ? '' : ' (not shown to clients)'); }).join('<br>or ') : ''));
     };
     var more = function (t, rows) { return rows.length ? '<details><summary>' + t + '</summary>' + rows.map(line).join('') + '</details>' : ''; };
-    var vis = o.hide.filter(function (x) { return x.was !== 'hold'; }).length;
-    $('outres').innerHTML = '<div class="msg ' + (age > 26 ? 'bad' : 'ok') + '">' + (o.hide.length ? 'Hid ' + plural(vis, 'piece') + ' that clients could see' + (o.hide.length > vis ? ', plus ' + plural(o.hide.length - vis, 'new hidden piece') : '') + '.' : 'No new match. Nothing had to be hidden.') +
+    var vis = o.hide.filter(function (x) { return x.was === 'pick' || x.was === 'live'; }).length;
+    $('outres').innerHTML = '<div class="msg ' + (age > 26 ? 'bad' : 'ok') + '">' + (o.hide.length ? 'Hid ' + plural(vis, 'piece') + ' that clients could see' + (o.hide.length > vis ? ', plus ' + plural(o.hide.length - vis, 'piece') + ' from Master or New' : '') + '.' : 'No new match. Nothing had to be hidden.') +
       ' Checked against Uploadify as of ' + esc(when) + '. Anything sold or sent on memo after that is not included.' + (age > 26 ? ' That is more than a day old, so do not rely on it for the latest memos and invoices.' : '') + '</div>' +
       '<div class="m" style="font-size:12px;color:var(--muted)">' + plural(o.pieces, 'piece') + ' compared by SKU with ' + plural(o.checked, 'line') + ' on ' + o.docs.toLocaleString('en-US') + ' Uploadify invoices and memos, stock and non-stock.' + (o.piecesNoSku ? ' ' + plural(o.piecesNoSku, 'piece') + ' on this list ' + (o.piecesNoSku === 1 ? 'has' : 'have') + ' no SKU, so could not be checked.' : '') + '</div>' +
       (o.hide.length ? '<h3>Hidden now</h3>' + o.hide.map(function (x) { return piece(x, 'Undo'); }).join('') : '') +
