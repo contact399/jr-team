@@ -1,8 +1,8 @@
 /* Service worker: home-screen app, task alerts, and offline opening.
    Pages always come fresh from the network; the last copy is kept so the app still opens with no signal. */
-var CACHE = 'jr-pages-v5';   // v5: Unvault Bags page + alerts that stay until dismissed or replaced   // v4: refresh after the find/move/undo task update. v3: always ask the site for the newest page (no 10-minute browser copy); W&W Sale page added
+var CACHE = 'jr-pages-v6';   // v6: Auction Archive shows won lots by year. v5: Unvault Bags page + alerts that stay until dismissed or replaced   // v4: refresh after the find/move/undo task update. v3: always ask the site for the newest page (no 10-minute browser copy); W&W Sale page added
 var PAGES = ['index.html', 'petty.html', 'calls.html', 'captions.html', 'bins.html', 'melt.html', 'pearl.html',
-  'auction.html', 'sale.html', 'unvault.html', 'jr.js', 'bins-ns.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+  'auction.html', 'auction-new.html', 'sale.html', 'unvault.html', 'jr.js', 'bins-ns.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', function (e) {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then(function (c) { return Promise.all(PAGES.map(function (u) { return c.add(u).catch(function () {}); })); }));

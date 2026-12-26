@@ -292,11 +292,25 @@ button{font-size:16px!important;min-height:44px}
 .desc{font-size:17px!important}
 nav a span{font-size:12px!important}
 
+.st-f{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:10px;margin-top:10px}
+header{position:static!important;padding:14px 0 0!important;border:0!important}
+.st-seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;margin:0 0 14px;border-radius:12px;background:var(--sunk)}.st-seg button{min-height:44px;border:0;border-radius:9px;background:none;color:var(--muted);font-weight:600;cursor:pointer}.st-seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink)}
+.st-years{display:flex;gap:8px;overflow-x:auto;margin:0 0 12px;padding-bottom:2px}.st-years button{flex:none;display:flex;flex-direction:column;align-items:center;min-width:88px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}.st-years b{font-size:18px}.st-years small{color:var(--muted);font-size:13px}.st-years button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}.st-years button[aria-pressed="true"] small{color:inherit}
+.won-chips.st-cats{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}.st-cats .won-chip{flex:none}.panel.st-card{margin:0 0 8px}h3.st-s,h3.st-s small{font-family:var(--f-body)!important}
+.st-more{margin-top:4px}.st-more summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;color:var(--accent)}
+.st-y{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:26px 0 4px;font-size:26px}.st-y small{font:600 14px var(--f-body);color:var(--muted)}
+.st-s{display:flex;justify-content:space-between;gap:12px;margin:18px 0 8px;font:700 16px/1.35 var(--f-body)}.st-s span{min-width:0}.st-s span small{display:block}.st-s small{font-weight:500;font-size:13px;color:var(--muted)}.st-s>small{white-space:nowrap;padding-top:2px}
+.st-old{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;text-align:left;padding:14px 16px;margin:0 0 12px;border:0;border-radius:12px;background:var(--accent);color:var(--accent-ink);cursor:pointer}.st-old b{font-size:17px}.st-old small{font-size:14px;color:inherit}
+.st-bar{display:grid;grid-template-columns:1fr auto;gap:2px 10px;margin-top:10px}.st-bar i{grid-column:1/-1;height:8px;border-radius:4px;background:var(--accent)}.st-bar small{color:var(--muted)}
+.st-card{padding:0;overflow:hidden}.st-row{display:flex;justify-content:space-between;gap:12px;width:100%;text-align:left;background:none;border:0;padding:14px;color:var(--ink);cursor:pointer;font-weight:400;white-space:normal}
+.st-t,.st-p{display:flex;flex-direction:column;gap:2px;min-width:0}.st-p{text-align:right;white-space:nowrap;flex:none}.st-row small{color:var(--muted);font-size:13px}.st-row small.st-ok{color:var(--ok);font-weight:700}
+.st-d{width:calc(100% - 28px);margin:0 14px 10px;border-collapse:collapse;font-size:14px}.st-d th{text-align:left;font-weight:600;color:var(--muted);padding:6px 10px 6px 0;vertical-align:top;width:34%}.st-d td{padding:6px 0;overflow-wrap:anywhere}.st-d tr+tr{border-top:1px solid var(--line)}
+.st-card>.field,.st-card>.small{margin:0 14px 12px}.st-act{display:flex;flex-wrap:wrap;gap:10px;padding:0 14px 14px}.st-inv{display:inline-flex;align-items:center;min-height:44px;padding:8px 14px;border-radius:10px;background:var(--accent);color:var(--accent-ink);font-weight:600;text-decoration:none}
 </style>
 </head><body>
 <div class="wrap">
 <header>
-  <div class="brand"><h1>Europe Viewing Book</h1><span class="route">Geneva · Milan 10–11 · Paris 12 Nov</span></div>
+  <h1 style="position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%)">Auctions</h1>
   <nav aria-label="Sections">
     <a href="#upload" data-tab="upload"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg><span>Upload</span></a>
     <a href="#appointments" data-tab="appointments"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg><span>Appts</span></a>
@@ -322,7 +336,7 @@ const S={houses:[],lots:[],settings:structuredClone(DEFAULT_SETTINGS),offline:fa
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=v=>{if(v===""||v==null)return null;const n=Number(String(v).replace(/,/g,""));return isFinite(n)?n:null};
-const CUR={EUR:"€",CHF:"CHF ",GBP:"£",USD:"$"};
+const CUR={EUR:"€",CHF:"CHF ",GBP:"£",USD:"$",HKD:"HK$",CAD:"C$"};
 const money=(v,c)=>v==null||!isFinite(v)?"—":(CUR[c]||"")+Math.round(v).toLocaleString("en-US");
 const toast=t=>{const el=$("#toast");el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,2200)};
 
@@ -394,9 +408,9 @@ async function queueMedia(lotId,files){const l=S.lots.find(x=>x.id===lotId);if(!
     const rec={id:"m"+Date.now().toString(36)+Math.random().toString(36).slice(2,6),lotId:lotId,houseId:l.houseId,lotNo:l.lotNo,desc:l.desc,name:"Lot "+(l.lotNo||"")+" · "+name,mime:mime,blob:blob,t:Date.now()};
     try{await idbPut(rec,"media");n++}catch(e){toast("Couldn't store "+name+" on this phone")}}
   await countPhotos();if(n)toast(note("Added "+n+" photo/video"+(n===1?"":"s")+" to lot "+(l.lotNo||"")));render();flush()}
-function mediaBlock(l){const M=mediaArr(l),P=(S.mediaQ||[]).filter(x=>x.lotId===l.id);if(!M.length&&!P.length)return "";
+function mediaBlock(l){const M=mediaArr(l).filter(m=>m.kind!=="invoice"),P=(S.mediaQ||[]).filter(x=>x.lotId===l.id);if(!M.length&&!P.length)return "";
   return '<div class="media">'+M.map(m=>'<a class="mchip" href="'+esc(m.url)+'" target="_blank" rel="noopener">'+(/^video/.test(m.mime||"")?"Video":"Photo")+" "+esc(String(m.name||"").replace(/^Lot [^·]*· /,"").slice(0,24))+"</a>").join("")+P.map(p=>'<span class="mchip wait">'+(/^video/.test(p.mime||"")?"Video":"Photo")+(navigator.onLine?" · uploading":" · waiting for signal")+"</span>").join("")+"</div>"}
-function mediaLine(l){const n=mediaArr(l).length,p=(S.mediaQ||[]).filter(x=>x.lotId===l.id).length;return n||p?'<div class="small">'+(n?n+" photo/video"+(n===1?"":"s"):"")+(p?(n?" · ":"")+p+" waiting to upload":"")+"</div>":""}
+function mediaLine(l){const n=mediaArr(l).filter(m=>m.kind!=="invoice").length,p=(S.mediaQ||[]).filter(x=>x.lotId===l.id).length;return n||p?'<div class="small">'+(n?n+" photo/video"+(n===1?"":"s"):"")+(p?(n?" · ":"")+p+" waiting to upload":"")+"</div>":""}
 function applyResult(fn,r){if(!r||typeof r!=="object")return;
   if(fn==="saveLot"){const i=S.lots.findIndex(x=>x.id===r.id);if(i>=0)S.lots[i]=r;else S.lots.push(r)}
   else if(fn==="saveAuction"){const i=S.auctions.findIndex(x=>x.id===r.id);if(i>=0)S.auctions[i]=r;else S.auctions.push(r)}
@@ -590,7 +604,7 @@ function vFocus(){
   S.focus=key;const g=G.find(x=>x.key===key);
   const L=g.L.slice().sort(lotSort),hasBid=l=>num(dval(l,"bid"))!=null,hasHam=l=>num(dval(l,"hammer"))!=null;
   const nb=L.filter(hasBid).length,nh=L.filter(hasHam).length,won=L.filter(l=>isWon(l)&&hasHam(l));
-  let spend=0,spendOk=won.length>0;for(const l of won){const f=lotFigures(l),v=landedFromHammer(num(dval(l,"hammer")),f.cur,bpOf(f.h));if(v==null)spendOk=false;else spend+=v}
+  let spend=0,spendOk=won.length>0;for(const l of won){const f=lotFigures(l),v=refUSD(l)??landedFromHammer(num(dval(l,"hammer")),f.cur,bpOf(f.h));if(v==null)spendOk=false;else spend+=v}
   const F=S.fFilter||"all",FL={all:["All lots",L.length],nobid:["Need a bid",L.length-nb],bid:["Bid entered",nb],res:["Sold",nh]};
   const shown=L.filter(l=>F==="nobid"?!hasBid(l):F==="bid"?hasBid(l):F==="res"?hasHam(l):true);
   out+=`<section class="panel focus-h">
@@ -631,7 +645,7 @@ function vArchive(){
   if(!G.length)return `<div class="empty">No past sales yet. Sales move here automatically the day after they finish, or tap <b>Move this sale to Archive</b> in Bids.</div>`;
   let key=S.arcFocus;if(!G.some(g=>g.key===key))key=G[0].key;S.arcFocus=key;const g=G.find(x=>x.key===key);
   const L=g.L.slice().sort(lotSort),hasHam=l=>num(dval(l,"hammer"))!=null,won=L.filter(l=>isWon(l)&&hasHam(l));
-  let spend=0,spendOk=won.length>0;for(const l of won){const f=lotFigures(l),v=landedFromHammer(num(dval(l,"hammer")),f.cur,bpOf(f.h));if(v==null)spendOk=false;else spend+=v}
+  let spend=0,spendOk=won.length>0;for(const l of won){const f=lotFigures(l),v=refUSD(l)??landedFromHammer(num(dval(l,"hammer")),f.cur,bpOf(f.h));if(v==null)spendOk=false;else spend+=v}
   const F=S.aFilter||"all",FL={all:["All lots",L.length],won:["Won",L.filter(isWon).length],sold:["Sold",L.filter(hasHam).length],none:["Unsold / no result",L.filter(l=>!hasHam(l)).length]};
   const shown=L.filter(l=>F==="won"?isWon(l):F==="sold"?hasHam(l):F==="none"?!hasHam(l):true);
   let out=`<section class="panel focus-h">
@@ -655,7 +669,7 @@ function backCalc(l,mx){const f=lotFigures(l),c=f.cur,bp=bpOf(f.h),u=num(mx);if(
 function backLine(l,mx){const r=backCalc(l,mx);if(!r.rows)return `<span class="muted">${esc(r.msg)}</span>`;
   return `<table class="btab"><tr><th></th><th>Hammer</th><th>Landed</th></tr>${r.rows.map(([k,h,u],i)=>`<tr${i?' class="over"':""}><td>${k}</td><td>${money(h,r.c)}</td><td><b>${money(u,"USD")}</b></td></tr>`).join("")}</table><div class="small muted">Landed = hammer + ${r.bp}% premium, FX, ${num(S.settings.buffer)||0}% FX buffer, ${num(S.settings.costs)||0}% shipping/import.</div>`}
 function vBidCard(l){
-  const f=lotFigures(l),c=f.cur,id=l.id,d=draftOf(l),M=mediaArr(l),q=(S.mediaQ||[]).filter(x=>x.lotId===id).length;
+  const f=lotFigures(l),c=f.cur,id=l.id,d=draftOf(l),M=mediaArr(l).filter(m=>m.kind!=="invoice"),q=(S.mediaQ||[]).filter(x=>x.lotId===id).length;
   const bid=dval(l,"bid"),ham=dval(l,"hammer"),w=isWon(l),hn=num(ham);
   const est=l.estLow||l.estHigh?money(num(l.estLow),c)+"–"+money(num(l.estHigh),c).replace(/^\D+/,""):"";
   const sub=[est&&"Est. "+est,l.weight?l.weight+" "+f.unit:"",l.lab,M.length?M.length+" photo/video"+(M.length===1?"":"s"):"",q?q+" uploading":""].filter(Boolean).join(" · ");
@@ -918,17 +932,17 @@ document.addEventListener("click",e=>{const b=e.target.closest("button[data-act]
 function wonYes(v){return v===true||String(v).toUpperCase()==="TRUE"}
 function vWon(){
   if(S.state==="loading")return `<div class="empty">Loading lots…</div>`;
-  const W=S.lots.filter(isWon);
+  const W=S.lots.filter(l=>isWon(l)&&!oldWin(l)),oldN=S.lots.filter(l=>isWon(l)&&oldWin(l)).length;
   if(!W.length)return `<div class="empty">No won lots yet. Tick <b>We won it</b> on a lot after the sale and it shows up here.</div>`;
   const A=S.auctions||[],aOf=l=>A.find(a=>a.id===l.auctionId)||{};
-  const land=l=>{const o=num(l.landedUSD);if(o!=null)return o;const f=lotFigures(l),h=num(dval(l,"hammer"));return landedFromHammer(h,f.cur,bpOf(f.h))};
+  const land=l=>{const o=num(l.landedUSD);if(o!=null)return o;const ru=refUSD(l);if(ru!=null)return ru;const f=lotFigures(l),h=num(dval(l,"hammer"));return landedFromHammer(h,f.cur,bpOf(f.h))};
   const flt=S.wonF||"all";
   let L=W.slice().sort((x,y)=>String(aOf(y).saleDate||"").localeCompare(String(aOf(x).saleDate||""))||String(x.lotNo).localeCompare(String(y.lotNo),undefined,{numeric:true}));
   const unpaid=W.filter(l=>!wonYes(l.paid)).length,unship=W.filter(l=>!wonYes(l.shipped)).length;
   const tot=W.reduce((s,l)=>s+(land(l)||0),0);
   if(flt==="unpaid")L=L.filter(l=>!wonYes(l.paid));else if(flt==="unship")L=L.filter(l=>!wonYes(l.shipped));
   const chip=(k,t)=>`<button type="button" class="won-chip" data-act="wonf" data-k="${k}" aria-pressed="${flt===k}">${t}</button>`;
-  let out=`<section class="panel won-sum"><div><span>Won</span><b>${W.length}</b></div><div><span>Landed total</span><b>${money(tot,"USD")}</b></div><div><span>Invoice unpaid</span><b class="${unpaid?"wn":""}">${unpaid}</b></div><div><span>Not shipped</span><b class="${unship?"wn":""}">${unship}</b></div></section>
+  let out=`${oldN?`<button type="button" class="st-old" data-act="oldwins"><b>See all ${W.length+oldN} wins by year</b><small>${oldN} older lots, with prices and invoices</small></button>`:""}<section class="panel won-sum"><div><span>Won</span><b>${W.length}</b></div><div><span>Landed total</span><b>${money(tot,"USD")}</b></div><div><span>Invoice unpaid</span><b class="${unpaid?"wn":""}">${unpaid}</b></div><div><span>Not shipped</span><b class="${unship?"wn":""}">${unship}</b></div></section>
   <div class="won-chips">${chip("all","All "+W.length)}${chip("unpaid","Unpaid "+unpaid)}${chip("unship","Not shipped "+unship)}</div>`;
   out+=L.map(l=>{const f=lotFigures(l),c=f.cur,a=aOf(l),h=num(dval(l,"hammer")),est=land(l),calc=(()=>{const f2=lotFigures(l);return landedFromHammer(h,f2.cur,bpOf(f2.h))})();
     const pd=wonYes(l.paid),sh=wonYes(l.shipped);
@@ -948,6 +962,71 @@ document.addEventListener("change",e=>{const t=e.target,a=t.dataset&&t.dataset.a
   if(a==="wonchk")l[t.dataset.k]=t.checked;else l[t.dataset.k]=t.dataset.k==="landedUSD"?String(t.value).replace(/[$,\s]/g,""):t.value;
   store.saveLot(l,true);toast(note("Lot "+(l.lotNo||"")+" saved"));render()});
 document.addEventListener("click",e=>{const b=e.target.closest("button[data-act=wonf]");if(!b)return;S.wonF=b.dataset.k;render()});
+
+
+/* ===== Archive > My wins: every won lot, compared by price per chow / ct / gram, each with its invoice ===== */
+function invRef(l){return mediaArr(l).find(m=>m&&m.kind==="invoice")||null}
+function refUSD(l){const r=invRef(l);return r&&num(r.paid)!=null&&num(r.fx)!=null?num(r.paid)*num(r.fx):null}
+function oldWin(l){const r=invRef(l);return !!r&&/^h-/.test(String(l.id))&&String(r.date)<"2026-10-01"}
+const ST_CATS={pearl:"Pearls",stone:"Stones",jewelry:"Jewelry",gold:"Gold",watch:"Watches",other:"Other"},ST_U={ch:"chow",ct:"ct",gr:"gram"};
+function stRows(){const A=S.auctions||[];return S.lots.filter(isWon).map(l=>{const r=invRef(l),a=A.find(x=>x.id===l.auctionId)||{},f=lotFigures(l),h=num(l.hammer);
+  const cat=r&&ST_CATS[r.cat]?r.cat:(l.type==="pearl"?"pearl":"stone"),usd=r?refUSD(l):landedFromHammer(h,f.cur,bpOf(f.h));
+  const unit=cat==="pearl"?"ch":cat==="gold"?"gr":cat==="stone"?"ct":null,wt=unit&&(l.unit||"ct")===unit?num(l.weight):null;
+  return {l,r,a,cat,h,usd,unit,wt:wt>0?wt:null,per:usd!=null&&wt>0?usd/wt:null,est:!!(r&&r.est),date:String((r&&r.date)||a.saleDate||""),cur:l.currency||"EUR",house:l.house||a.house||"",buyer:r&&r.buyer||"",ok:!!(r&&r.ok)}})}
+function stAvg(X){const P=X.filter(x=>x.per!=null),w=P.reduce((s,x)=>s+x.wt,0);return w?P.reduce((s,x)=>s+x.usd,0)/w:null}
+function stMoney(v){return v==null?"—":v<100?"$"+v.toFixed(v<10?2:0):money(v,"USD")}
+function stFmt(d){if(!/^\d{4}-/.test(d))return d;return new Date(d+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"})}
+function vArchiveHome(){const v=S.arcView||"wins";
+  return `<div class="st-seg" role="group" aria-label="Archive view">${[["wins","My wins"],["sales","Past sales"]].map(([k,t])=>`<button type="button" data-act="arcview" data-k="${k}" aria-pressed="${k===v}">${t}</button>`).join("")}</div>`+(v==="wins"?vStudy():vArchive())}
+function vStudy(){
+  if(S.state==="loading")return `<div class="empty">Loading lots…</div>`;
+  const T=S.st=S.st||{cat:"all",house:"",year:"",show:"all",q:"",sort:"date",open:null},R=stRows();
+  if(!R.length)return `<div class="empty">No won lots yet.</div>`;
+  const inCat=T.cat==="all"?R:R.filter(x=>x.cat===T.cat),houses=[...new Set(inCat.map(x=>x.house))].sort(),years=[...new Set(inCat.map(x=>x.date.slice(0,4)).filter(y=>/^\d{4}$/.test(y)))].sort().reverse();
+  const q=String(T.q||"").trim().toLowerCase();
+  let X=inCat.filter(x=>(!T.house||x.house===T.house)&&(!T.year||x.date.slice(0,4)===T.year)&&(T.show==="all"||(T.show==="todo"&&!x.ok)||(T.show==="miss"&&(x.h==null||(x.unit&&x.wt==null)))||(T.show==="ours"&&!x.buyer)));
+  if(q){const W=q.split(/\s+/);X=X.filter(x=>{const t=[x.house,x.a.title,x.l.lotNo,x.l.desc,x.l.certNo,x.l.lab,x.l.origin,x.l.catDesc,x.r&&x.r.no,x.buyer].join(" ").toLowerCase();return W.every(w=>t.includes(w))})}
+  X.sort((a,b)=>T.sort==="per"?(b.per??-1)-(a.per??-1):T.sort==="usd"?(b.usd??-1)-(a.usd??-1):b.date.localeCompare(a.date)||String(a.l.lotNo).localeCompare(String(b.l.lotNo),undefined,{numeric:true}));
+  const u=T.cat==="pearl"?"chow":T.cat==="stone"?"ct":T.cat==="gold"?"gram":null,avg=u?stAvg(X):null,done=X.filter(x=>x.ok).length;
+  const n=k=>k==="all"?R.length:R.filter(x=>x.cat===k).length;
+  const opts=(L,v,all)=>`<option value="">${all}</option>`+L.map(o=>`<option value="${esc(o)}"${o===v?" selected":""}>${esc(o)}</option>`).join("");
+  let out=`<div class="st-years" role="group" aria-label="Year">${["",...years].map(y=>`<button type="button" data-act="styear" data-k="${y}" aria-pressed="${y===T.year}"><b>${y||"All years"}</b><small>${y?inCat.filter(x=>x.date.slice(0,4)===y).length:inCat.length} lots</small></button>`).join("")}</div>
+  <div class="won-chips st-cats">${["all","pearl","stone","jewelry","gold","watch","other"].filter(n).map(k=>`<button type="button" class="won-chip" data-act="stcat" data-k="${k}" aria-pressed="${k===T.cat}">${k==="all"?"All":ST_CATS[k]} ${n(k)}</button>`).join("")}</div>
+  <section class="panel"><label class="field"><span>Search</span><input id="st-q" type="search" data-act="stq" value="${esc(T.q)}" placeholder="House, lot, cert, invoice no…"></label>
+   <details class="st-more" id="st-more"${T.more||T.house||T.show!=="all"||T.sort!=="date"?" open":""}><summary>House, sort and more</summary><div class="st-f"><label class="field"><span>House</span><select id="st-house" data-act="stf" data-k="house">${opts(houses,T.house,"All houses")}</select></label>
+   <label class="field"><span>Show</span><select id="st-show" data-act="stf" data-k="show">${[["all","Every lot"],["todo","Not checked yet"],["miss","Missing weight or price"],["ours","Without partner-bought"]].map(([k,t])=>`<option value="${k}"${k===T.show?" selected":""}>${t}</option>`).join("")}</select></label>
+   <label class="field"><span>Sort</span><select id="st-sort" data-act="stf" data-k="sort">${[["date","Newest first"],["per","Highest per unit"],["usd","Highest paid"]].map(([k,t])=>`<option value="${k}"${k===T.sort?" selected":""}>${t}</option>`).join("")}</select></label></div></details></section>
+  <section class="panel won-sum"><div><span>Lots won</span><b>${X.length}</b></div><div><span>Paid in total</span><b>${money(X.reduce((s,x)=>s+(x.usd||0),0),"USD")}</b></div>${u?`<div><span>Average per ${u}</span><b>${stMoney(avg)}</b></div>`:""}<div><span>Checked</span><b>${done} of ${X.length}</b></div></section>`;
+  if(u){const by={};X.filter(x=>x.per!=null).forEach(x=>(by[x.house]=by[x.house]||[]).push(x));const B=Object.entries(by).map(([k,v])=>[k,stAvg(v),v.length]).sort((a,b)=>b[1]-a[1]),mx=Math.max(...B.map(b=>b[1]),1);
+    if(B.length)out+=`<section class="panel"><div class="eyebrow">Average paid per ${u}, by house</div>${B.map(([k,v,c])=>`<div class="st-bar"><span>${esc(k)} <small>${c} lot${c===1?"":"s"}</small></span><b>${stMoney(v)}</b><i style="width:${Math.max(2,Math.round(v/mx*100))}%"></i></div>`).join("")}</section>`}
+  let gy="",gs="";const grp=T.sort==="date",sum=L=>money(L.reduce((s,x)=>s+(x.usd||0),0),"USD"),cnt=L=>L.length+" lot"+(L.length===1?"":"s");
+  out+=X.length?X.map(x=>{const l=x.l,r=x.r,op=T.open===l.id,un=ST_U[x.unit];
+    let h="";if(grp){const y=x.date.slice(0,4),k=x.date+"|"+x.house+"|"+(x.l.auctionId||"");
+      if(y!==gy){gy=y;const L=X.filter(z=>z.date.slice(0,4)===y);h+=`<h2 class="st-y">${esc(/^\d{4}$/.test(y)?y:"No date")}<small>${cnt(L)} · ${sum(L)}</small></h2>`}
+      if(k!==gs){gs=k;const L=X.filter(z=>z.date+"|"+z.house+"|"+(z.l.auctionId||"")===k);h+=`<h3 class="st-s"><span>${esc(x.house)}<small>${esc([x.a.title,stFmt(x.date)].filter(Boolean).join(" · "))}</small></span><small>${cnt(L)} · ${sum(L)}</small></h3>`}}
+    h+=`<article class="panel st-card"><button type="button" class="st-row" data-act="stopen" data-id="${esc(l.id)}" aria-expanded="${op}"><span class="st-t"><b>${esc(l.desc||"Untitled lot")}</b><small>${esc((grp?["Lot "+(l.lotNo||"—")]:[x.house,"Lot "+(l.lotNo||"—"),stFmt(x.date)]).filter(Boolean).join(" · "))}</small>${x.buyer?`<small>Bought through ${esc(x.buyer)}</small>`:""}</span><span class="st-p"><b>${money(x.usd,"USD")}</b>${un?`<small>${x.per!=null?stMoney(x.per)+" / "+un+(x.est?" est.":""):"no weight"}</small>`:""}${x.ok?`<small class="st-ok">Checked</small>`:""}</span></button>`;
+    if(op){const prem=r&&x.h?(num(r.paid)/x.h-1)*100:null;
+      const row=(k,v)=>v===""||v==null?"":`<tr><th>${k}</th><td>${v}</td></tr>`;
+      h+=`<table class="st-d">${row("Sale",esc(x.a.title))}${row("Hammer",x.h!=null?stLocal(x.h,x.cur):"not recorded")}${r?row("With premium",stLocal(num(r.paid),x.cur)+(prem!=null?` <small>(+${prem.toFixed(1)}%)</small>`:"")):""}${r&&x.cur!=="USD"?row("Rate on sale date",`1 ${esc(x.cur)} = $${num(r.fx).toFixed(4)}`):""}${row("Paid in USD",money(x.usd,"USD")+(r?"":" <small>(estimate)</small>"))}${row("Certificate",esc(l.certNo||l.lab))}${row("Details",esc(l.catDesc))}${r&&r.note?row("Note",esc(r.note)):""}</table>`;
+      if(x.unit)h+=`<label class="field"><span>Weight (${x.unit==="ch"?"chau":un==="gram"?"grams":"ct"})${x.est?" · estimated from the pearl count and weight":""}</span><input id="stw-${esc(l.id)}" class="num" inputmode="decimal" data-act="stw" data-id="${esc(l.id)}" data-u="${x.unit}" value="${esc(x.wt??"")}" placeholder="type it in when you know it"></label>`;
+      h+=r?`<div class="st-act"><a class="st-inv" href="${esc(r.url)}" target="_blank" rel="noopener">Open invoice ${esc(r.no)}</a><label class="won-flag${x.ok?" on":""}"><input type="checkbox" data-act="stok" data-id="${esc(l.id)}"${x.ok?" checked":""}> Checked against invoice</label></div>`:`<div class="small muted">No invoice linked to this lot yet.</div>`}
+    return h+`</article>`}).join(""):`<div class="empty">Nothing matches.</div>`;
+  return out+`<p class="small muted">Paid = hammer + buyer's premium on the invoice, at the exchange rate on the sale date. Shipping, sales tax and refundable VAT are left out.</p>`}
+function stLocal(v,c){return v==null?"—":esc(c)+" "+Number(v).toLocaleString("en-US",{maximumFractionDigits:2})}
+function stSaveRef(l,patch){l.media=mediaArr(l).map(m=>m&&m.kind==="invoice"?Object.assign({},m,patch):m);store.saveLot(l,true)}
+document.addEventListener("toggle",e=>{if(e.target.id==="st-more"&&S.st)S.st.more=e.target.open},true);
+document.addEventListener("input",e=>{if(e.target.dataset&&e.target.dataset.act==="stq"){S.st.q=e.target.value;render()}});
+document.addEventListener("change",e=>{const t=e.target,a=t.dataset&&t.dataset.act;if(!a||!S.st)return;
+  if(a==="stf"){S.st[t.dataset.k]=t.value;render()}
+  else if(a==="stok"||a==="stw"){const l=S.lots.find(x=>x.id===t.dataset.id);if(!l)return;
+    if(a==="stok")stSaveRef(l,{ok:t.checked});
+    else{const v=String(t.value).replace(/,/g,"").trim();if(v!==""&&!(num(v)>0)){toast("Type a number for the weight");render();return}l.weight=v;l.unit=t.dataset.u;l.unsure=(Array.isArray(l.unsure)?l.unsure:String(l.unsure||"").split(",").map(s=>s.trim())).filter(k=>k&&k!=="weight");if(invRef(l))stSaveRef(l,{est:0});else store.saveLot(l,true)}
+    toast(note("Lot "+(l.lotNo||"")+" saved"));render()}});
+document.addEventListener("click",e=>{const b=e.target.closest("button[data-act=stcat],button[data-act=stopen],button[data-act=styear],button[data-act=oldwins],button[data-act=arcview]");if(!b)return;
+  if(b.dataset.act==="arcview"){S.arcView=b.dataset.k;render();return}
+  if(b.dataset.act==="oldwins"){S.st=null;S.tab="archive";S.arcView="wins";history.replaceState(null,"","#archive");render();window.scrollTo(0,0);return}
+  if(b.dataset.act==="styear"){S.st.year=b.dataset.k;S.st.open=null;render();return}
+  if(b.dataset.act==="stcat"){Object.assign(S.st,{cat:b.dataset.k,house:"",year:"",open:null})}else S.st.open=S.st.open===b.dataset.id?null:b.dataset.id;render()});
 
 /* ===== Bid sheet PDF: my max bids for a sale, to share with a partner ===== */
 function bsBid(l){const b=num(dval(l,"bid"));if(b!=null&&b>0)return b;const f=lotFigures(l),m=num(dval(l,"maxUSD"))!=null?num(dval(l,"maxUSD")):f.target;if(m==null)return null;const r=hammerFromUSD(m,f.cur,bpOf(f.h));return r&&r.round>0?r.round:null}
@@ -1121,7 +1200,7 @@ function vGuide(){
 }
 
 function render(){
-  const tabs={upload:vUpload,appointments:vAppointments,auctions:vAuctions,lots:vLotsWithSheet,archive:vArchive,cal:vCalendar,calc:vCalcNew,won:vWon,guide:vGuide};
+  const tabs={upload:vUpload,appointments:vAppointments,auctions:vAuctions,lots:vLotsWithSheet,archive:vArchiveHome,cal:vCalendar,calc:vCalcNew,won:vWon,guide:vGuide};
   document.querySelectorAll("nav a").forEach(a=>a.setAttribute("aria-current",a.dataset.tab===S.tab?"page":"false"));
   if(!S.pin){$("#main").innerHTML=vPin();return}
   const pend=S.pending||0;
