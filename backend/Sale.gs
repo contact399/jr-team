@@ -23,7 +23,7 @@ var MOD_SALE = (function () {
   var COLS = ['id', 'order', 'added', 'source', 'name', 'metal', 'karat', 'gross', 'net', 'stones', 'itemValue', 'offer', 'price',
               'status', 'title', 'post', 'photos', 'postedAt', 'postedBy', 'emailedAt', 'soldAt', 'soldTo', 'soldPrice', 'note', 'updated',
               'link', 'path', 'category', 'thumb', 'photo', 'slug', 'videos', 'desc', 'gallery', 'sortAt', 'po', 'dealer', 'photoReq', 'photoReqAt', 'selPath', 'orderBy', 'orderAt', 'orderNote'];
-  // status: hold (new, not shown to clients until Karan releases it) | new | pick | live | sold | pass   ("Unsold – decide" = live and past the 3-day mark)
+  // status: hold (new, waiting for Karan) | new (Master, team only) | pick (Selected, on the client site) | live (posted, on the client site) | sold | pass   ("Unsold – decide" = live and past the 3-day mark)
 
   // Own lock (user lock = this API's account), so W&W Sale never waits behind Tasks, Bins, Melt etc.
   function lock_(fn) {
@@ -538,15 +538,15 @@ var MOD_SALE = (function () {
   }
   /** Hidden new pieces reach clients only when Karan says so. */
   function holdCheck_(r) { if (r.status === 'hold' && !karan_()) throw new Error('This piece is still hidden from clients. Only Karan can show it.'); }
-  /** Karan: show hidden new pieces to clients. ids = [] means all of them. */
+  /** Karan: move hidden new pieces to Master (clients see a piece only once it is in Selected). ids = [] means all of them. */
   function release(ids) {
-    if (!karan_()) throw new Error('Only Karan can show hidden pieces to clients.');
+    if (!karan_()) throw new Error('Only Karan can move new pieces to Master.');
     var want = null, n = 0; if (Array.isArray(ids) && ids.length) { want = {}; ids.forEach(function (i) { want[String(i)] = 1; }); }
     lock_(function () {
       var rows = rows_(); rows.forEach(function (r) { if (r.status === 'hold' && (!want || want[String(r.id)])) { r.status = 'new'; n++; } });
       if (n) items_().getRange(2, COLS.indexOf('status') + 1, rows.length, 1).setValues(rows.map(function (r) { return [r.status || '']; }));
     });
-    var b = boot(); b.msg = n + ' piece' + (n === 1 ? '' : 's') + ' now shown to clients.'; return b;
+    var b = boot(); b.msg = n + ' piece' + (n === 1 ? '' : 's') + ' moved to Master.'; return b;
   }
   /* ---- Hide what is out on memo or sold in Uploadify (Karan's button, Dec 25 2026) ----
    * Uploadify has no feed, so Claude reads its products, invoices and memos in the office Chrome and sends the whole
@@ -592,7 +592,7 @@ var MOD_SALE = (function () {
         if (isOut) {
           var x = { doc: doc, date: String(l[2]), text: txt_(l[4], 90), st: st === 'ON MEMO' ? 'On memo' : 'Sold' };
           f.other.forEach(function (k) { other[k] = 1; });
-          if (f.odd.length) { x.maybe = []; f.odd.forEach(function (c) { near_(c, have).forEach(function (k) { x.maybe.push({ sku: k, name: txt_(have[k].title || have[k].name, 60), shown: shown_(have[k]) }); }); }); plan.odd.push(x); }
+          if (f.odd.length) { x.maybe = []; f.odd.forEach(function (c) { near_(c, have).forEach(function (k) { x.maybe.push({ sku: k, name: txt_(have[k].title || have[k].name, 60), shown: catShown_(have[k]) }); }); }); plan.odd.push(x); }
           else if (!ks.length && !f.other.length) plan.noSku.push(x);
         }
       }
@@ -613,7 +613,7 @@ var MOD_SALE = (function () {
     plan.odd.sort(late); plan.noSku.sort(late);
     return plan;
   }
-  function shown_(r) { return catOpen_(r); }
+  function shown_(r) { return catOpen_(r); }   // for sale: Master, Selected or Live (all are checked against Uploadify)
   function outLines_() {
     var sh = ss_().getSheetByName(OUT_TAB), n = sh ? sh.getLastRow() - 1 : 0;
     return n > 0 ? sh.getRange(2, 1, n, 6).getDisplayValues() : [];
@@ -1018,14 +1018,18 @@ var MOD_SALE = (function () {
   }
   function shareDelete(sid) { if (!karan_()) throw new Error('Only Karan can remove shared links.'); P.deleteProperty('sale.share.' + String(sid || '').replace(/[^A-Za-z0-9]/g, '')); return shareList(); }
   function catPrices_() { return setting_('catalogPrices') !== '0'; }
+  /* Dec 26 2026 (Karan): the client site shows only the pieces moved to Selected, and the Live ones posted from there.
+     Master is for the team. A private client list still shows every piece Karan put on it, as long as it is for sale. */
+  function catShown_(r) { return r.status === 'pick' || r.status === 'live'; }
   function catOpen_(r) { var st = String(r.status || 'new'); return st === 'new' || st === 'pick' || st === 'live'; }
   /** Every piece clients may see, built once per change and kept in the cache (the sheet read is the slow part). */
   function catData_() {
-    var k = 'sale_cat_' + ver_(), hit = bigGet_(k);
+    var k = 'sale_cat2_' + ver_(), hit = bigGet_(k);
     if (hit) return JSON.parse(hit);
     var ph = {}, items = rows_().filter(catOpen_).map(function (r) {
       var o = { i: String(r.id), s: String(r.slug || r.id), n: txt_(r.title || r.name, 140), k: String(r.karat || ''), m: String(r.metal || ''), g: r.gross || '',
                 c: String(r.category || ''), a: r.added instanceof Date ? Utilities.formatDate(r.added, TZ, 'yyyy-MM-dd') : '' };
+      if (catShown_(r)) o.v = 1;
       if (r.stones) o.st = txt_(r.stones, 160);
       if (num_(r.price)) o.p = Math.round(num_(r.price));
       if (r.photo) { o.h = 1; ph[o.i] = String(r.photo); }
@@ -1043,7 +1047,8 @@ var MOD_SALE = (function () {
     var only = catAuth_(key, pass), sh = only ? share_(String(key).slice(2)) : null;
     var all = !!(sh && mode === 'all' && sh.browseOn === true);   // client on a shared link browsing everything to add to their list
     var prices = catPrices_(), cp = sh && sh.prices ? sh.prices : {};
-    var items = catData_().items.filter(function (o) { return all || !only || only[o.i]; }).map(function (o) {
+    var items = catData_().items.filter(function (o) { return only && only[o.i] || (all || !only) && o.v; }).map(function (o) {
+      delete o.v;
       if (!prices) delete o.p;
       if (num_(cp[o.i]) > 0) o.p = Math.round(num_(cp[o.i]));   // custom price on this link
       if (all && only[o.i]) o.l = 1;
@@ -1057,9 +1062,10 @@ var MOD_SALE = (function () {
     }
     return out;
   }
+  function catSel_() { var m = {}; catData_().items.forEach(function (o) { if (o.v) m[o.i] = 1; }); return m; }
   function catPhotos(key, pass, ids) {
     var only = catAuth_(key, pass);
-    var ph = catData_().ph; ids = (Array.isArray(ids) ? ids : []).slice(0, 120).map(String).filter(function (i) { return (!only || only[i]) && ph[i]; });
+    var ph = catData_().ph, sel = only ? null : catSel_(); ids = (Array.isArray(ids) ? ids : []).slice(0, 120).map(String).filter(function (i) { return (only ? only[i] : sel[i]) && ph[i]; });
     var out = smalls_(ids);
     ids.forEach(function (i) { if (!out[i] && live_(ph[i])) out[i] = icon_(ph[i]); });
     return out;
@@ -1067,10 +1073,10 @@ var MOD_SALE = (function () {
   /** Large saved photo of one piece, for the piece view. */
   function catBig(key, pass, id) {
     var only = catAuth_(key, pass); id = String(id); if (only && !only[id]) throw new Error('This piece is not in your list.');
-    if (!catData_().ph[id]) throw new Error('This piece is no longer available.');
+    if (!catData_().ph[id] || (!only && !catSel_()[id])) throw new Error('This piece is no longer available.');
     return big_(id);
   }
-  function catShot(key, pass, id, n) { var only = catAuth_(key, pass); if (only && !only[String(id)]) throw new Error('This piece is not in your list.'); var r = find_(id); if (!catOpen_(r)) throw new Error('This piece is no longer available.'); return photo(id, n); }
+  function catShot(key, pass, id, n) { var only = catAuth_(key, pass); if (only && !only[String(id)]) throw new Error('This piece is not in your list.'); var r = find_(id); if (!(only ? catOpen_(r) : catShown_(r))) throw new Error('This piece is no longer available.'); return photo(id, n); }
   /** Client asks for more photos of one or more pieces (from the catalog). Shows up on the team's "Photo requests" tab. */
   function catRequestPhotos(key, pass, ids, who) {
     var only = catAuth_(key, pass);
@@ -1080,7 +1086,7 @@ var MOD_SALE = (function () {
     return lock_(function () {
       var n = 0;
       rows_().forEach(function (r) {
-        if (!want[String(r.id)] || !catOpen_(r)) return;
+        if (!want[String(r.id)] || !(only ? catOpen_(r) : catShown_(r))) return;
         var list = String(r.photoReq || '').split('; ').filter(String);
         if (list.indexOf(who) < 0) list.push(who);
         r.photoReq = list.join('; ').slice(0, 300); if (!(r.photoReqAt instanceof Date)) r.photoReqAt = now_();
@@ -1102,7 +1108,7 @@ var MOD_SALE = (function () {
       var lines = [], total = 0, n = 0, gone = 0, by = who + ' (' + contact + ')';
       rows_().forEach(function (r) {
         var id = String(r.id); if (!want[id]) return;
-        if (!catOpen_(r)) { gone++; return; }
+        if (!(only ? catOpen_(r) : catShown_(r))) { gone++; return; }
         var p = num_(cp[id]) > 0 ? Math.round(num_(cp[id])) : (prices && num_(r.price) ? Math.round(num_(r.price)) : 0);
         total += p; n++;
         lines.push('SKU ' + (r.slug || id) + ' – ' + txt_(r.title || r.name, 80) + (p ? ' – $' + p : ''));
@@ -1149,7 +1155,7 @@ var MOD_SALE = (function () {
     var ids = o.ids || [], mine = o.byClient || [];
     if (add) {
       if (ids.indexOf(id) < 0) {
-        if (!catData_().items.some(function (x) { return x.i === id; })) throw new Error('Sorry, that piece was just sold.');
+        if (!catData_().items.some(function (x) { return x.i === id && x.v; })) throw new Error('Sorry, that piece was just sold.');
         if (ids.length >= 300) throw new Error('Your list is full (300 pieces).');
         ids.push(id); mine.push(id);
       }
