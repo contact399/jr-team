@@ -173,6 +173,23 @@ var MOD_SALE = (function () {
     return out;
   }
 
+  /** Sharper pictures (about 720 px) for the big cards on screen, as data links. ownIds = pieces with team photos (their first photo is used). */
+  function photoMids(ids, ownIds) {
+    ids = (Array.isArray(ids) ? ids : []).slice(0, 12).map(String); if (!ids.length) return {};
+    var all = keep_(), own = {}, fid = {}, out = {}, tok = ScriptApp.getOAuthToken(), auth = { Authorization: 'Bearer ' + tok };
+    (Array.isArray(ownIds) ? ownIds : []).forEach(function (i) { own[String(i)] = 1; });
+    if (Object.keys(own).length) rows_().forEach(function (r) { var i = String(r.id); if (own[i]) { var f = String(r.photos || '').split(',').filter(String)[0]; if (f) fid[i] = f; } });
+    ids.forEach(function (i) { if (!fid[i] && all[i]) fid[i] = all[i][0]; });
+    var list = ids.filter(function (i) { return fid[i]; }); if (!list.length) return out;
+    var links = {};
+    UrlFetchApp.fetchAll(list.map(function (i) { return { url: 'https://www.googleapis.com/drive/v3/files/' + fid[i] + '?fields=thumbnailLink', headers: auth, muteHttpExceptions: true }; }))
+      .forEach(function (r, n) { if (r.getResponseCode() !== 200) return; var l = JSON.parse(r.getContentText()).thumbnailLink; if (l) links[list[n]] = l.replace(/=s\d+[^=]*$/, '=s720'); });
+    list = list.filter(function (i) { return links[i]; }); if (!list.length) return out;
+    UrlFetchApp.fetchAll(list.map(function (i) { return { url: links[i], headers: auth, muteHttpExceptions: true }; }))
+      .forEach(function (r, n) { var b = r.getBlob(), t = b.getContentType() || ''; if (r.getResponseCode() === 200 && /^image\//.test(t)) out[list[n]] = 'data:' + t + ';base64,' + Utilities.base64Encode(b.getBytes()); });
+    return out;
+  }
+
   /* ---- our own copy of every Unvault photo ----
      Unvault's photo links stop working 7 days after each export, so the W&W Sale page downloads every photo while its
      link works, makes it smaller and sends it here. Kept in a private Drive folder ("Unvault photos"); clients only get
@@ -1233,7 +1250,7 @@ var MOD_SALE = (function () {
     return { msg: 'Test email sent to karan@jupiterrain.com only.' };
   }
 
-  return { boot: boot, rates: rates, item: item, photoUrls: photoUrls, photoStatus: photoStatus, photoTodo: photoTodo, photoPull: photoPull, photoKeep: photoKeep, photoLinks: photoLinks, addHidden: addHidden, release: release, memoCheck: memoCheck, memoUndo: memoUndo, uploadifyRead: uploadifyRead, catBig: catBig, importGmail: importGmail, importCsv: importCsv, pick: pick, pickMany: pickMany, save: save, addPhotos: addPhotos, describe: describe,
+  return { boot: boot, rates: rates, item: item, photoUrls: photoUrls, photoMids: photoMids, photoStatus: photoStatus, photoTodo: photoTodo, photoPull: photoPull, photoKeep: photoKeep, photoLinks: photoLinks, addHidden: addHidden, release: release, memoCheck: memoCheck, memoUndo: memoUndo, uploadifyRead: uploadifyRead, catBig: catBig, importGmail: importGmail, importCsv: importCsv, pick: pick, pickMany: pickMany, save: save, addPhotos: addPhotos, describe: describe,
            post: post, sold: sold, undo: undo, decide: decide, photo: photo, removePhoto: removePhoto, clearPhotos: clearPhotos, startVideo: startVideo, videoChunk: videoChunk, video: video, setDealers: setDealers, sendEmail: sendEmail, testEmail: testEmail,
            catalog: catalog, catPhotos: catPhotos, catShot: catShot, catRequestPhotos: catRequestPhotos, catOrder: catOrder, orderDone: orderDone, catPartnerRequest: catPartnerRequest, catListAdd: catListAdd, shareCosts: shareCosts, photoDone: photoDone, setPath: setPath, setPathMany: setPathMany, catalogInfo: catalogInfo, catalogSet: catalogSet, shareCreate: shareCreate, shareList: shareList, shareDelete: shareDelete, shareGet: shareGet, shareUpdate: shareUpdate, adminInfo: adminInfo,
            _auto: function () { JR__name = 'Karan'; return sendEmail(true); }, _ss: ss_ };
@@ -1241,7 +1258,7 @@ var MOD_SALE = (function () {
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_SALE_MOD_ = { who: ['Karan', 'Leo'],
-  pub: ['boot', 'rates', 'item', 'photoUrls', 'photoStatus', 'photoTodo', 'photoPull', 'photoKeep', 'photoLinks', 'addHidden', 'release', 'memoCheck', 'memoUndo', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'removePhoto', 'clearPhotos', 'photoDone', 'orderDone', 'setPath', 'setPathMany', 'startVideo', 'videoChunk', 'video', 'setDealers', 'sendEmail', 'testEmail', 'catalogInfo', 'catalogSet', 'shareCreate', 'shareList', 'shareDelete', 'shareGet', 'shareUpdate', 'adminInfo', 'shareCosts'],
+  pub: ['boot', 'rates', 'item', 'photoUrls', 'photoMids', 'photoStatus', 'photoTodo', 'photoPull', 'photoKeep', 'photoLinks', 'addHidden', 'release', 'memoCheck', 'memoUndo', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'removePhoto', 'clearPhotos', 'photoDone', 'orderDone', 'setPath', 'setPathMany', 'startVideo', 'videoChunk', 'video', 'setDealers', 'sendEmail', 'testEmail', 'catalogInfo', 'catalogSet', 'shareCreate', 'shareList', 'shareDelete', 'shareGet', 'shareUpdate', 'adminInfo', 'shareCosts'],
   open: ['catalog', 'catPhotos', 'catBig', 'catShot', 'catRequestPhotos', 'catOrder', 'catPartnerRequest', 'catListAdd'] };   // client catalog: no sign-in, checked against the private link key instead
 JR_MODS.sale = JR_SALE_MOD_;
 var JR_route_before_sale_ = JR_route_;
