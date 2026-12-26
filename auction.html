@@ -281,6 +281,8 @@ button.link{background:none;border:none;color:var(--accent);text-decoration:unde
 .won-flag.on{background:#DFF0E5;border-color:#9ccfb0;color:#1D6B3F}
 
 .st-f{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:10px;margin-top:10px}
+header{position:static!important;padding:14px 0 0!important;border:0!important}
+.st-seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;margin:0 0 14px;border-radius:12px;background:var(--sunk)}.st-seg button{min-height:44px;border:0;border-radius:9px;background:none;color:var(--muted);font-weight:600;cursor:pointer}.st-seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink)}
 .st-years{display:flex;gap:8px;overflow-x:auto;margin:0 0 12px;padding-bottom:2px}.st-years button{flex:none;display:flex;flex-direction:column;align-items:center;min-width:88px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}.st-years b{font-size:18px}.st-years small{color:var(--muted);font-size:13px}.st-years button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}.st-years button[aria-pressed="true"] small{color:inherit}
 .won-chips.st-cats{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}.st-cats .won-chip{flex:none}.panel.st-card{margin:0 0 8px}h3.st-s,h3.st-s small{font-family:var(--f-body)!important}
 .st-more{margin-top:4px}.st-more summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;color:var(--accent)}
@@ -296,14 +298,13 @@ button.link{background:none;border:none;color:var(--accent);text-decoration:unde
 </head><body>
 <div class="wrap">
 <header>
-  <div class="brand"><h1>Europe Viewing Book</h1><span class="route">Geneva · Milan 10–11 · Paris 12 Nov</span></div>
+  <h1 style="position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%)">Auctions</h1>
   <nav aria-label="Sections">
     <a href="#upload" data-tab="upload"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg><span>Upload</span></a>
     <a href="#appointments" data-tab="appointments"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg><span>Appts</span></a>
     <a href="#auctions" data-tab="auctions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h18M5 10v8M9 10v8M15 10v8M19 10v8M3 20h18M12 3l9 5H3z"/></svg><span>Auctions</span></a>
     <a href="#lots" data-tab="lots"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5l5 5M11 8l5 5M6 13l6-6 5 5-6 6zM4 20l5-5"/></svg><span>Bids</span></a>
     <a href="#won" data-tab="won"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v5a4 4 0 01-8 0zM8 6H5a3 3 0 003 4M16 6h3a3 3 0 01-3 4M12 13v4M8 20h8M10 17h4"/></svg><span>Won</span></a>
-    <a href="#study" data-tab="study"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V4M4 20h16M8 16v-4M12 16V8M16 16v-6"/></svg><span>Study</span></a>
     <a href="#archive" data-tab="archive"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 001 1h12a1 1 0 001-1V9M10 13h4"/></svg><span>Archive</span></a>
     <a href="#cal" data-tab="cal"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span>Calendar</span></a>
     <a href="#calc" data-tab="calc"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h1M12 12h1M16 12h0M8 16h1M12 16h1M16 16v0"/></svg><span>Calculator</span></a>
@@ -951,7 +952,7 @@ document.addEventListener("change",e=>{const t=e.target,a=t.dataset&&t.dataset.a
 document.addEventListener("click",e=>{const b=e.target.closest("button[data-act=wonf]");if(!b)return;S.wonF=b.dataset.k;render()});
 
 
-/* ===== Study: every won lot, compared by price per chow / ct / gram, each with its invoice ===== */
+/* ===== Archive > My wins: every won lot, compared by price per chow / ct / gram, each with its invoice ===== */
 function invRef(l){return mediaArr(l).find(m=>m&&m.kind==="invoice")||null}
 function refUSD(l){const r=invRef(l);return r&&num(r.paid)!=null&&num(r.fx)!=null?num(r.paid)*num(r.fx):null}
 function oldWin(l){const r=invRef(l);return !!r&&/^h-/.test(String(l.id))&&String(r.date)<"2026-10-01"}
@@ -963,6 +964,8 @@ function stRows(){const A=S.auctions||[];return S.lots.filter(isWon).map(l=>{con
 function stAvg(X){const P=X.filter(x=>x.per!=null),w=P.reduce((s,x)=>s+x.wt,0);return w?P.reduce((s,x)=>s+x.usd,0)/w:null}
 function stMoney(v){return v==null?"—":v<100?"$"+v.toFixed(v<10?2:0):money(v,"USD")}
 function stFmt(d){if(!/^\d{4}-/.test(d))return d;return new Date(d+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"})}
+function vArchiveHome(){const v=S.arcView||"wins";
+  return `<div class="st-seg" role="group" aria-label="Archive view">${[["wins","My wins"],["sales","Past sales"]].map(([k,t])=>`<button type="button" data-act="arcview" data-k="${k}" aria-pressed="${k===v}">${t}</button>`).join("")}</div>`+(v==="wins"?vStudy():vArchive())}
 function vStudy(){
   if(S.state==="loading")return `<div class="empty">Loading lots…</div>`;
   const T=S.st=S.st||{cat:"all",house:"",year:"",show:"all",q:"",sort:"date",open:null},R=stRows();
@@ -1007,8 +1010,9 @@ document.addEventListener("change",e=>{const t=e.target,a=t.dataset&&t.dataset.a
     if(a==="stok")stSaveRef(l,{ok:t.checked});
     else{const v=String(t.value).replace(/,/g,"").trim();if(v!==""&&!(num(v)>0)){toast("Type a number for the weight");render();return}l.weight=v;l.unit=t.dataset.u;l.unsure=(Array.isArray(l.unsure)?l.unsure:String(l.unsure||"").split(",").map(s=>s.trim())).filter(k=>k&&k!=="weight");if(invRef(l))stSaveRef(l,{est:0});else store.saveLot(l,true)}
     toast(note("Lot "+(l.lotNo||"")+" saved"));render()}});
-document.addEventListener("click",e=>{const b=e.target.closest("button[data-act=stcat],button[data-act=stopen],button[data-act=styear],button[data-act=oldwins]");if(!b)return;
-  if(b.dataset.act==="oldwins"){S.st=null;S.tab="study";history.replaceState(null,"","#study");render();window.scrollTo(0,0);return}
+document.addEventListener("click",e=>{const b=e.target.closest("button[data-act=stcat],button[data-act=stopen],button[data-act=styear],button[data-act=oldwins],button[data-act=arcview]");if(!b)return;
+  if(b.dataset.act==="arcview"){S.arcView=b.dataset.k;render();return}
+  if(b.dataset.act==="oldwins"){S.st=null;S.tab="archive";S.arcView="wins";history.replaceState(null,"","#archive");render();window.scrollTo(0,0);return}
   if(b.dataset.act==="styear"){S.st.year=b.dataset.k;S.st.open=null;render();return}
   if(b.dataset.act==="stcat"){Object.assign(S.st,{cat:b.dataset.k,house:"",year:"",open:null})}else S.st.open=S.st.open===b.dataset.id?null:b.dataset.id;render()});
 
@@ -1184,7 +1188,7 @@ function vGuide(){
 }
 
 function render(){
-  const tabs={upload:vUpload,appointments:vAppointments,auctions:vAuctions,lots:vLotsWithSheet,archive:vArchive,cal:vCalendar,calc:vCalcNew,won:vWon,study:vStudy,guide:vGuide};
+  const tabs={upload:vUpload,appointments:vAppointments,auctions:vAuctions,lots:vLotsWithSheet,archive:vArchiveHome,cal:vCalendar,calc:vCalcNew,won:vWon,guide:vGuide};
   document.querySelectorAll("nav a").forEach(a=>a.setAttribute("aria-current",a.dataset.tab===S.tab?"page":"false"));
   if(!S.pin){$("#main").innerHTML=vPin();return}
   const pend=S.pending||0;
@@ -1197,9 +1201,9 @@ function render(){
   if(focus){const el=document.getElementById(focus);if(el){if(val!=null&&el.type!=="checkbox")el.value=val;el.focus({preventScroll:true});try{if(sel&&el.setSelectionRange)el.setSelectionRange(sel[0],sel[1])}catch(e){}}}
 }
 
-function route(){const t=location.hash.slice(1);S.tab=["upload","appointments","auctions","lots","won","study","archive","cal","calc","guide"].includes(t)?t:"lots";render()}
+function route(){const t=location.hash.slice(1);S.tab=["upload","appointments","auctions","lots","won","archive","cal","calc","guide"].includes(t)?t:"lots";render()}
 window.addEventListener("hashchange",route);
-document.addEventListener("click",e=>{const a=e.target.closest("a[href^='#']");if(!a)return;e.preventDefault();const t=a.getAttribute("href").slice(1);if(["upload","appointments","auctions","lots","won","study","archive","cal","calc","guide"].includes(t)){S.tab=t;render();window.scrollTo(0,0)}},true);
+document.addEventListener("click",e=>{const a=e.target.closest("a[href^='#']");if(!a)return;e.preventDefault();const t=a.getAttribute("href").slice(1);if(["upload","appointments","auctions","lots","won","archive","cal","calc","guide"].includes(t)){S.tab=t;render();window.scrollTo(0,0)}},true);
 document.addEventListener("toggle",e=>{const d=e.target;if(d.matches?.("details.house")){if(d.open)S.openHouse=d.dataset.id;else if(S.openHouse===d.dataset.id)S.openHouse=null}},true);
 document.addEventListener("change",e=>{
   const t=e.target,a=t.dataset.act;if(!a)return;
