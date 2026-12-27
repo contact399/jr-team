@@ -4,22 +4,24 @@
 (function () {
   var API = 'https://script.google.com/macros/s/AKfycbxOzbHurdAYRDZyKhhbwucdx2fFdLX2hLass8LcaIbxJeYs9rIwNgJMqJIfPhRh2y8C/exec';
   var MOD = window.JR_MOD || 'tasks';
+  /* g: apps with the same g share one drop-down in the top menu (Karan, Dec 27). Someone who can open only one of them sees it as a plain link. */
   var APPS = [
     { id: 'tasks', label: 'Tasks', href: 'index.html' },
     { id: 'captions', label: 'Instagram', href: 'captions.html' },
     { id: 'auction', label: 'Auction', href: 'auction.html' },
     { id: 'bins', label: 'Bins', href: 'bins.html' },
     { id: 'melt', label: 'Melt', href: 'melt.html' },
-    { id: 'pearl', label: 'Pearl Chau', href: 'pearl.html' },
+    { id: 'pearl', label: 'Pearl Chau', href: 'pearl.html', g: 'Pearls & Gems' },
+    { id: 'gem', label: 'Gem Weight', href: 'gem.html', as: 'pearl', g: 'Pearls & Gems' },   // weights from backend/Gem.gs; shown to whoever has Pearl Chau
     { id: 'sale', label: 'W&W Sale', href: 'sale.html' },   // Worth and Weight Sale (Karan + Leo; backend/Sale.gs)
     { id: 'uvbags', label: 'Unvault Bags', href: 'unvault.html' },   // Unvault night bags (Karan, DD, Leo; backend/UnvaultBags.gs)
     { id: 'client', label: 'Client site', href: 'client.html', only: 'Karan' },   // opens the W&W client catalog (link + passcode come from the server)
     // { id: 'inv', label: 'SKU finder', href: 'finder.html' },   // on hold (Karan, Nov 30) — page + server kept
-    { id: 'regapp', label: 'Register ↗', href: 'https://register.jupiterrain.com/', only: 'Karan', ext: true },   // Karan's Register website (own password)
+    { id: 'regapp', label: 'Register ↗', href: 'https://register.jupiterrain.com/', only: 'Karan', ext: true, g: 'Money' },   // Karan's Register website (own password)
     // { id: 'calls', label: 'Requests', href: 'calls.html' },   // retired (Karan, Dec 3): new requests live on his Tasks page; page + data kept
-    { id: 'petty', label: 'Petty cash', href: 'petty.html' }
+    { id: 'petty', label: 'Petty cash', href: 'petty.html', g: 'Money' }
   ];
-  var PENDING = ['jr_outbox', 'jr_outbox_failed', 'jr_bag_draft', 'jr_prescan_sess', 'jr_p2_draft'];   // unsaved work
+  var PENDING = ['jr_outbox', 'jr_outbox_failed', 'jr_bag_draft', 'jr_prescan_sess', 'jr_p2_draft', 'jr_gem_draft', 'jr_gem_saved'];   // unsaved work
   /* Offline: read calls keep their last answer on this phone (cleared at sign-out) */
   var READS = /^(boot|getAll|docs|uploadStatus|readNotes|yearRows|II_bootstrap|II_countList|BT_binContents|taskChats|meta|list)$/;
   try { Object.keys(localStorage).forEach(function (k) { if (/^jr_rc_(reg|payroll)_/.test(k)) localStorage.removeItem(k); }); } catch (e) {}   // old Register/Payroll copies (those moved to the private app)
@@ -179,8 +181,25 @@
     document.head.appendChild(st);
   }
 
+  /* drop-down panel: sits outside the bar, because the bar scrolls sideways on a phone and would cut it off */
+  function closeDrop() {
+    var p = document.getElementById('jrdrop'); if (p) p.remove();
+    document.querySelectorAll('#jrbar .dd[aria-expanded=true]').forEach(function (x) { x.setAttribute('aria-expanded', 'false'); });
+  }
+  function openDrop(btn, links) {
+    var p = document.createElement('div'), r = btn.getBoundingClientRect(), bar = document.getElementById('jrbar').getBoundingClientRect(); p.id = 'jrdrop'; p.setAttribute('aria-label', btn.textContent); p.setAttribute('role', 'group');
+    links.forEach(function (x) { p.appendChild(x); });
+    document.getElementById('jrbar').insertAdjacentElement('afterend', p);
+    p.style.top = bar.bottom + 'px'; p.style.left = Math.max(8, Math.min(r.left, document.documentElement.clientWidth - p.offsetWidth - 8)) + 'px';
+    btn.setAttribute('aria-expanded', 'true');
+  }
+  document.addEventListener('click', function (e) { if (!(e.target.closest && e.target.closest('#jrdrop'))) closeDrop(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { var o = document.querySelector('#jrbar .dd[aria-expanded=true]'); closeDrop(); if (o) o.focus(); } });
+  window.addEventListener('resize', closeDrop);
+  document.addEventListener('scroll', function (e) { if (e.target && e.target.id === 'jrbar') closeDrop(); }, true);
+
   function bar() {
-    theme();
+    theme(); closeDrop();
     if (MOD === 'tasks' && !LUX) return;
     var allowed = null;
     try { allowed = JSON.parse(get('jr_apps') || 'null'); } catch (e) {}
@@ -204,16 +223,36 @@
       + '#jrbar .sp{flex:1}'
       + 'html body{padding-top:calc(46px + env(safe-area-inset-top,0px))!important}'
       + 'nav[aria-label=Sections]{top:calc(46px + env(safe-area-inset-top,0px))!important}';
+    css.textContent += (LUX
+      ? '#jrbar .dd{color:#E6E1D3;border-bottom:2px solid transparent}#jrbar .dd[aria-current]{color:#fff;border-bottom-color:#D9BE85;font-weight:600}'
+      + '#jrdrop{background:#1F3D33;border:1px solid #A8823F}#jrdrop a{color:#F7F3EA}#jrdrop a[aria-current=page]{color:#D9BE85;font-weight:600}#jrdrop a:hover{background:#2B4F43}'
+      : '#jrbar .dd{color:#dfe6f3}#jrbar .dd[aria-current]{background:#fff;color:#1b2130;border-radius:8px}'
+      + '#jrdrop{background:#1b2130;border:1px solid #3a4359}#jrdrop a{color:#dfe6f3}#jrdrop a[aria-current=page]{font-weight:700;color:#fff}#jrdrop a:hover{background:#2a3247}')
+      + '#jrbar .dd{font:inherit;background:none;border-width:0 0 2px;border-radius:0;margin:0;padding:0 10px;min-height:40px;min-width:0;width:auto;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap;box-shadow:none;flex:none}'
+      + '#jrbar .dd::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}#jrbar .dd[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}'
+      + '#jrbar a{flex:none}#jrbar :focus-visible,#jrdrop :focus-visible{outline:2px solid #D9BE85;outline-offset:-3px}'
+      + '#jrdrop{position:fixed;z-index:60;min-width:190px;border-radius:0 0 10px 10px;border-top:0;padding:6px;box-shadow:0 10px 24px rgba(0,0,0,.28);font:500 15px "Public Sans",system-ui,sans-serif}'
+      + '#jrdrop a{display:flex;align-items:center;min-height:46px;padding:0 14px;border-radius:7px;text-decoration:none}';
     document.head.appendChild(css);
     var b = document.createElement('div'); b.id = 'jrbar'; b.setAttribute('role', 'navigation'); b.setAttribute('aria-label', 'Apps');
     if (LUX) { var br = document.createElement('span'); br.className = 'br'; br.textContent = 'Jupiter Rain'; b.appendChild(br); }
-    APPS.forEach(function (a) {
-      if (a.only) { if (JR.name() !== a.only) return; }
-      else if (allowed && allowed.indexOf(a.id) < 0) return;
+    var mine = APPS.filter(function (a) { return a.only ? JR.name() === a.only : allowed.indexOf(a.as || a.id) >= 0; }), done = {};
+    function link(a, inMenu) {
       var x = document.createElement('a'); x.href = a.href; x.textContent = a.label;
       if (a.ext) { x.target = '_blank'; x.rel = 'noopener'; }
       if (a.id === MOD) x.setAttribute('aria-current', 'page');
-      b.appendChild(x);
+      if (inMenu) x.addEventListener('click', closeDrop);
+      return x;
+    }
+    mine.forEach(function (a) {
+      var set = a.g ? mine.filter(function (o) { return o.g === a.g; }) : [a];
+      if (set.length < 2) { b.appendChild(link(a)); return; }
+      if (done[a.g]) return; done[a.g] = 1;
+      var d = document.createElement('button'); d.type = 'button'; d.className = 'dd'; d.textContent = a.g;
+      d.setAttribute('aria-expanded', 'false'); d.setAttribute('aria-haspopup', 'true');
+      if (set.some(function (o) { return o.id === MOD; })) d.setAttribute('aria-current', 'true');
+      d.addEventListener('click', function (e) { e.stopPropagation(); var was = d.getAttribute('aria-expanded') === 'true'; closeDrop(); if (!was) openDrop(d, set.map(function (o) { return link(o, true); })); });
+      b.appendChild(d);
     });
     var sp = document.createElement('span'); sp.className = 'sp'; b.appendChild(sp);
     var so = document.createElement('a'); so.href = '#'; so.className = 'so'; so.textContent = 'Sign out';

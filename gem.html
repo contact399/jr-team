@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>JR Team · Gem Weight</title><script>window.JR_MOD="gem";</script><script src="jr.js"></script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#24508f"><link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+/* Colours and fonts come from the shared look in jr.js; these are the fallbacks. */
+:root{--bg:#f3f5f7;--surface:#fff;--ink:#17212b;--muted:#5c6b78;--line:#d9e0e6;--input-line:#c3ccd4;--accent:#1f5f66;--accent-ink:#fff;--soft:#e8eef1;--gold:#A8823F;--danger:#b3261e;
+  --display:Georgia,serif;--body:system-ui,sans-serif;color-scheme:light}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--body)}
+.wrap{max-width:1040px;margin:0 auto;padding:22px 16px 0}
+h1{margin:0;font:600 32px/1.15 var(--display)}
+h2{margin:0 0 6px;font:600 21px/1.25 var(--display)}
+.muted,.hint{color:var(--muted);font-size:13px;margin:0}
+.hint{margin-top:12px}
+:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.field{display:grid;gap:5px;margin-top:14px;font-size:13px;color:var(--muted)}
+.field input{width:100%;min-height:44px;padding:0 12px;font:16px var(--body);border:1px solid var(--input-line);border-radius:8px;background:var(--surface);color:var(--ink)}
+.stk{display:flex;gap:8px}.stk input{flex:1;min-width:0;font-weight:600}
+.btn.scan{display:inline-flex;align-items:center;gap:8px;padding:0 16px;background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+dialog{width:min(480px,calc(100vw - 24px));padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink)}
+.ofield{display:grid;gap:5px;margin-bottom:12px;font-size:14px}.ofield small{color:var(--muted);font-size:13px}.ofield input,.ofield select{width:100%;min-height:48px;padding:0 12px;font:16px var(--body);border:1px solid var(--input-line);border-radius:8px;background:var(--surface);color:var(--ink)}
+#paper{max-height:92dvh;overflow-y:auto}#paperImg{display:block;width:100%;max-height:34vh;object-fit:contain;background:var(--soft);border-radius:8px}#paperMsg{font-size:14px;margin:10px 0}
+#paperList div{padding:8px 0;border-top:1px solid var(--line);font-size:15px}#paperList small{display:block;color:var(--muted);font-size:13px}#paperList .chk small{color:var(--danger);font-weight:600}#paperList{margin-bottom:12px}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+.camhd{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-size:17px}
+#vid{display:block;width:100%;max-height:52vh;object-fit:cover}
+#reader{position:relative;min-height:180px;background:#111;border-radius:10px;overflow:hidden}
+#reader::after{content:"";position:absolute;inset:25% 5%;border:2px solid #fff;border-radius:8px;opacity:.8}
+#camMsg{margin:10px 0;font-size:14px;color:var(--muted)}
+.camph{position:relative;display:flex;align-items:center;justify-content:center}.camph input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.actions{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-top:14px}
+.btn{min-height:44px;padding:0 10px;font:600 14px/1 var(--body);cursor:pointer;border:1px solid var(--input-line);border-radius:8px;background:var(--surface);color:var(--ink)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn[aria-expanded=true]{background:var(--soft)}
+.btn.warn{border-color:var(--danger);color:var(--danger)}
+.status{min-height:22px;margin:6px 0 0;font-size:13px;color:var(--accent)}
+.status.err{color:var(--danger)}
+.panel{margin:8px 0 14px;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.saved-item{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line)}
+.saved-item strong{display:block;overflow-wrap:anywhere}
+.si-btns{display:flex;gap:8px}
+#copyBox{width:100%;min-height:110px;padding:10px;border:1px solid var(--input-line);border-radius:8px;background:var(--surface);color:var(--ink)}
+.head,.row{display:grid;align-items:center;column-gap:8px;grid-template-columns:26px minmax(0,1.7fr) minmax(0,1.3fr) repeat(3,minmax(0,.75fr)) minmax(0,.6fr) minmax(0,.8fr) minmax(0,.8fr) 40px}
+.head{padding:8px 0 6px;font-size:12px;font-weight:600;color:var(--muted)}
+.r{text-align:right}
+.row{row-gap:6px;padding:5px 0;border-bottom:1px solid var(--line)}
+.n{font-size:12px;color:var(--muted);text-align:center}
+.c{width:100%;min-width:0;min-height:44px;padding:0 8px;border:1px solid var(--input-line);border-radius:7px;background:var(--surface);color:var(--ink);font:16px var(--body);font-variant-numeric:tabular-nums;text-align:right}
+select.c{text-align:left;font-size:15px}
+.c::placeholder{color:var(--muted);opacity:.6}
+.out{display:contents}
+.o{min-width:0;text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}
+.o i{display:none;font:12px var(--body);margin-right:6px}
+.o b{font-weight:500}
+.row[data-active=true] .key b{font-weight:700;color:var(--ink)}
+.x{width:40px;height:44px;border:0;background:none;color:var(--muted);font:22px/1 var(--body);cursor:pointer}
+.dock{position:sticky;bottom:0;z-index:5;margin-top:20px;background:var(--bg);border-top:1px solid var(--gold);padding:10px 0 calc(10px + env(safe-area-inset-bottom,0px))}
+.totalbar{display:flex;justify-content:space-between;align-items:flex-end;gap:6px 16px}
+body:has(#jr-offline) .dock{bottom:56px}
+.totalbar .k{display:block;font-size:12px;color:var(--muted)}
+.sub{font-size:14px;font-variant-numeric:tabular-nums}
+.sub span{white-space:nowrap;margin-right:14px}
+.big{font:600 30px/1.1 var(--body);font-variant-numeric:tabular-nums;white-space:nowrap}
+.big small{font-size:14px;font-weight:500;color:var(--muted)}
+.line,.pad{display:none}
+.row.on-c .c.cur{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold)}
+/* Phone: one stone open at a time, with its own big number pad instead of the phone keyboard */
+@media (max-width:760px){
+  .wrap>*{min-width:0;max-width:none}.wrap{padding:12px 12px 0;display:flex;flex-direction:column;min-height:calc(100dvh - 52px - env(safe-area-inset-top,0px))}
+  h1{font-size:22px!important}.sub0{display:none}main{order:1;margin-top:6px}.actions{order:3;grid-template-columns:repeat(3,minmax(0,1fr))}.status{order:4}#copyBox{order:5}.panel{order:6}
+  .field{order:0;margin-top:10px}.field label{display:none}.scan{min-height:48px}.field input{min-height:48px}
+  .row:not(.open):has(.line.add):not(:last-child){display:none}
+  .dock{order:9;margin-top:auto!important}
+  .head,.hint{display:none}
+  .row{display:block;padding:0}
+  .line{display:flex;width:100%;min-height:48px;align-items:center;gap:10px;border:0;background:none;padding:6px 2px;font:15px/1.3 var(--body);color:var(--ink);text-align:left;cursor:pointer}
+  .line .d{flex:1;min-width:0}.line small{display:block;color:var(--muted);font-size:13px}
+  .line b{font-size:17px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .line.add{color:var(--accent);font-weight:600}
+  .row.open .line,.row>*:not(.line){display:none}
+  .row.open{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,.75fr);gap:8px;padding:12px;margin:8px 0;border:1px solid var(--line);border-radius:12px;background:var(--surface);scroll-margin:70px 0 calc(var(--dock,360px) + 10px)}
+  .row.open .pg{display:block;grid-area:1/1/2/3}.row.open .ps{display:block;grid-area:1/3/2/4}.row.open .x{display:block;grid-area:1/4;justify-self:end}
+  .row.open .dl{display:block;grid-area:2/1}.row.open .dw{display:block;grid-area:2/2}.row.open .dd{display:block;grid-area:2/3}.row.open .qty{display:block;grid-area:2/4}
+  .row.open .out{display:flex;grid-area:3/1/4/5;justify-content:space-between}
+  .pk{cursor:pointer}.pk select{pointer-events:none;font-weight:600}
+  .row.open input.c{min-height:54px;font-size:20px!important;text-align:center;caret-color:transparent}
+  .o i{display:inline}
+  .dock{margin-left:-12px;margin-right:-12px;padding-left:12px;padding-right:12px;padding-top:8px}
+  .totalbar{padding-bottom:8px}
+  .big{font-size:26px}.sub span{margin-right:8px}.sub{font-size:13px}
+  .pad.show{display:block}
+  .keys{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+  .keys button,.picks button{min-height:50px;border:1px solid var(--input-line);border-radius:9px;background:var(--surface);color:var(--ink);font:600 22px/1 var(--body);cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+  .keys button:active,.picks button:active{filter:brightness(.88)}.pk,.line{-webkit-tap-highlight-color:transparent}
+  .keys .t{font-size:16px;background:var(--soft)}
+  .keys .next{grid-area:3/4/5/5;font-size:18px;background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+  .picks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;max-height:46vh;overflow-y:auto}
+  .picks button{font-size:15px;line-height:1.2;padding:4px;touch-action:pan-y}
+  .picks button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+}
+@media (max-width:760px) and (max-height:700px){.keys button{min-height:42px}.keys,.picks{gap:5px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Gem Weight</h1>
+  <p class="muted sub0">Estimated carat weight from measurements.</p>
+  <div class="field"><label for="ref">Stock number</label><div class="stk"><input id="ref" type="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" placeholder="Scan or type"><button class="btn scan" id="scanBtn" type="button"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4M7 8v8M10.500 8v8M14 8v8M17 8v8"/></svg>Scan</button></div></div>
+  <div class="actions">
+    <button class="btn primary" id="saveBtn" type="button">Save</button>
+    <button class="btn" id="savedBtn" type="button" aria-expanded="false">Saved (<span id="savedCount">0</span>)</button>
+    <button class="btn" id="copyBtn" type="button">Copy</button>
+    <button class="btn" id="pdfBtn" type="button">PDF</button>
+    <button class="btn" id="csvBtn" type="button">CSV</button>
+    <button class="btn" id="newBtn" type="button">New</button>
+    <button class="btn" id="paperBtn" type="button" hidden style="grid-column:1/-1">Read a photo of handwritten sizes</button>
+  </div>
+  <p class="status" id="status" role="status" aria-live="polite"></p>
+  <textarea id="copyBox" hidden readonly aria-label="Summary text"></textarea>
+  <section class="panel" id="savedPanel" hidden>
+    <h2>Saved on this device</h2>
+    <p class="muted">Only you can see these, on this phone or computer. Use PDF or CSV to share a lot.</p>
+    <div id="savedList"></div>
+  </section>
+  <main>
+    <div class="head" aria-hidden="true"><span></span><span>Gemstone</span><span>Cut</span><span class="r">L mm</span><span class="r">W mm</span><span class="r">D mm</span><span class="r">Qty</span><span class="r">Ct each</span><span class="r">Ct total</span><span></span></div>
+    <div id="rows"></div>
+    <p class="hint">Pick the stone and cut, then type length, width and depth. Enter moves to the next box. New rows copy the stone and cut above. Estimates only: confirm on a scale.</p>
+  </main>
+  <dialog id="cam" aria-label="Scan stock number"><div class="camhd"><b>Scan stock number</b><button class="btn" id="camX" type="button">Close</button></div>
+    <div id="reader"><video id="vid" playsinline muted></video></div><p id="camMsg" role="status"></p>
+    <label class="btn camph">Take a photo of the tag instead<input id="camFile" type="file" accept="image/*" capture="environment"></label></dialog>
+  <dialog id="paper" aria-labelledby="paperT"><div class="camhd"><b id="paperT">Read handwritten sizes</b><button class="btn" id="paperX" type="button">Cancel</button></div>
+    <img id="paperImg" alt="Your photo of the written sizes" hidden><p id="paperMsg" role="status"></p><div id="paperList"></div>
+    <div class="si-btns"><label class="btn camph" style="flex:1" id="paperPick"><span>Take or choose photo</span><input id="paperFile" type="file" accept="image/*"></label><button class="btn primary" id="paperAdd" type="button" style="flex:1" hidden></button></div></dialog>
+  <dialog id="oth" aria-labelledby="othTitle"><form id="othForm" novalidate><div class="camhd"><b id="othTitle">Other stone</b><button class="btn" id="othX" type="button">Cancel</button></div>
+    <div class="ofield"><label for="othName">Name</label><input id="othName" type="text" autocomplete="off" maxlength="40"></div>
+    <div class="ofield" id="othSgBox"><label for="othSg">Specific gravity</label><input id="othSg" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 3.61"><small>Fills in by itself for common stones.</small></div>
+    <div class="ofield" id="othLikeBox"><label for="othLike">Closest listed cut</label><select id="othLike"></select><small>The weight is estimated like this cut.</small></div>
+    <p id="othErr" class="status err" role="alert"></p><button class="btn primary" type="submit" style="width:100%">Use this</button></form></dialog>
+  <div class="dock" id="dock"><div class="totalbar">
+    <div><span class="k">Subtotals</span><div class="sub"><span>Diamond <b id="tDia">0.00</b> ct</span><span>Colored <b id="tCol">0.00</b> ct</span></div></div>
+    <div class="r"><span class="k">Total estimate</span><div class="big"><span id="tAll">0.00</span> <small>ct</small></div></div>
+  </div><div class="pad" id="pad"></div></div>
+</div>
+<script>
+const $=(s,r=document)=>r.querySelector(s);
+/* Carat = L x W x D x cut factor x the stone's number. Those numbers come from the server after sign-in (backend/Gem.gs) and are kept on the phone for offline use. */
+const GEMS=['Diamond','Alexandrite','Amethyst / Citrine (Quartz)','Aquamarine','Emerald','Garnet (Almandine)','Garnet (Pyrope)','Moissanite','Morganite','Opal','Peridot','Ruby','Sapphire','Spinel','Tanzanite','Topaz','Tourmaline','Zircon'].map(n=>[n]);
+const CUTS=[['Round',.0061],['Oval',.0062],['Cushion',.008],['Emerald / Step Cut',.008],['Princess',.008],['Pear',.0064],['Marquise',.00565],['Heart',.0059]];
+let FX=null;   // {stones:{name:number}, perSg}
+const GEM=Object.fromEntries(GEMS.map(g=>[g[0],1])),CUT=Object.fromEntries(CUTS);
+/* "Other" stone: name + specific gravity. Known names fill the gravity in. "Other" cut: name + the listed cut it is weighed like. */
+const KNOWN={'tsavorite':3.61,'chrysoberyl':3.73,'kunzite':3.18,'iolite':2.61,'moonstone':2.58,'turquoise':2.76,'lapis lazuli':2.75,'jadeite':3.34,'nephrite':2.95,'malachite':3.95,'onyx':2.6,'chalcedony':2.6,'rhodolite':3.84,'demantoid':3.84,'spessartine':4.15,'apatite':3.18,'cubic zirconia':5.8};
+const DRAFT='jr_gem_draft',SAVED='jr_gem_saved';   // listed in PENDING in jr.js, so sign-out keeps them for their owner
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
+const rowsEl=$('#rows'),refEl=$('#ref'),f2=n=>n.toFixed(2),f3=n=>n.toFixed(3);
+let currentId=null,sayT;
+function say(m,err){const s=$('#status');s.textContent=m;s.classList.toggle('err',!!err);clearTimeout(sayT);sayT=setTimeout(()=>s.textContent='',6000)}
+const mq=matchMedia('(max-width:760px)'),phone=()=>mq.matches;
+function calc(gem,cut,gf,cf,round,diamond,L,W,D,q){
+  if(round&&!(W>0))W=L;   // round stones: width can be left empty
+  if(!gf||!cf||!(L>0&&W>0&&D>0))return null;
+  const n=q>=1?Math.floor(q):1,est=L*W*D*cf*gf;
+  return{gem,cut,L,W,D,q:n,est,row:est*n,diamond};
+}
+const val=(r,c)=>r.querySelector(c).value;
+const gemOf=r=>val(r,'.gem')==='Other'?r._o.name:val(r,'.gem'),cutOf=r=>val(r,'.shape')==='Other'?r._k.name:val(r,'.shape');
+const likeOf=r=>val(r,'.shape')==='Other'?r._k.like:val(r,'.shape'),isRound=r=>likeOf(r)==='Round';
+/* put a value in the stone or cut list; "Other" shows the typed name, plus a line to change it */
+function choose(r,c,v,own){
+  const g=c==='.gem',sel=$(c,r);sel.querySelectorAll('[value=Edit]').forEach(o=>o.remove());
+  if(v==='Other')r[g?'_o':'_k']=own;
+  const o=[...sel.options].find(x=>x.value==='Other');o.textContent=v==='Other'?own.name:'Other…';
+  if(v==='Other')sel.add(new Option('Change other…','Edit'));
+  sel.value=v;sel.dataset.was=v;
+}
+function createRow(v={}){
+  const r=document.createElement('div');r.className='row';
+  const num=(c,p,l)=>`<input class="c ${c}" type="text" autocomplete="off" inputmode="${phone()?'none':'decimal'}" enterkeyhint="next" placeholder="${p}" aria-label="${l}">`;
+  r.innerHTML='<span class="n"></span><div class="pk pg"><select class="c gem" aria-label="Gemstone"></select></div><div class="pk ps"><select class="c shape" aria-label="Cut"></select></div>'
+    +num('dl','L mm','Length in mm')+num('dw','W mm','Width in mm')+num('dd','D mm','Depth in mm')
+    +num('qty','Qty','Quantity')
+    +'<div class="out"><span class="o"><i>Each</i><b class="ce">–</b></span><span class="o key"><i>Total ct</i><b class="cr">–</b></span></div>'
+    +'<button class="x" type="button" aria-label="Remove row">×</button><button class="line" type="button"></button>';
+  GEMS.forEach(g=>$('.gem',r).add(new Option(g[0])));CUTS.forEach(c=>$('.shape',r).add(new Option(c[0])));
+  ['.gem','.shape'].forEach(c=>$(c,r).add(new Option('Other…','Other')));
+  v.gem==='Other'&&v.o?choose(r,'.gem','Other',v.o):choose(r,'.gem',GEM[v.gem]?v.gem:'Diamond');
+  v.shape==='Other'&&v.k?choose(r,'.shape','Other',v.k):choose(r,'.shape',CUT[v.shape]?v.shape:'Round');
+  [['.dl','L'],['.dw','W'],['.dd','D'],['.qty','q']].forEach(([c,k])=>$(c,r).value=v[k]??'');
+  r.querySelectorAll('.c').forEach(inp=>{
+    if(inp.tagName==='SELECT'){inp.addEventListener('change',()=>{const c=inp.matches('.gem')?'.gem':'.shape',v=inp.value;
+      if(v==='Other'||v==='Edit'){inp.value=inp.dataset.was;askOther(r,c);return}
+      choose(r,c,v);recompute(r);refresh()});return}
+    inp.addEventListener('input',()=>{
+      const v=inp.value.replace(',','.').replace(inp.matches('.qty')?/[^0-9]/g:/[^0-9.]/g,'').replace(/(\..*)\./g,'$1');
+      if(v!==inp.value)inp.value=v;fresh=false;recompute(r);refresh()});
+    inp.addEventListener('focus',()=>{if(phone()&&cur!==inp)setCur(inp)});
+    inp.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();advance(inp)}});
+  });
+  $('.pg',r).addEventListener('click',()=>{if(phone())picker(r,'.gem')});
+  $('.ps',r).addEventListener('click',()=>{if(phone())picker(r,'.shape')});
+  $('.line',r).addEventListener('click',()=>{const g=val(r,'.gem')==='Other'&&!r._o.sg,k=val(r,'.shape')==='Other'&&!r._k.like;if(g||k)picker(r,g?'.gem':'.shape');else setCur(firstBlank(r))});
+  $('.x',r).addEventListener('click',()=>{const was=r.contains(cur);r.remove();refresh();if(was)openBlank()});
+  rowsEl.append(r);recompute(r);
+}
+const same=r=>({gem:val(r,'.gem'),shape:val(r,'.shape'),...(val(r,'.gem')==='Other'&&{o:r._o}),...(val(r,'.shape')==='Other'&&{k:r._k})});
+function recompute(r){
+  const g=c=>parseFloat(val(r,c)),gv=val(r,'.gem'),x=r._c=calc(gemOf(r),cutOf(r),!FX?0:gv==='Other'?r._o.sg*FX.perSg:FX.stones[gv],CUT[likeOf(r)],isRound(r),gv==='Diamond',g('.dl'),g('.dw'),g('.dd'),g('.qty'));
+  r.dataset.active=!!x;$('.ce',r).textContent=x?f3(x.est):'–';$('.cr',r).textContent=x?f3(x.row):'–';
+  $('.dw',r).placeholder=isRound(r)?'= L':'W mm';
+  const ln=$('.line',r),some=val(r,'.dl')||val(r,'.dw')||val(r,'.dd');ln.classList.toggle('add',!some);ln.replaceChildren();
+  if(!some){ln.textContent='+ Add stone';return}
+  const d=document.createElement('span'),m=document.createElement('small'),b=document.createElement('b');d.className='d';
+  d.textContent=gemOf(r)+' · '+cutOf(r);m.textContent=[val(r,'.dl')||'?',val(r,'.dw')||(isRound(r)?val(r,'.dl'):'')||'?',val(r,'.dd')||'?'].join(' × ')+' mm'+(+val(r,'.qty')>1?' · '+val(r,'.qty')+' pcs':'');
+  d.append(m);b.textContent=x?f3(x.row)+' ct':FX?'Finish':'…';ln.append(d,b);
+}
+function renumber(){[...rowsEl.children].forEach((r,i)=>$('.n',r).textContent=i+1)}
+function refresh(){
+  const last=rowsEl.lastElementChild;
+  if(!last)createRow();else if(val(last,'.dl')||val(last,'.dw')||val(last,'.dd'))createRow(same(last));
+  renumber();const t=sums();$('#tDia').textContent=f2(t.dia);$('#tCol').textContent=f2(t.col);$('#tAll').textContent=f2(t.all);
+  queueDraft();
+}
+function sums(){
+  const a=[...rowsEl.children].map(r=>r._c).filter(Boolean),add=l=>l.reduce((s,x)=>s+x.row,0);
+  const dia=add(a.filter(x=>x.diamond)),col=add(a.filter(x=>!x.diamond));
+  return{a,dia,col,all:dia+col,stones:a.reduce((s,x)=>s+x.q,0)};
+}
+const rowsData=()=>[...rowsEl.children].map(r=>({...same(r),L:val(r,'.dl'),W:val(r,'.dw'),D:val(r,'.dd'),q:val(r,'.qty')})).filter(x=>x.L||x.W||x.D||x.q);
+function saveDraft(){store.set(DRAFT,{ref:refEl.value,id:currentId,rows:rowsData()})}
+const queueDraft=()=>saveDraft();   // every change, at once: a reload or a killed app never loses a stone
+refEl.addEventListener('input',queueDraft);
+function loadSheet(name,id,rows){rowsEl.replaceChildren();refEl.value=stock=name||'';currentId=id||null;(rows||[]).forEach(createRow);while(rowsEl.children.length<(phone()?1:5))createRow(rowsEl.lastElementChild?same(rowsEl.lastElementChild):{});refresh()}
+const lotName=()=>refEl.value.trim()||'No stock number';
+/* ---- moving between boxes, and the phone number pad ---- */
+let cur=null,fresh=false;
+const rowOf=i=>i.closest('.row'),dock=$('#dock'),padEl=$('#pad');
+const firstBlank=r=>$('.dl',r).value===''?$('.dl',r):$('.dw',r).value===''&&!isRound(r)?$('.dw',r):$('.dd',r).value===''?$('.dd',r):$('.dl',r);
+function advance(inp){
+  const r=rowOf(inp),go=x=>{if(phone())setCur(x,true);else{x.focus();x.select()}};
+  if(inp.value===''&&phone()&&!inp.matches('.qty')){if(inp.matches('.dl')){if(!r._c)closePad()}else if(inp.matches('.dw')&&isRound(r))go($('.dd',r));return}
+  if(inp.value!==''){
+    if(inp.matches('.dl')){go($(isRound(r)&&val(r,'.dw')===''?'.dd':'.dw',r));return}
+    if(inp.matches('.dw')){go($('.dd',r));return}
+    if(inp.matches('.dd')&&!phone()){go($('.qty',r));return}
+  }
+  if(phone()){if(!r._c&&(FX||firstBlank(r)!==$('.dl',r))){go(firstBlank(r));return}go($('.dl',rowsEl.lastElementChild));return}
+  if(!r.nextElementSibling){createRow(same(r));renumber()}
+  go($('.dl',r.nextElementSibling));
+}
+function mark(r){[...rowsEl.children].forEach(x=>{x.classList.toggle('open',x===r);x.classList.toggle('on-c',x===r)})}
+function show(r){padEl.classList.add('show');mark(r);dock.style.scrollMargin='0';document.documentElement.style.setProperty('--dock',dock.offsetHeight+'px');r.scrollIntoView({block:'nearest'})}
+function setCur(inp,focus=true){
+  if(!phone())return;
+  if(cur)cur.classList.remove('cur');cur=inp;fresh=true;inp.classList.add('cur');
+  drawKeys();show(rowOf(inp));if(focus)inp.focus({preventScroll:true});
+}
+function closePad(){if(cur){cur.classList.remove('cur');cur.blur()}cur=null;padEl.classList.remove('show');mark(null)}
+function openBlank(focus){if(phone())setCur($('.dl',rowsEl.lastElementChild),focus)}
+/* act on touch-down so fast typing never drops a digit; a real keyboard still works */
+function tap(b,fn){b.addEventListener('mousedown',e=>e.preventDefault());b.addEventListener('pointerdown',e=>{if(e.button===0){e.preventDefault();fn()}});b.addEventListener('click',e=>{if(e.detail===0)fn()})}
+function press(k){
+  if(!cur)return;
+  if(k==='next'){advance(cur);return}
+  if(k==='qty'){setCur($('.qty',rowOf(cur)));return}
+  if(k==='done'){closePad();return}
+  let v=cur.value;
+  if(k==='del')v=v.slice(0,-1);
+  else{if(fresh)v='';if(k==='.'){if(cur.matches('.qty')||v.includes('.'))return;v=(v||'0')+'.'}else if(v.length<6)v+=k}
+  cur.value=v;cur.dispatchEvent(new Event('input'));
+}
+function drawKeys(){
+  if($('.keys',padEl))return;
+  const g=document.createElement('div');g.className='keys';
+  [['1','1'],['2','2'],['3','3'],['del','⌫','t','Delete'],['4','4'],['5','5'],['6','6'],['qty','Qty','t'],['7','7'],['8','8'],['9','9'],['next','Next','next'],['done','Done','t'],['0','0'],['.','.']].forEach(([k,t,c,l])=>{
+    const b=document.createElement('button');b.type='button';b.tabIndex=-1;b.textContent=t;if(c)b.className=c;if(l)b.setAttribute('aria-label',l);tap(b,()=>press(k));g.append(b)});
+  padEl.replaceChildren(g);
+}
+const TOP=['Diamond','Ruby','Sapphire','Emerald'];
+function picker(r,c){
+  const names=c==='.gem'?[...TOP,...GEMS.map(g=>g[0]).filter(n=>!TOP.includes(n))]:CUTS.map(x=>x[0]),g=document.createElement('div');g.className='picks';
+  names.push('Other');
+  names.forEach(n=>{const b=document.createElement('button');b.type='button';b.textContent=(n==='Other'?(val(r,c)==='Other'?'Other: '+(c==='.gem'?gemOf(r):cutOf(r)):'Other…'):n).replace(' (Quartz)','').replace('Garnet (','Garnet ').replace(')','').replace('Emerald / ','Emerald/');b.setAttribute('aria-pressed',val(r,c)===n);
+    b.addEventListener('click',()=>{if(n==='Other'){askOther(r,c);return}choose(r,c,n);recompute(r);refresh();setCur(firstBlank(r))});g.append(b)});
+  if(cur)cur.classList.remove('cur');padEl.replaceChildren(g);show(r);
+}
+/* ---- paper backup: a photo of handwritten sizes becomes rows, after a check ----
+   window.JR_READ(blob) returns {stock, stones}; the button stays hidden until the server says reading is on. */
+const paperDlg=$('#paper');let paperRows=[],paperRun=0,paperStock='';
+function paperRow(x){
+  const n=v=>{v=typeof v==='number'?v:parseFloat(v);return v>=.3&&v<=100?String(v):''},find=(l,t)=>l.find(a=>a[0].toLowerCase()===t.toLowerCase()),bad=[];
+  const st=String(x.stone||'').trim().slice(0,40),ct=String(x.cut||'').trim().slice(0,40),g=find(GEMS,st),c=find(CUTS,ct),sg=KNOWN[st.toLowerCase()]||0;
+  const v={L:n(x.L),W:n(x.W),D:n(x.D),q:x.qty>1&&x.qty<1000?String(Math.floor(x.qty)):''};
+  if(g)v.gem=g[0];else{v.gem='Other';v.o={name:st||'Stone?',sg};if(!sg)bad.push(st?'stone not on the list':'no stone')}
+  if(c)v.shape=c[0];else{v.shape='Other';v.k={name:ct||'Cut?',like:''};bad.push(ct?'cut not on the list':'no cut')}
+  if(!v.L||!v.D||(!v.W&&v.shape!=='Round'))bad.push('a size is missing');
+  if(x.unsure)bad.push('hard to read');
+  return{v,bad};
+}
+$('#paperBtn').addEventListener('click',()=>{closePad();paperRun++;$('#paperImg').hidden=true;$('#paperList').replaceChildren();$('#paperAdd').hidden=true;$('#paperPick span').textContent='Take or choose photo';$('#paperMsg').textContent='Write one stone per line: stone, cut, length × width × depth, quantity. Then take a clear photo.';paperDlg.showModal()});
+$('#paperX').addEventListener('click',()=>paperDlg.close());paperDlg.addEventListener('close',()=>{paperRun++});
+$('#paperFile').addEventListener('change',async e=>{
+  const file=e.target.files[0];e.target.value='';if(!file)return;const run=++paperRun,msg=t=>$('#paperMsg').textContent=t,img=$('#paperImg'),url=URL.createObjectURL(file);
+  $('#paperList').replaceChildren();$('#paperAdd').hidden=true;msg('Reading the photo…');
+  try{
+    img.src=url;img.hidden=false;await img.decode();
+    const k=Math.min(1,2000/Math.max(img.naturalWidth,img.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(img.naturalWidth*k);c.height=Math.round(img.naturalHeight*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    const j=await window.JR_READ(await new Promise(ok=>c.toBlob(ok,'image/jpeg',.88)));
+    if(run!==paperRun)return;
+    paperRows=(j&&Array.isArray(j.stones)?j.stones:[]).slice(0,200).map(paperRow);paperStock=clean(j&&j.stock||'').slice(0,40);
+    $('#paperPick span').textContent='Retake';
+    if(!paperRows.length){msg('No stone sizes found in that photo. Try a closer, brighter one.');return}
+    const chk=paperRows.filter(x=>x.bad.length).length;
+    msg('Check these against your paper before adding.'+(paperStock?' Stock number on the paper: '+paperStock+'.':'')+(paperStock&&stock&&paperStock!==stock?' This sheet is '+stock+', so it will stay '+stock+'.':'')+(chk?' '+chk+' need'+(chk===1?'s':'')+' a closer look.':''));
+    paperRows.forEach(({v,bad})=>{const d=document.createElement('div'),m=document.createElement('small');d.className=bad.length?'chk':'';
+      d.textContent=(v.o?v.o.name:v.gem)+' · '+(v.k?v.k.name:v.shape)+' · '+[v.L||'?',v.W||(v.shape==='Round'?v.L:'')||'?',v.D||'?'].join(' × ')+' mm'+(v.q?' · '+v.q+' pcs':'');
+      if(bad.length){m.textContent='Check: '+bad.join(', ');d.append(m)}$('#paperList').append(d)});
+    $('#paperAdd').textContent='Add '+paperRows.length+(paperRows.length===1?' stone':' stones');$('#paperAdd').hidden=false;
+  }catch(x){if(run===paperRun)msg(x&&x.say||'Could not read that photo. Try again, or type the sizes.')}
+});
+$('#paperAdd').addEventListener('click',()=>{
+  [...rowsEl.children].forEach(r=>{if(!val(r,'.dl')&&!val(r,'.dw')&&!val(r,'.dd'))r.remove()});
+  paperRows.forEach(x=>createRow(x.v));if(paperStock&&!stock)refEl.value=stock=paperStock;
+  refresh();paperDlg.close();closePad();say('Added '+paperRows.length+' from the photo.'+([...rowsEl.children].some(r=>!r._c&&val(r,'.dl'))?' Tap any line marked Finish.':''));
+});
+/* ---- "Other" stone or cut ---- */
+const othDlg=$('#oth'),nameEl=$('#othName'),sgEl=$('#othSg'),likeEl=$('#othLike');let othFor=null,sgTyped=false;
+CUTS.forEach(c=>likeEl.add(new Option(c[0])));
+function askOther(r,c){
+  const g=c==='.gem',now=val(r,c)==='Other'?r[g?'_o':'_k']:null;othFor={r,c};sgTyped=!!now;
+  $('#othTitle').textContent=g?'Other stone':'Other cut';nameEl.value=now?now.name:'';nameEl.placeholder=g?'e.g. Tsavorite':'e.g. Trillion';
+  $('#othSgBox').hidden=!g;$('#othLikeBox').hidden=g;sgEl.value=now&&g&&now.sg||'';likeEl.value=now&&!g&&now.like||'Oval';$('#othErr').textContent='';
+  othDlg.showModal();nameEl.focus();
+}
+nameEl.addEventListener('input',()=>{$('#othErr').textContent='';if(!sgTyped)sgEl.value=KNOWN[nameEl.value.trim().toLowerCase()]||''});
+sgEl.addEventListener('input',()=>{sgTyped=sgEl.value!==''});
+$('#othForm').addEventListener('submit',e=>{
+  e.preventDefault();const {r,c}=othFor,g=c==='.gem',name=nameEl.value.trim(),sg=parseFloat(sgEl.value.replace(',','.'));
+  if(!name){$('#othErr').textContent='Type a name.';nameEl.focus();return}
+  if(g&&!(sg>=1&&sg<=8)){$('#othErr').textContent='Enter the specific gravity, between 1 and 8. Look it up if you are not sure.';sgEl.focus();return}
+  choose(r,c,'Other',g?{name,sg}:{name,like:likeEl.value});recompute(r);refresh();othDlg.close();
+  if(phone())setCur(firstBlank(r));else firstBlank(r).focus();
+});
+$('#othX').addEventListener('click',()=>othDlg.close());
+mq.addEventListener('change',()=>{rowsEl.querySelectorAll('input').forEach(i=>i.inputMode=phone()?'none':'decimal');closePad();openBlank(false)});
+
+/* ---- stock number: camera, photo of the tag, or a handheld scanner ---- */
+let stock='',keyAt=0;
+const clean=t=>{t=String(t||'').trim();if(/^https?:\/\//i.test(t))try{const u=new URL(t),q=u.searchParams.get('sku')||u.searchParams.get('SKU')||u.searchParams.get('q');t=q||decodeURIComponent(u.pathname.split('/').filter(Boolean).pop()||t)}catch(e){}return t.trim().toUpperCase()};
+function keep(){if(!FX)return !rowsData().length;   // save the sheet; false only when the phone refuses
+  const t=sums();if(!t.a.length)return true;
+  currentId=currentId||'g'+Date.now();
+  const l=store.get(SAVED,[]).filter(x=>x.id!==currentId);l.push({id:currentId,name:lotName(),savedAt:Date.now(),rows:rowsData(),stones:t.stones,total:t.all});
+  const ok=store.set(SAVED,l);drawSaved();return ok;
+}
+/* A scan never mixes two items: stones already entered are saved under the old number first. */
+function setStock(code){
+  code=clean(code);if(!code)return;
+  try{navigator.vibrate&&navigator.vibrate(60)}catch(e){}
+  const old=stock,has=rowsData().length>0;
+  if(code!==old){
+    if(old&&has){
+      refEl.value=old;
+      if(!keep()){say('This phone would not save '+old+'. Export it before scanning the next one.',true);return}
+      say('Saved '+old+'. Now on '+code+'.');
+    }else say('Stock number '+code);
+    const was=store.get(SAVED,[]).find(x=>x.name===code);
+    if(was&&(old||!has)){loadSheet(code,was.id,was.rows);say((old&&has?'Saved '+old+'. ':'')+'Opened '+code+', saved earlier.')}
+    else if(old&&has)loadSheet(code,null,[]);
+    else{refEl.value=stock=code;saveDraft()}
+  }else{refEl.value=code;say('Already on '+code)}
+  refEl.blur();if(phone())openBlank();else $('.dl',rowsEl.lastElementChild===rowsEl.firstElementChild||!rowsData().length?rowsEl.firstElementChild:rowsEl.lastElementChild).focus();
+}
+refEl.addEventListener('focus',()=>{closePad();refEl.select();keyAt=0});
+refEl.addEventListener('keydown',e=>{
+  if(e.key!=='Enter'){if(!keyAt&&e.key.length===1)keyAt=e.timeStamp;return}
+  e.preventDefault();const v=refEl.value;
+  if(v.length>=4&&keyAt&&(e.timeStamp-keyAt)/v.length<35)setStock(v);   // a handheld scanner types far faster than a person
+  else{refEl.blur();openBlank()}
+  keyAt=0;
+});
+refEl.addEventListener('change',()=>{refEl.value=stock=clean(refEl.value);queueDraft()});
+/* scanner fired while the cursor is elsewhere (or nowhere): catch the burst when no box is active */
+let burst='',burstAt=0;
+document.addEventListener('keydown',e=>{
+  if(/^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(document.activeElement.tagName)||e.ctrlKey||e.metaKey||e.altKey)return;
+  if(e.timeStamp-burstAt>80)burst='';burstAt=e.timeStamp;
+  if(e.key==='Enter'){if(burst.length>=4)setStock(burst);burst=''}else if(e.key.length===1)burst+=e.key;
+});
+/* Reads at the camera's full resolution (small tag barcodes blur when shrunk). Phone's own reader if it has one, else ZXing. */
+const camDlg=$('#cam'),vid=$('#vid'),cv=document.createElement('canvas');let camLib,stream=null,camRun=0;
+const camSay=t=>$('#camMsg').textContent=t;
+async function makeReader(){
+  if('BarcodeDetector' in window)try{
+    const have=await BarcodeDetector.getSupportedFormats(),want=['code_128','code_39','qr_code','data_matrix','ean_13','upc_a'].filter(f=>have.includes(f));
+    if(want.includes('code_128')&&want.includes('qr_code')){const d=new BarcodeDetector({formats:want});return async c=>{const l=await d.detect(c);return l.length?l[0].rawValue:''}}
+  }catch(e){}
+  if(!window.ZXing)await addScript('https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js');
+  const Z=window.ZXing,F=Z.BarcodeFormat,rd=new Z.MultiFormatReader();
+  rd.setHints(new Map([[Z.DecodeHintType.POSSIBLE_FORMATS,[F.CODE_128,F.CODE_39,F.QR_CODE,F.DATA_MATRIX,F.EAN_13,F.UPC_A]],[Z.DecodeHintType.TRY_HARDER,true]]));
+  return async c=>{try{return rd.decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(c)))).getText()}catch(e){return''}};
+}
+const loadCam=()=>camLib||(camLib=makeReader().catch(e=>{camLib=null;throw e}));
+function grab(src,W,H,fw,fh,max){   // centre part of the picture onto the canvas
+  const w=W*fw,h=H*fh,k=Math.min(1,max/Math.max(w,h));cv.width=Math.round(w*k);cv.height=Math.round(h*k);
+  cv.getContext('2d',{willReadFrequently:true}).drawImage(src,(W-w)/2,(H-h)/2,w,h,0,0,cv.width,cv.height);return cv;
+}
+function stopCam(){camRun++;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;vid.srcObject=null}
+function gotCode(t){camDlg.close();setStock(t)}
+$('#scanBtn').addEventListener('click',async()=>{
+  closePad();camDlg.showModal();camSay('Starting camera…');const run=++camRun;let read,st;
+  try{read=await loadCam()}catch(e){if(run===camRun)camSay('The scanner needs a connection the first time. Type the number for now.');return}
+  if(run!==camRun)return;
+  try{st=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080}}})}
+  catch(e){if(run===camRun)camSay('The camera is not available here. Allow camera access, or take a photo of the tag.');return}
+  if(run!==camRun){st.getTracks().forEach(t=>t.stop());return}
+  stream=st;vid.srcObject=st;try{await vid.play()}catch(e){}
+  try{await st.getVideoTracks()[0].applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
+  if(run!==camRun)return;
+  camSay('Point the camera at the barcode or QR code on the tag.');
+  let last='',n=0;
+  (async function look(){
+    if(run!==camRun)return;
+    if(vid.videoWidth){
+      const part=n++%3!==2,t=clean(await read(grab(vid,vid.videoWidth,vid.videoHeight,part?.9:1,part?.5:1,1920)).catch(()=>''));
+      if(run!==camRun)return;
+      if(t){if(t===last){gotCode(t);return}last=t}   // same number twice in a row, so a blurry misread is never used
+    }
+    setTimeout(look,60);
+  })();
+});
+$('#camX').addEventListener('click',()=>camDlg.close());
+camDlg.addEventListener('close',stopCam);
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&camDlg.open&&stream)camDlg.close()});
+$('#camFile').addEventListener('change',async e=>{
+  const file=e.target.files[0];e.target.value='';if(!file)return;stopCam();camSay('Reading the photo…');
+  const url=URL.createObjectURL(file);let t='';
+  try{
+    const read=await loadCam(),im=new Image();im.src=url;await im.decode();
+    for(const [f,max] of [[1,1600],[.6,1600],[1,2600],[.35,1400],[1,900]]){t=clean(await read(grab(im,im.naturalWidth,im.naturalHeight,f,f,max)));if(t)break}
+  }catch(x){}
+  URL.revokeObjectURL(url);
+  if(!camDlg.open)return;
+  if(t)gotCode(t);else camSay('No barcode found in that photo. Move closer and try again, or type the number.');
+});
+function twoStep(btn,ask,go){const label=btn.textContent;let t;const off=()=>{clearTimeout(t);t=null;btn.textContent=label;btn.classList.remove('warn')};
+  btn.addEventListener('click',()=>{if(t){off();go();return}btn.textContent=ask;btn.classList.add('warn');t=setTimeout(off,3000)})}
+function mkBtn(t){const b=document.createElement('button');b.type='button';b.className='btn';b.textContent=t;return b}
+function drawSaved(){
+  const l=store.get(SAVED,[]).sort((a,b)=>b.savedAt-a.savedAt),box=$('#savedList');$('#savedCount').textContent=l.length;box.replaceChildren();
+  if(!l.length){box.textContent='Nothing saved yet.';return}
+  l.forEach(rec=>{
+    const row=document.createElement('div'),info=document.createElement('div'),nm=document.createElement('strong'),m=document.createElement('span'),bs=document.createElement('div');
+    row.className='saved-item';bs.className='si-btns';m.className='muted';nm.textContent=rec.name;
+    m.textContent=rec.stones+(rec.stones===1?' stone · ':' stones · ')+f2(rec.total)+' ct · '+new Date(rec.savedAt).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+    const o=mkBtn('Open'),d=mkBtn('Delete');
+    o.addEventListener('click',()=>{loadSheet(rec.name==='No stock number'?'':rec.name,rec.id,rec.rows);closePad();if(phone())scrollTo(0,0);say('Opened “'+rec.name+'”.')});
+    twoStep(d,'Delete?',()=>{store.set(SAVED,store.get(SAVED,[]).filter(x=>x.id!==rec.id));if(currentId===rec.id)currentId=null;drawSaved()});
+    info.append(nm,m);bs.append(o,d);row.append(info,bs);box.append(row);
+  });
+}
+function need(){if(!FX){say('Weights are still loading. Check the connection.',true);return null}const t=sums();if(!t.a.length){say('Add at least one stone first.',true);return null}return t}
+$('#saveBtn').onclick=()=>{if(!need())return;const ok=keep();saveDraft();ok?say('Saved “'+lotName()+'”.'):say('This phone would not keep the save. Use PDF or CSV.',true)};
+$('#savedBtn').onclick=()=>{const p=$('#savedPanel');p.hidden=!p.hidden;$('#savedBtn').setAttribute('aria-expanded',!p.hidden)};
+twoStep($('#newBtn'),'Clear?',()=>{loadSheet('',null,[]);openBlank();scrollTo(0,0)});
+$('#copyBtn').onclick=async()=>{const t=need();if(!t)return;
+  const s=['Gemstone weight · '+lotName(),new Date().toLocaleDateString('en-US'),'',...t.a.map((x,i)=>`${i+1}. ${x.gem} ${x.cut} ${x.L} × ${x.W} × ${x.D} mm × ${x.q} = ${f3(x.row)} ct`),'','Diamond: '+f2(t.dia)+' ct','Colored stones: '+f2(t.col)+' ct','Total estimated weight: '+f2(t.all)+' ct'].join('\n');
+  try{await navigator.clipboard.writeText(s);say('Summary copied.')}catch(e){const b=$('#copyBox');b.hidden=false;b.value=s;b.focus();b.select();say('Press and hold the text to copy it.')}};
+/* Phones get the share sheet (WhatsApp, Mail, Files); computers get a normal download. */
+async function saveFile(name,blob){
+  const file=new File([blob],name,{type:blob.type});
+  if(matchMedia('(pointer:coarse)').matches&&navigator.canShare&&navigator.canShare({files:[file]})){
+    try{await navigator.share({files:[file]});return}catch(e){if(e.name==='AbortError')return}
+  }
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);say('Saved '+name);
+}
+const fileName=()=>(lotName().replace(/[^a-z0-9]+/gi,'-').replace(/^-+|-+$/g,'').slice(0,60)||'stones')+'-gem-weight';
+const cell=v=>{v=String(v);if(/^[=+\-@]/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'};
+$('#csvBtn').onclick=()=>{const t=need();if(!t)return;const n=cell(lotName());
+  const o=['Stock_no,Item,Gemstone,Cut,Length_mm,Width_mm,Depth_mm,Qty,Est_ct_each,Est_ct_total',...t.a.map((x,i)=>[n,i+1,cell(x.gem),cell(x.cut),x.L,x.W,x.D,x.q,f3(x.est),f3(x.row)].join(',')),[n,'TOTAL','','','','','',t.stones,'',f3(t.all)].join(',')];
+  saveFile(fileName()+'.csv',new Blob(['\ufeff'+o.join('\n')],{type:'text/csv'}))};
+const addScript=u=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=u;s.onload=ok;s.onerror=()=>{s.remove();no()};document.head.append(s)});
+let pdfLib;
+function loadPdf(){return pdfLib||(pdfLib=addScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js').then(()=>addScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js')).catch(e=>{pdfLib=null;throw e}))}
+$('#pdfBtn').onclick=async()=>{const t=need();if(!t)return;
+  try{await loadPdf()}catch(e){say('PDF needs a connection. Try again when online.',true);return}
+  const doc=new jspdf.jsPDF({unit:'mm',format:'letter'}),H=doc.internal.pageSize.getHeight(),R={halign:'right'};
+  doc.setFontSize(17).text('Gemstone Weight',14,20);doc.setFontSize(10).text('Stock no.: '+lotName(),14,28).text(new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'}),14,34);
+  doc.autoTable({startY:40,head:[['#','Gemstone','Cut','L mm','W mm','D mm','Qty','Ct each','Ct total']],body:t.a.map((x,i)=>[i+1,x.gem,x.cut,x.L,x.W,x.D,x.q,f3(x.est),f3(x.row)]),theme:'grid',styles:{fontSize:9,textColor:[28,36,32],lineColor:[226,217,198]},headStyles:{fillColor:[31,61,51],textColor:255},columnStyles:{3:R,4:R,5:R,6:R,7:R,8:R}});
+  let y=doc.lastAutoTable.finalY+10;if(y>H-35){doc.addPage();y=20}
+  doc.setFontSize(10).text('Diamond: '+f2(t.dia)+' ct',14,y).text('Colored stones: '+f2(t.col)+' ct',14,y+6);doc.setFontSize(14).text('Total estimated weight: '+f2(t.all)+' ct',14,y+15);doc.setFontSize(8).text('Estimate only. Confirm the final weight on a scale.',14,y+22);
+  saveFile(fileName()+'.pdf',doc.output('blob'))};
+drawSaved();
+const d=store.get(DRAFT,{});loadSheet(d.ref,d.id,d.rows);openBlank(false);
+function useFactors(x){
+  if(!x||!x.stones||!(x.stones.Diamond>0)||!(x.perSg>0))return;
+  FX=x;[...rowsEl.children].forEach(recompute);refresh();$('#paperBtn').hidden=!(x.photo&&window.JR_READ);
+}
+if(window.JR&&JR.rpc)window.JR_READ=async blob=>{
+  const b64=await new Promise((ok,no)=>{const f=new FileReader();f.onload=()=>ok(f.result.split(',')[1]);f.onerror=no;f.readAsDataURL(blob)});
+  try{return await JR.rpc('gem','readPhoto',[b64])}catch(e){throw Object.assign(e,{say:e.message})}
+};
+useFactors(store.get('jr_gem_f',null));
+(window.JR_FACTORS?Promise.resolve(window.JR_FACTORS):JR.rpc('gem','factors',[])).then(x=>{useFactors(x);if(!window.JR_FACTORS)store.set('jr_gem_f',x)})
+  .catch(e=>{if(!FX)say('Weights could not load: '+e.message+' You can keep typing; they fill in once it loads.',true)});
+window.addEventListener('online',()=>{if(!FX)JR.rpc('gem','factors',[]).then(x=>{useFactors(x);store.set('jr_gem_f',x)}).catch(()=>{})});
+</script>
+</body>
+</html>
