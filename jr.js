@@ -13,9 +13,9 @@
     { id: 'melt', label: 'Melt', href: 'melt.html' },
     { id: 'pearl', label: 'Pearl Chau', href: 'pearl.html', g: 'Pearls & Gems' },
     { id: 'gem', label: 'Gem Weight', href: 'gem.html', names: ['Karan', 'Leo', 'DD', 'Maggie'], g: 'Pearls & Gems' },   // weights from backend/Gem.gs; only these four (Karan, Dec 27); the server checks too
-    { id: 'sale', label: 'W&W Sale', href: 'sale.html' },   // Worth and Weight Sale (Karan + Leo; backend/Sale.gs)
+    { id: 'sale', label: 'W&W Sale', href: 'sale.html', g: 'W&W' },   // Worth and Weight Sale (Karan + Leo; backend/Sale.gs)
     { id: 'uvbags', label: 'Unvault Bags', href: 'unvault.html' },   // Unvault night bags (Karan, DD, Leo; backend/UnvaultBags.gs)
-    { id: 'client', label: 'Client site', href: 'client.html', only: 'Karan' },   // opens the W&W client catalog (link + passcode come from the server)
+    { id: 'client', label: 'Client site', href: 'client.html', only: 'Karan', g: 'W&W' },   // opens the W&W client catalog (link + passcode come from the server)
     // { id: 'inv', label: 'SKU finder', href: 'finder.html' },   // on hold (Karan, Nov 30) — page + server kept
     { id: 'regapp', label: 'Register ↗', href: 'https://register.jupiterrain.com/', only: 'Karan', ext: true, g: 'Money' },   // Karan's Register website (own password)
     // { id: 'calls', label: 'Requests', href: 'calls.html' },   // retired (Karan, Dec 3): new requests live on his Tasks page; page + data kept
