@@ -145,6 +145,7 @@ var MOD_GEM = (function () {
 })();
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
+var JR_GEM_WHO_ = ['Karan', 'Leo', 'DD', 'Maggie'];
 var JR_GEM_PUB_ = ['factors', 'readPhoto', 'list', 'getEntry', 'saveEntry', 'deleteEntry'];
 var JR_route_before_gem_ = JR_route_;
 JR_route_ = function (q) {
@@ -153,6 +154,7 @@ JR_route_ = function (q) {
     if (JR_GEM_PUB_.indexOf(f) < 0) throw new Error('Unknown action.');
     var name = q.t ? MOD_TASKS._who(String(q.t)) : null;
     if (!name) return { __auth: true };
+    if (JR_GEM_WHO_.indexOf(name) < 0) throw new Error('Gem Weight is not open to ' + name + '.');
     JR__name = name;
     return MOD_GEM[f].apply(null, a);
   }

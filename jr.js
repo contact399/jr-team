@@ -12,7 +12,7 @@
     { id: 'bins', label: 'Bins', href: 'bins.html' },
     { id: 'melt', label: 'Melt', href: 'melt.html' },
     { id: 'pearl', label: 'Pearl Chau', href: 'pearl.html', g: 'Pearls & Gems' },
-    { id: 'gem', label: 'Gem Weight', href: 'gem.html', as: 'pearl', g: 'Pearls & Gems' },   // weights from backend/Gem.gs; shown to whoever has Pearl Chau
+    { id: 'gem', label: 'Gem Weight', href: 'gem.html', names: ['Karan', 'Leo', 'DD', 'Maggie'], g: 'Pearls & Gems' },   // weights from backend/Gem.gs; only these four (Karan, Dec 27); the server checks too
     { id: 'sale', label: 'W&W Sale', href: 'sale.html' },   // Worth and Weight Sale (Karan + Leo; backend/Sale.gs)
     { id: 'uvbags', label: 'Unvault Bags', href: 'unvault.html' },   // Unvault night bags (Karan, DD, Leo; backend/UnvaultBags.gs)
     { id: 'client', label: 'Client site', href: 'client.html', only: 'Karan' },   // opens the W&W client catalog (link + passcode come from the server)
@@ -236,7 +236,7 @@
     document.head.appendChild(css);
     var b = document.createElement('div'); b.id = 'jrbar'; b.setAttribute('role', 'navigation'); b.setAttribute('aria-label', 'Apps');
     if (LUX) { var br = document.createElement('span'); br.className = 'br'; br.textContent = 'Jupiter Rain'; b.appendChild(br); }
-    var mine = APPS.filter(function (a) { return a.only ? JR.name() === a.only : allowed.indexOf(a.as || a.id) >= 0; }), done = {};
+    var mine = APPS.filter(function (a) { return a.only ? JR.name() === a.only : a.names ? a.names.indexOf(JR.name()) >= 0 : allowed.indexOf(a.id) >= 0; }), done = {};
     function link(a, inMenu) {
       var x = document.createElement('a'); x.href = a.href; x.textContent = a.label;
       if (a.ext) { x.target = '_blank'; x.rel = 'noopener'; }
