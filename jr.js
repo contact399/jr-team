@@ -12,16 +12,16 @@
     { id: 'bins', label: 'Bins', href: 'bins.html' },
     { id: 'melt', label: 'Melt', href: 'melt.html' },
     { id: 'pearl', label: 'Pearl Chau', href: 'pearl.html', g: 'Pearls & Gems' },
-    { id: 'gem', label: 'Gem Weight', href: 'gem.html', as: 'pearl', g: 'Pearls & Gems' },   // weights from backend/Gem.gs; shown to whoever has Pearl Chau
-    { id: 'sale', label: 'W&W Sale', href: 'sale.html' },   // Worth and Weight Sale (Karan + Leo; backend/Sale.gs)
+    { id: 'gem', label: 'Gem Weight', href: 'gem.html', names: ['Karan', 'Leo', 'DD', 'Maggie'], g: 'Pearls & Gems' },   // weights from backend/Gem.gs; only these four (Karan, Dec 27); the server checks too
+    { id: 'sale', label: 'W&W Sale', href: 'sale.html', g: 'W&W' },   // Worth and Weight Sale (Karan + Leo; backend/Sale.gs)
     { id: 'uvbags', label: 'Unvault Bags', href: 'unvault.html' },   // Unvault night bags (Karan, DD, Leo; backend/UnvaultBags.gs)
-    { id: 'client', label: 'Client site', href: 'client.html', only: 'Karan' },   // opens the W&W client catalog (link + passcode come from the server)
+    { id: 'client', label: 'Client site', href: 'client.html', only: 'Karan', g: 'W&W' },   // opens the W&W client catalog (link + passcode come from the server)
     // { id: 'inv', label: 'SKU finder', href: 'finder.html' },   // on hold (Karan, Nov 30) — page + server kept
     { id: 'regapp', label: 'Register ↗', href: 'https://register.jupiterrain.com/', only: 'Karan', ext: true, g: 'Money' },   // Karan's Register website (own password)
     // { id: 'calls', label: 'Requests', href: 'calls.html' },   // retired (Karan, Dec 3): new requests live on his Tasks page; page + data kept
     { id: 'petty', label: 'Petty cash', href: 'petty.html', g: 'Money' }
   ];
-  var PENDING = ['jr_outbox', 'jr_outbox_failed', 'jr_bag_draft', 'jr_prescan_sess', 'jr_p2_draft', 'jr_gem_draft', 'jr_gem_saved'];   // unsaved work
+  var PENDING = ['jr_outbox', 'jr_outbox_failed', 'jr_bag_draft', 'jr_prescan_sess', 'jr_p2_draft', 'jr_gem_draft', 'jr_gem_saved', 'jr_gem_out'];   // unsaved work
   /* Offline: read calls keep their last answer on this phone (cleared at sign-out) */
   var READS = /^(boot|getAll|docs|uploadStatus|readNotes|yearRows|II_bootstrap|II_countList|BT_binContents|taskChats|meta|list)$/;
   try { Object.keys(localStorage).forEach(function (k) { if (/^jr_rc_(reg|payroll)_/.test(k)) localStorage.removeItem(k); }); } catch (e) {}   // old Register/Payroll copies (those moved to the private app)
@@ -236,7 +236,7 @@
     document.head.appendChild(css);
     var b = document.createElement('div'); b.id = 'jrbar'; b.setAttribute('role', 'navigation'); b.setAttribute('aria-label', 'Apps');
     if (LUX) { var br = document.createElement('span'); br.className = 'br'; br.textContent = 'Jupiter Rain'; b.appendChild(br); }
-    var mine = APPS.filter(function (a) { return a.only ? JR.name() === a.only : allowed.indexOf(a.as || a.id) >= 0; }), done = {};
+    var mine = APPS.filter(function (a) { return a.only ? JR.name() === a.only : a.names ? a.names.indexOf(JR.name()) >= 0 : allowed.indexOf(a.id) >= 0; }), done = {};
     function link(a, inMenu) {
       var x = document.createElement('a'); x.href = a.href; x.textContent = a.label;
       if (a.ext) { x.target = '_blank'; x.rel = 'noopener'; }

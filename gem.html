@@ -40,6 +40,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .btn[aria-expanded=true]{background:var(--soft)}
 .btn.warn{border-color:var(--danger);color:var(--danger)}
+.note{margin:8px 0 0;font-size:13px;color:var(--muted)}
 .status{min-height:22px;margin:6px 0 0;font-size:13px;color:var(--accent)}
 .status.err{color:var(--danger)}
 .panel{margin:8px 0 14px;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
@@ -74,7 +75,7 @@ body:has(#jr-offline) .dock{bottom:56px}
 /* Phone: one stone open at a time, with its own big number pad instead of the phone keyboard */
 @media (max-width:760px){
   .wrap>*{min-width:0;max-width:none}.wrap{padding:12px 12px 0;display:flex;flex-direction:column;min-height:calc(100dvh - 52px - env(safe-area-inset-top,0px))}
-  h1{font-size:22px!important}.sub0{display:none}main{order:1;margin-top:6px}.actions{order:3;grid-template-columns:repeat(3,minmax(0,1fr))}.status{order:4}#copyBox{order:5}.panel{order:6}
+  h1{font-size:22px!important}.sub0{display:none}main{order:1;margin-top:6px}.actions{order:3;grid-template-columns:repeat(3,minmax(0,1fr))}.status{order:4}.note{order:0;margin-top:6px}#copyBox{order:5}.panel{order:6}
   .field{order:0;margin-top:10px}.field label{display:none}.scan{min-height:48px}.field input{min-height:48px}
   .row:not(.open):has(.line.add):not(:last-child){display:none}
   .dock{order:9;margin-top:auto!important}
@@ -112,21 +113,23 @@ body:has(#jr-offline) .dock{bottom:56px}
 <div class="wrap">
   <h1>Gem Weight</h1>
   <p class="muted sub0">Estimated carat weight from measurements.</p>
-  <div class="field"><label for="ref">Stock number</label><div class="stk"><input id="ref" type="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" placeholder="Scan or type"><button class="btn scan" id="scanBtn" type="button"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4M7 8v8M10.500 8v8M14 8v8M17 8v8"/></svg>Scan</button></div></div>
+  <div class="field"><label for="ref">SKU</label><div class="stk"><input id="ref" type="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" placeholder="Scan or type SKU"><button class="btn scan" id="scanBtn" type="button"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4M7 8v8M10.500 8v8M14 8v8M17 8v8"/></svg>Scan</button></div></div>
   <div class="actions">
-    <button class="btn primary" id="saveBtn" type="button">Save</button>
-    <button class="btn" id="savedBtn" type="button" aria-expanded="false">Saved (<span id="savedCount">0</span>)</button>
+    <button class="btn primary" id="saveBtn" type="button">Save to SKU</button>
+    <button class="btn" id="savedBtn" type="button" aria-expanded="false">Entries (<span id="savedCount">0</span>)</button>
     <button class="btn" id="copyBtn" type="button">Copy</button>
     <button class="btn" id="pdfBtn" type="button">PDF</button>
     <button class="btn" id="csvBtn" type="button">CSV</button>
     <button class="btn" id="newBtn" type="button">New</button>
     <button class="btn" id="paperBtn" type="button" hidden style="grid-column:1/-1">Read a photo of handwritten sizes</button>
   </div>
+  <p class="note" id="entryNote" hidden></p>
   <p class="status" id="status" role="status" aria-live="polite"></p>
   <textarea id="copyBox" hidden readonly aria-label="Summary text"></textarea>
   <section class="panel" id="savedPanel" hidden>
-    <h2>Saved on this device</h2>
-    <p class="muted">Only you can see these, on this phone or computer. Use PDF or CSV to share a lot.</p>
+    <h2>Saved entries</h2>
+    <p class="muted">Everyone on the team sees these.</p>
+    <label class="field" style="margin:10px 0">Find a SKU<input id="findSku" type="search" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Type any part of the SKU"></label>
     <div id="savedList"></div>
   </section>
   <main>
@@ -134,12 +137,14 @@ body:has(#jr-offline) .dock{bottom:56px}
     <div id="rows"></div>
     <p class="hint">Pick the stone and cut, then type length, width and depth. Enter moves to the next box. New rows copy the stone and cut above. Estimates only: confirm on a scale.</p>
   </main>
-  <dialog id="cam" aria-label="Scan stock number"><div class="camhd"><b>Scan stock number</b><button class="btn" id="camX" type="button">Close</button></div>
+  <dialog id="cam" aria-label="Scan SKU"><div class="camhd"><b>Scan SKU</b><button class="btn" id="camX" type="button">Close</button></div>
     <div id="reader"><video id="vid" playsinline muted></video></div><p id="camMsg" role="status"></p>
     <label class="btn camph">Take a photo of the tag instead<input id="camFile" type="file" accept="image/*" capture="environment"></label></dialog>
   <dialog id="paper" aria-labelledby="paperT"><div class="camhd"><b id="paperT">Read handwritten sizes</b><button class="btn" id="paperX" type="button">Cancel</button></div>
     <img id="paperImg" alt="Your photo of the written sizes" hidden><p id="paperMsg" role="status"></p><div id="paperList"></div>
     <div class="si-btns"><label class="btn camph" style="flex:1" id="paperPick"><span>Take or choose photo</span><input id="paperFile" type="file" accept="image/*"></label><button class="btn primary" id="paperAdd" type="button" style="flex:1" hidden></button></div></dialog>
+  <dialog id="clash" aria-labelledby="clashT"><p id="clashT" style="font-size:17px;font-weight:600;margin:0 0 6px"></p><p id="clashMsg" class="muted" style="font-size:15px"></p>
+    <div style="display:grid;gap:8px;margin-top:14px"><button class="btn primary" id="clashOpen" type="button">Open the saved one</button><button class="btn" id="clashMine" type="button">Replace it with mine</button><button class="btn" id="clashX" type="button">Decide later</button></div></dialog>
   <dialog id="oth" aria-labelledby="othTitle"><form id="othForm" novalidate><div class="camhd"><b id="othTitle">Other stone</b><button class="btn" id="othX" type="button">Cancel</button></div>
     <div class="ofield"><label for="othName">Name</label><input id="othName" type="text" autocomplete="off" maxlength="40"></div>
     <div class="ofield" id="othSgBox"><label for="othSg">Specific gravity</label><input id="othSg" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 3.61"><small>Fills in by itself for common stones.</small></div>
@@ -162,7 +167,7 @@ const KNOWN={'tsavorite':3.61,'chrysoberyl':3.73,'kunzite':3.18,'iolite':2.61,'m
 const DRAFT='jr_gem_draft',SAVED='jr_gem_saved';   // listed in PENDING in jr.js, so sign-out keeps them for their owner
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
 const rowsEl=$('#rows'),refEl=$('#ref'),f2=n=>n.toFixed(2),f3=n=>n.toFixed(3);
-let currentId=null,sayT;
+let currentId=null,ver='',dirty=false,sayT;
 function say(m,err){const s=$('#status');s.textContent=m;s.classList.toggle('err',!!err);clearTimeout(sayT);sayT=setTimeout(()=>s.textContent='',6000)}
 const mq=matchMedia('(max-width:760px)'),phone=()=>mq.matches;
 function calc(gem,cut,gf,cf,round,diamond,L,W,D,q){
@@ -226,7 +231,7 @@ function renumber(){[...rowsEl.children].forEach((r,i)=>$('.n',r).textContent=i+
 function refresh(){
   const last=rowsEl.lastElementChild;
   if(!last)createRow();else if(val(last,'.dl')||val(last,'.dw')||val(last,'.dd'))createRow(same(last));
-  renumber();const t=sums();$('#tDia').textContent=f2(t.dia);$('#tCol').textContent=f2(t.col);$('#tAll').textContent=f2(t.all);
+  renumber();if(!loading)dirty=true;const t=sums();$('#tDia').textContent=f2(t.dia);$('#tCol').textContent=f2(t.col);$('#tAll').textContent=f2(t.all);
   queueDraft();
 }
 function sums(){
@@ -235,11 +240,11 @@ function sums(){
   return{a,dia,col,all:dia+col,stones:a.reduce((s,x)=>s+x.q,0)};
 }
 const rowsData=()=>[...rowsEl.children].map(r=>({...same(r),L:val(r,'.dl'),W:val(r,'.dw'),D:val(r,'.dd'),q:val(r,'.qty')})).filter(x=>x.L||x.W||x.D||x.q);
-function saveDraft(){store.set(DRAFT,{ref:refEl.value,id:currentId,rows:rowsData()})}
+function saveDraft(){if(!loading)store.set(DRAFT,{ref:refEl.value,id:currentId,ver,dirty,rows:rowsData()})}
 const queueDraft=()=>saveDraft();   // every change, at once: a reload or a killed app never loses a stone
-refEl.addEventListener('input',queueDraft);
-function loadSheet(name,id,rows){rowsEl.replaceChildren();refEl.value=stock=name||'';currentId=id||null;(rows||[]).forEach(createRow);while(rowsEl.children.length<(phone()?1:5))createRow(rowsEl.lastElementChild?same(rowsEl.lastElementChild):{});refresh()}
-const lotName=()=>refEl.value.trim()||'No stock number';
+let loading=false;
+function loadSheet(name,id,rows,v){loading=true;ver=v||'';note('');rowsEl.replaceChildren();refEl.value=stock=name||'';currentId=id||null;(rows||[]).forEach(createRow);while(rowsEl.children.length<(phone()?1:5))createRow(rowsEl.lastElementChild?same(rowsEl.lastElementChild):{});refresh();loading=false;dirty=false;saveDraft()}
+const lotName=()=>refEl.value.trim()||'No SKU';
 /* ---- moving between boxes, and the phone number pad ---- */
 let cur=null,fresh=false;
 const rowOf=i=>i.closest('.row'),dock=$('#dock'),padEl=$('#pad');
@@ -319,7 +324,7 @@ $('#paperFile').addEventListener('change',async e=>{
     $('#paperPick span').textContent='Retake';
     if(!paperRows.length){msg('No stone sizes found in that photo. Try a closer, brighter one.');return}
     const chk=paperRows.filter(x=>x.bad.length).length;
-    msg('Check these against your paper before adding.'+(paperStock?' Stock number on the paper: '+paperStock+'.':'')+(paperStock&&stock&&paperStock!==stock?' This sheet is '+stock+', so it will stay '+stock+'.':'')+(chk?' '+chk+' need'+(chk===1?'s':'')+' a closer look.':''));
+    msg('Check these against your paper before adding.'+(paperStock?' SKU on the paper: '+paperStock+'.':'')+(paperStock&&stock&&paperStock!==stock?' This sheet is '+stock+', so it will stay '+stock+'.':'')+(chk?' '+chk+' need'+(chk===1?'s':'')+' a closer look.':''));
     paperRows.forEach(({v,bad})=>{const d=document.createElement('div'),m=document.createElement('small');d.className=bad.length?'chk':'';
       d.textContent=(v.o?v.o.name:v.gem)+' · '+(v.k?v.k.name:v.shape)+' · '+[v.L||'?',v.W||(v.shape==='Round'?v.L:'')||'?',v.D||'?'].join(' × ')+' mm'+(v.q?' · '+v.q+' pcs':'');
       if(bad.length){m.textContent='Check: '+bad.join(', ');d.append(m)}$('#paperList').append(d)});
@@ -328,7 +333,7 @@ $('#paperFile').addEventListener('change',async e=>{
 });
 $('#paperAdd').addEventListener('click',()=>{
   [...rowsEl.children].forEach(r=>{if(!val(r,'.dl')&&!val(r,'.dw')&&!val(r,'.dd'))r.remove()});
-  paperRows.forEach(x=>createRow(x.v));if(paperStock&&!stock)refEl.value=stock=paperStock;
+  paperRows.forEach(x=>createRow(x.v));if(paperStock&&!stock){setStock(paperStock)}
   refresh();paperDlg.close();closePad();say('Added '+paperRows.length+' from the photo.'+([...rowsEl.children].some(r=>!r._c&&val(r,'.dl'))?' Tap any line marked Finish.':''));
 });
 /* ---- "Other" stone or cut ---- */
@@ -355,29 +360,18 @@ mq.addEventListener('change',()=>{rowsEl.querySelectorAll('input').forEach(i=>i.
 /* ---- stock number: camera, photo of the tag, or a handheld scanner ---- */
 let stock='',keyAt=0;
 const clean=t=>{t=String(t||'').trim();if(/^https?:\/\//i.test(t))try{const u=new URL(t),q=u.searchParams.get('sku')||u.searchParams.get('SKU')||u.searchParams.get('q');t=q||decodeURIComponent(u.pathname.split('/').filter(Boolean).pop()||t)}catch(e){}return t.trim().toUpperCase()};
-function keep(){if(!FX)return !rowsData().length;   // save the sheet; false only when the phone refuses
-  const t=sums();if(!t.a.length)return true;
-  currentId=currentId||'g'+Date.now();
-  const l=store.get(SAVED,[]).filter(x=>x.id!==currentId);l.push({id:currentId,name:lotName(),savedAt:Date.now(),rows:rowsData(),stones:t.stones,total:t.all});
-  const ok=store.set(SAVED,l);drawSaved();return ok;
-}
-/* A scan never mixes two items: stones already entered are saved under the old number first. */
+/* A new SKU never mixes with the last one: unsaved stones are saved under the old SKU first. */
 function setStock(code){
   code=clean(code);if(!code)return;
+  if(code.length>40||!/^[A-Z0-9][A-Z0-9 ._\/#-]*$/.test(code)){refEl.value=stock;say('That code does not look like a SKU.',true);return}
   try{navigator.vibrate&&navigator.vibrate(60)}catch(e){}
-  const old=stock,has=rowsData().length>0;
-  if(code!==old){
-    if(old&&has){
-      refEl.value=old;
-      if(!keep()){say('This phone would not save '+old+'. Export it before scanning the next one.',true);return}
-      say('Saved '+old+'. Now on '+code+'.');
-    }else say('Stock number '+code);
-    const was=store.get(SAVED,[]).find(x=>x.name===code);
-    if(was&&(old||!has)){loadSheet(code,was.id,was.rows);say((old&&has?'Saved '+old+'. ':'')+'Opened '+code+', saved earlier.')}
-    else if(old&&has)loadSheet(code,null,[]);
-    else{refEl.value=stock=code;saveDraft()}
-  }else{refEl.value=code;say('Already on '+code)}
-  refEl.blur();if(phone())openBlank();else $('.dl',rowsEl.lastElementChild===rowsEl.firstElementChild||!rowsData().length?rowsEl.firstElementChild:rowsEl.lastElementChild).focus();
+  if(code!==stock){
+    const old=stock,kept=dirty&&rowsData().length>0;
+    if(old){refEl.value=old;if(!park())return;loadSheet(code,null,[]);if(kept)say('Saved '+old+'. Now on '+code+'.')}
+    else{refEl.value=stock=code;ver='';saveDraft()}
+  }else refEl.value=code;
+  refEl.blur();if(phone())openBlank();else $('.dl',rowsData().length?rowsEl.lastElementChild:rowsEl.firstElementChild).focus();
+  lookUp(code);
 }
 refEl.addEventListener('focus',()=>{closePad();refEl.select();keyAt=0});
 refEl.addEventListener('keydown',e=>{
@@ -387,7 +381,12 @@ refEl.addEventListener('keydown',e=>{
   else{refEl.blur();openBlank()}
   keyAt=0;
 });
-refEl.addEventListener('change',()=>{refEl.value=stock=clean(refEl.value);queueDraft()});
+refEl.addEventListener('change',()=>{
+  const c=clean(refEl.value);if(c===stock){refEl.value=c;return}
+  if(!c){refEl.value=stock='';ver='';note('');if(rowsData().length)dirty=true;saveDraft();return}
+  if(stock&&rowsData().length&&dirty&&!ver){const was=stock;refEl.value=stock=c;saveDraft();lookUp(c);say('SKU corrected from '+was+' to '+c+'. The stones stayed.');return}   // correcting a mistyped SKU on stones not saved yet
+  setStock(c);
+});
 /* scanner fired while the cursor is elsewhere (or nowhere): catch the burst when no box is active */
 let burst='',burstAt=0;
 document.addEventListener('keydown',e=>{
@@ -454,22 +453,98 @@ $('#camFile').addEventListener('change',async e=>{
 function twoStep(btn,ask,go){const label=btn.textContent;let t;const off=()=>{clearTimeout(t);t=null;btn.textContent=label;btn.classList.remove('warn')};
   btn.addEventListener('click',()=>{if(t){off();go();return}btn.textContent=ask;btn.classList.add('warn');t=setTimeout(off,3000)})}
 function mkBtn(t){const b=document.createElement('button');b.type='button';b.className='btn';b.textContent=t;return b}
+/* ---- entries by SKU ----
+   Save writes to OUT on this phone first, then sends it, so no signal never loses an entry. The server keeps one entry per SKU
+   and refuses a save that would overwrite someone else's newer one (then the person chooses). */
+const OUT='jr_gem_out';let entries=[],listErr='',sending=false,again=false;
+const out=()=>store.get(OUT,{}),note=t=>{const n=$('#entryNote');n.textContent=t;n.hidden=!t};
+const when=at=>{const d=new Date(String(at).replace(' ','T'));return isNaN(d)?'':d.toLocaleDateString('en-US',{month:'short',day:'numeric'})+', '+d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})};
+const about=e=>e.stones+(e.stones===1?' stone · ':' stones · ')+f2(e.ct)+' ct · '+e.by+' · '+when(e.at);
+const gemRpc=(f,...a)=>JR.rpc('gem',f,a);
+async function loadList(){try{const x=await gemRpc('list');entries=x.items||[];listErr=x._offline?'No signal. This is the last list this phone loaded.':''}catch(e){listErr=e.message}drawSaved()}
 function drawSaved(){
-  const l=store.get(SAVED,[]).sort((a,b)=>b.savedAt-a.savedAt),box=$('#savedList');$('#savedCount').textContent=l.length;box.replaceChildren();
-  if(!l.length){box.textContent='Nothing saved yet.';return}
-  l.forEach(rec=>{
-    const row=document.createElement('div'),info=document.createElement('div'),nm=document.createElement('strong'),m=document.createElement('span'),bs=document.createElement('div');
-    row.className='saved-item';bs.className='si-btns';m.className='muted';nm.textContent=rec.name;
-    m.textContent=rec.stones+(rec.stones===1?' stone · ':' stones · ')+f2(rec.total)+' ct · '+new Date(rec.savedAt).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
-    const o=mkBtn('Open'),d=mkBtn('Delete');
-    o.addEventListener('click',()=>{loadSheet(rec.name==='No stock number'?'':rec.name,rec.id,rec.rows);closePad();if(phone())scrollTo(0,0);say('Opened “'+rec.name+'”.')});
-    twoStep(d,'Delete?',()=>{store.set(SAVED,store.get(SAVED,[]).filter(x=>x.id!==rec.id));if(currentId===rec.id)currentId=null;drawSaved()});
-    info.append(nm,m);bs.append(o,d);row.append(info,bs);box.append(row);
-  });
+  const q=$('#findSku').value.trim().toUpperCase(),box=$('#savedList'),o=out(),mine=store.get(SAVED,[]);box.replaceChildren();
+  const all=[...Object.values(o).map(e=>({...e,wait:true})),...entries.filter(e=>!o[e.sku])];
+  $('#savedCount').textContent=all.length+mine.length;
+  if(listErr){const p=document.createElement('p');p.className='muted';p.textContent=listErr;box.append(p)}
+  const hit=all.filter(e=>e.sku.includes(q)),line=(name,info,...bs)=>{
+    const row=document.createElement('div'),d=document.createElement('div'),n=document.createElement('strong'),m=document.createElement('span'),b=document.createElement('div');
+    row.className='saved-item';b.className='si-btns';m.className='muted';n.textContent=name;m.textContent=info;d.append(n,m);b.append(...bs);row.append(d,b);box.append(row)};
+  const btn=(t,fn)=>{const b=mkBtn(t);b.addEventListener('click',fn);return b};
+  hit.slice(0,60).forEach(e=>{
+    if(e.wait){line(e.sku,(e.clash?'Not saved: '+e.clash.by+' also saved this SKU · ':'Waiting to send · ')+e.stones+(e.stones===1?' stone · ':' stones · ')+f2(e.ct)+' ct',btn(e.clash?'Choose':'Open',()=>e.clash?askClash(e.sku):setStock(e.sku)));return}
+    const bs=[btn('Open',()=>{setStock(e.sku);togglePanel(false)})];
+    if(JR.name()==='Karan'||JR.name()===e.by){const d=mkBtn('Delete');twoStep(d,'Delete?',async()=>{try{await gemRpc('deleteEntry',e.sku,e.ver);if(stock===e.sku){ver='';saveDraft();note('')}say('Deleted '+e.sku+'.');loadList()}catch(x){say(x.message,true)}});bs.push(d)}
+    line(e.sku,about(e),...bs)});
+  if(!q)mine.forEach(rec=>{const d=mkBtn('Delete');twoStep(d,'Delete?',()=>{store.set(SAVED,store.get(SAVED,[]).filter(x=>x.id!==rec.id));drawSaved()});
+    line('No SKU yet','Only on this phone · '+f2(rec.total)+' ct. Open it, scan the SKU, then save.',btn('Open',()=>{if(!park())return;loadSheet('',rec.id,rec.rows);dirty=true;togglePanel(false);closePad()}),d)});
+  if(hit.length>60){const p=document.createElement('p');p.className='muted';p.textContent='Showing 60 of '+hit.length+'. Type more of the SKU.';box.append(p)}
+  if(!hit.length&&!(mine.length&&!q)){const p=document.createElement('p');p.className='muted';p.textContent=q?'No saved entry for “'+q+'”.':listErr?'':'Nothing saved yet.';box.append(p)}
+}
+$('#findSku').addEventListener('input',drawSaved);$('#findSku').addEventListener('focus',()=>closePad());
+function togglePanel(on){const p=$('#savedPanel');p.hidden=!on;$('#savedBtn').setAttribute('aria-expanded',on);if(on){closePad();loadList();send();p.scrollIntoView({block:'nearest'})}}
+/* put the open sheet in the outbox under its SKU; false if it could not be kept */
+function keep(replace){
+  const t=sums();if(!FX||!stock||!t.a.length)return false;
+  const o=out();o[stock]={sku:stock,ver,rows:rowsData(),stones:t.stones,ct:t.all,dia:t.dia,col:t.col,nonce:Date.now().toString(36)+Math.random().toString(36).slice(2,8),...(replace&&{replace})};
+  if(!store.set(OUT,o))return false;
+  if(currentId){store.set(SAVED,store.get(SAVED,[]).filter(x=>x.id!==currentId));currentId=null}
+  dirty=false;saveDraft();drawSaved();return true;
+}
+/* before leaving a sheet: keep unsaved stones. True when it is safe to move on. */
+function park(){
+  if(!dirty||!rowsData().length)return true;
+  if(!stock){say('These stones have no SKU yet. Scan it and save, or tap New to clear them.',true);return false}
+  if([...rowsEl.children].some(r=>!r._c&&(val(r,'.dl')||val(r,'.dw')||val(r,'.dd')))){say('Finish the stone with a missing size on '+stock+' first.',true);return false}
+  if(!keep()){say('Could not keep '+stock+'. Check the connection and save it first.',true);return false}
+  send();return true;
+}
+async function send(){
+  if(sending){again=true;return}sending=true;
+  try{
+    do{again=false;
+      for(const sku of Object.keys(out())){
+        const e=out()[sku];if(!e||e.clash)continue;let x;
+        try{x=await gemRpc('saveEntry',e)}catch(err){if(/connection|Server error/i.test(err.message)){if(stock===sku)note('No signal. Kept on this phone; it sends by itself when you are back online.')}else say(sku+' not saved: '+err.message,true);continue}
+        const o=out(),now=o[sku];if(!now)continue;
+        if(x.conflict){if(now.nonce===e.nonce){now.clash=x.entry;store.set(OUT,o);if(stock===sku)askClash(sku);else say(sku+' was also saved by '+x.entry.by+'. Open Entries to choose.',true)}else again=true;continue}
+        if(now.nonce===e.nonce)delete o[sku];else{now.ver=x.entry.ver;again=true}   // edited again while sending
+        store.set(OUT,o);
+        if(stock===sku){ver=x.entry.ver;saveDraft();if(!o[sku])note('Saved for the team · '+about(x.entry))}
+        entries=[x.entry,...entries.filter(z=>z.sku!==sku)];
+      }
+    }while(again);
+  }finally{sending=false;drawSaved()}
+}
+window.addEventListener('online',()=>{send();loadList()});
+let clashSku='';
+function askClash(sku){
+  const e=out()[sku];if(!e||!e.clash)return;clashSku=sku;closePad();
+  $('#clashT').textContent=sku+' already has an entry';
+  $('#clashMsg').textContent='Saved: '+about(e.clash)+'. Yours: '+e.stones+(e.stones===1?' stone, ':' stones, ')+f2(e.ct)+' ct. Opening the saved one drops yours. If you replace it, the old one is still kept in the Google Sheet.';
+  if(!$('#clash').open)$('#clash').showModal();
+}
+$('#clashX').addEventListener('click',()=>$('#clash').close());
+$('#clashOpen').addEventListener('click',()=>{const o=out(),e=o[clashSku];$('#clash').close();if(!e)return;if(stock!==clashSku&&!park())return;delete o[clashSku];const o2=out();delete o2[clashSku];store.set(OUT,o2);loadSheet(clashSku,null,e.clash.rows,e.clash.ver);note('Opened · '+about(e.clash));drawSaved()});
+$('#clashMine').addEventListener('click',()=>{const o=out(),e=o[clashSku];$('#clash').close();if(!e)return;e.replace=e.clash.ver;delete e.clash;store.set(OUT,o);send()});
+/* look the SKU up; an entry opens only onto an empty sheet */
+async function lookUp(sku){
+  const w=out()[sku];if(w){if(!rowsData().length){loadSheet(sku,null,w.rows,w.ver);note('Opened · waiting to send');if(w.clash)askClash(sku)}return}
+  note('Checking '+sku+'…');
+  try{
+    const {entry:e}=await gemRpc('getEntry',sku);if(stock!==sku)return;
+    if(!e){note('New SKU. Nothing saved for it yet.');return}
+    if(ver===e.ver){note('Saved · '+about(e));return}
+    if(rowsData().length){note(sku+' already has a saved entry ('+about(e)+'). You can choose when you save.');return}
+    loadSheet(sku,null,e.rows,e.ver);note('Opened · '+about(e));if(phone()){closePad();scrollTo(0,0)}
+  }catch(x){if(stock===sku)note(/connection/i.test(x.message)?'No signal, so saved entries could not be checked.':x.message)}
 }
 function need(){if(!FX){say('Weights are still loading. Check the connection.',true);return null}const t=sums();if(!t.a.length){say('Add at least one stone first.',true);return null}return t}
-$('#saveBtn').onclick=()=>{if(!need())return;const ok=keep();saveDraft();ok?say('Saved “'+lotName()+'”.'):say('This phone would not keep the save. Use PDF or CSV.',true)};
-$('#savedBtn').onclick=()=>{const p=$('#savedPanel');p.hidden=!p.hidden;$('#savedBtn').setAttribute('aria-expanded',!p.hidden)};
+$('#saveBtn').onclick=()=>{
+  if(!need())return;if(!stock){say('Scan or type the SKU first, then save.',true);$('#scanBtn').focus();return}
+  if([...rowsEl.children].some(r=>!r._c&&(val(r,'.dl')||val(r,'.dw')||val(r,'.dd')))){say('One stone is missing a size. Finish it or remove it, then save.',true);return}
+  if(!keep()){say('This phone could not keep the entry. Use PDF or CSV.',true);return}note('Saving '+stock+'…');send()};
+$('#savedBtn').onclick=()=>togglePanel($('#savedPanel').hidden);
 twoStep($('#newBtn'),'Clear?',()=>{loadSheet('',null,[]);openBlank();scrollTo(0,0)});
 $('#copyBtn').onclick=async()=>{const t=need();if(!t)return;
   const s=['Gemstone weight · '+lotName(),new Date().toLocaleDateString('en-US'),'',...t.a.map((x,i)=>`${i+1}. ${x.gem} ${x.cut} ${x.L} × ${x.W} × ${x.D} mm × ${x.q} = ${f3(x.row)} ct`),'','Diamond: '+f2(t.dia)+' ct','Colored stones: '+f2(t.col)+' ct','Total estimated weight: '+f2(t.all)+' ct'].join('\n');
@@ -485,7 +560,7 @@ async function saveFile(name,blob){
 const fileName=()=>(lotName().replace(/[^a-z0-9]+/gi,'-').replace(/^-+|-+$/g,'').slice(0,60)||'stones')+'-gem-weight';
 const cell=v=>{v=String(v);if(/^[=+\-@]/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'};
 $('#csvBtn').onclick=()=>{const t=need();if(!t)return;const n=cell(lotName());
-  const o=['Stock_no,Item,Gemstone,Cut,Length_mm,Width_mm,Depth_mm,Qty,Est_ct_each,Est_ct_total',...t.a.map((x,i)=>[n,i+1,cell(x.gem),cell(x.cut),x.L,x.W,x.D,x.q,f3(x.est),f3(x.row)].join(',')),[n,'TOTAL','','','','','',t.stones,'',f3(t.all)].join(',')];
+  const o=['SKU,Item,Gemstone,Cut,Length_mm,Width_mm,Depth_mm,Qty,Est_ct_each,Est_ct_total',...t.a.map((x,i)=>[n,i+1,cell(x.gem),cell(x.cut),x.L,x.W,x.D,x.q,f3(x.est),f3(x.row)].join(',')),[n,'TOTAL','','','','','',t.stones,'',f3(t.all)].join(',')];
   saveFile(fileName()+'.csv',new Blob(['\ufeff'+o.join('\n')],{type:'text/csv'}))};
 const addScript=u=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=u;s.onload=ok;s.onerror=()=>{s.remove();no()};document.head.append(s)});
 let pdfLib;
@@ -493,16 +568,20 @@ function loadPdf(){return pdfLib||(pdfLib=addScript('https://cdnjs.cloudflare.co
 $('#pdfBtn').onclick=async()=>{const t=need();if(!t)return;
   try{await loadPdf()}catch(e){say('PDF needs a connection. Try again when online.',true);return}
   const doc=new jspdf.jsPDF({unit:'mm',format:'letter'}),H=doc.internal.pageSize.getHeight(),R={halign:'right'};
-  doc.setFontSize(17).text('Gemstone Weight',14,20);doc.setFontSize(10).text('Stock no.: '+lotName(),14,28).text(new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'}),14,34);
+  doc.setFontSize(17).text('Gemstone Weight',14,20);doc.setFontSize(10).text('SKU: '+lotName(),14,28).text(new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'}),14,34);
   doc.autoTable({startY:40,head:[['#','Gemstone','Cut','L mm','W mm','D mm','Qty','Ct each','Ct total']],body:t.a.map((x,i)=>[i+1,x.gem,x.cut,x.L,x.W,x.D,x.q,f3(x.est),f3(x.row)]),theme:'grid',styles:{fontSize:9,textColor:[28,36,32],lineColor:[226,217,198]},headStyles:{fillColor:[31,61,51],textColor:255},columnStyles:{3:R,4:R,5:R,6:R,7:R,8:R}});
   let y=doc.lastAutoTable.finalY+10;if(y>H-35){doc.addPage();y=20}
   doc.setFontSize(10).text('Diamond: '+f2(t.dia)+' ct',14,y).text('Colored stones: '+f2(t.col)+' ct',14,y+6);doc.setFontSize(14).text('Total estimated weight: '+f2(t.all)+' ct',14,y+15);doc.setFontSize(8).text('Estimate only. Confirm the final weight on a scale.',14,y+22);
   saveFile(fileName()+'.pdf',doc.output('blob'))};
-drawSaved();
-const d=store.get(DRAFT,{});loadSheet(d.ref,d.id,d.rows);openBlank(false);
+/* lots saved on this phone before entries were shared: send the ones that have a SKU */
+{const l=store.get(SAVED,[]),o=out(),rest=[];l.forEach(x=>{const k=clean(x.name);if(!/^(no sku|no stock number|untitled lot)$/i.test(x.name)&&/^[A-Z0-9][A-Z0-9 ._\/#-]{0,39}$/.test(k)&&!o[k])o[k]={sku:k,ver:'',rows:x.rows,stones:x.stones,ct:x.total,dia:0,col:0,nonce:x.id};else rest.push(x)});if(l.length!==rest.length&&store.set(OUT,o))store.set(SAVED,rest)}
+const d=store.get(DRAFT,{});loadSheet(d.ref,d.id,d.rows,d.ver);dirty=d.dirty!==undefined?!!d.dirty:rowsData().length>0;saveDraft();openBlank(false);
+/* gem.html?sku=... (a QR that holds a link) opens that SKU */
+{const q=new URLSearchParams(location.search).get('sku');if(q){history.replaceState(null,'',location.pathname);setStock(q)}else if(stock)lookUp(stock)}
+drawSaved();send();loadList();
 function useFactors(x){
   if(!x||!x.stones||!(x.stones.Diamond>0)||!(x.perSg>0))return;
-  FX=x;[...rowsEl.children].forEach(recompute);refresh();$('#paperBtn').hidden=!(x.photo&&window.JR_READ);
+  FX=x;loading=true;[...rowsEl.children].forEach(recompute);refresh();loading=false;$('#paperBtn').hidden=!(x.photo&&window.JR_READ);
 }
 if(window.JR&&JR.rpc)window.JR_READ=async blob=>{
   const b64=await new Promise((ok,no)=>{const f=new FileReader();f.onload=()=>ok(f.result.split(',')[1]);f.onerror=no;f.readAsDataURL(blob)});
