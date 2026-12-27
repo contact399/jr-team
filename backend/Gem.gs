@@ -60,6 +60,80 @@ var MOD_GEM = (function () {
     if (!j || !Array.isArray(j.stones)) throw new Error('Could not read that photo. Try a closer, brighter one.');
     return { stock: j.stock || null, stones: j.stones.slice(0, 200) };
   }
+  /* ---------- entries, one per SKU, shared by the team ----------
+   * Google Sheet "Gem Weight Entries (private)", made on first use; id in Script Property gem.SHEET.
+   * Entries = the current entry of each SKU. Old = every entry that was replaced or deleted, so nothing is ever lost. */
+  var COLS = ['sku', 'by', 'at', 'ver', 'stones', 'ct', 'diamondCt', 'coloredCt', 'rows', 'nonce'], TZ = 'America/New_York';
+  function me_() { return typeof JR__name !== 'undefined' ? JR__name : ''; }
+  function book_() {
+    var id = P.getProperty('gem.SHEET'); if (id) return SpreadsheetApp.openById(id);
+    var ss = SpreadsheetApp.create('Gem Weight Entries (private)');
+    [['Entries', COLS], ['Old', COLS.concat(['endedBy', 'endedAt', 'why'])]].forEach(function (t, i) {
+      var sh = i ? ss.insertSheet(t[0]) : ss.getSheets()[0]; sh.setName(t[0]);
+      sh.getRange(1, 1, sh.getMaxRows(), t[1].length).setNumberFormat('@'); sh.getRange(1, 1, 1, t[1].length).setValues([t[1]]); sh.setFrozenRows(1);
+    });
+    P.setProperty('gem.SHEET', ss.getId()); try { ss.addEditor('karan@jupiterrain.com'); } catch (e) {}
+    return ss;
+  }
+  function locked_(fn) { var l = LockService.getScriptLock(); l.waitLock(20000); try { return fn(); } finally { SpreadsheetApp.flush(); l.releaseLock(); } }
+  function sku_(v) {
+    v = String(v == null ? '' : v).trim().toUpperCase();
+    if (!v || v.length > 40 || !/^[A-Z0-9][A-Z0-9 ._\/#-]*$/.test(v)) throw new Error('That does not look like a SKU.');
+    return v;
+  }
+  function find_(sh, sku) {
+    var last = sh.getLastRow(); if (last < 2) return null;
+    var k = sh.getRange(2, 1, last - 1, 1).getValues();
+    for (var i = 0; i < k.length; i++) if (String(k[i][0]) === sku) { var o = { _row: i + 2 }, v = sh.getRange(i + 2, 1, 1, COLS.length).getValues()[0]; COLS.forEach(function (c, j) { o[c] = String(v[j]); }); return o; }
+    return null;
+  }
+  function out_(o, full) {
+    var x = { sku: o.sku, by: o.by, at: o.at, ver: o.ver, stones: Number(o.stones) || 0, ct: Number(o.ct) || 0 };
+    if (full) { try { x.rows = JSON.parse(o.rows); } catch (e) { x.rows = []; } }
+    return x;
+  }
+  function archive_(ss, o, why) {
+    ss.getSheetByName('Old').appendRow(COLS.map(function (c) { return o[c]; }).concat([me_(), Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm'), why]));
+  }
+  /** All entries without their stones, newest first. */
+  function list() {
+    if (!P.getProperty('gem.SHEET')) return { items: [] };
+    var sh = book_().getSheetByName('Entries'), last = sh.getLastRow(); if (last < 2) return { items: [] };
+    var items = sh.getRange(2, 1, last - 1, 6).getValues().map(function (v) { var o = {}; v.forEach(function (c, j) { o[COLS[j]] = String(c); }); return out_(o); });
+    items.sort(function (a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : 0; });
+    return { items: items.slice(0, 3000) };
+  }
+  function getEntry(sku) {
+    sku = sku_(sku); if (!P.getProperty('gem.SHEET')) return { entry: null };
+    var o = find_(book_().getSheetByName('Entries'), sku); return { entry: o ? out_(o, true) : null };
+  }
+  /** e.ver is the version the phone started from ('' = none). If someone else saved since, nothing is written and theirs comes back. */
+  function saveEntry(e) {
+    e = e || {}; var sku = sku_(e.sku), num = function (v) { v = Number(v); return isFinite(v) && v >= 0 && v < 1e6 ? Math.round(v * 1000) / 1000 : 0; };
+    if (!Array.isArray(e.rows) || !e.rows.length || e.rows.length > 300) throw new Error('Add at least one stone first.');
+    var rows = JSON.stringify(e.rows); if (rows.length > 45000) throw new Error('That entry is too long. Split it in two.');
+    var nonce = String(e.nonce || '').slice(0, 40);
+    return locked_(function () {
+      var ss = book_(), sh = ss.getSheetByName('Entries'), old = find_(sh, sku);
+      if (old && nonce && old.nonce === nonce) return { ok: true, entry: out_(old) };          // the same save sent twice
+      if (old && old.ver !== String(e.ver || '') && !(e.replace && old.ver === String(e.replace))) return { conflict: true, entry: out_(old, true) };
+      var n = { sku: sku, by: me_(), at: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm'), ver: Utilities.getUuid().slice(0, 13), stones: num(e.stones), ct: num(e.ct), diamondCt: num(e.dia), coloredCt: num(e.col), rows: rows, nonce: nonce };
+      var line = [COLS.map(function (c) { return String(n[c]); })];
+      if (old) archive_(ss, old, 'replaced');
+      sh.getRange(old ? old._row : sh.getLastRow() + 1, 1, 1, COLS.length).setNumberFormat('@').setValues(line);
+      return { ok: true, entry: out_(n) };
+    });
+  }
+  function deleteEntry(sku, ver) {
+    sku = sku_(sku);
+    return locked_(function () {
+      var ss = book_(), sh = ss.getSheetByName('Entries'), o = find_(sh, sku); if (!o) return { ok: true };
+      if (me_() !== 'Karan' && me_() !== o.by) throw new Error('Only ' + o.by + ' or Karan can delete this entry.');
+      if (o.ver !== String(ver || '')) throw new Error('This entry changed since you opened the list. Look again first.');
+      archive_(ss, o, 'deleted'); sh.deleteRow(o._row); return { ok: true };
+    });
+  }
+
   /** Checks the settings; turns photo reading on only if a saved key really works. Logs no values. */
   function setup() {
     adj_(); var ok = false, why = 'no Claude API key saved';
@@ -67,11 +141,11 @@ var MOD_GEM = (function () {
     P.setProperty('gem.PHOTO', ok ? 'on' : 'off');
     return 'Gem Weight: adjustment saved. Photo reading ' + (ok ? 'ON' : 'OFF') + ': ' + why;
   }
-  return { factors: factors, readPhoto: readPhoto, _setup: setup };
+  return { factors: factors, readPhoto: readPhoto, list: list, getEntry: getEntry, saveEntry: saveEntry, deleteEntry: deleteEntry, _setup: setup };
 })();
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
-var JR_GEM_PUB_ = ['factors', 'readPhoto'];
+var JR_GEM_PUB_ = ['factors', 'readPhoto', 'list', 'getEntry', 'saveEntry', 'deleteEntry'];
 var JR_route_before_gem_ = JR_route_;
 JR_route_ = function (q) {
   if (q && String(q.m || '') === 'gem') {
@@ -79,6 +153,7 @@ JR_route_ = function (q) {
     if (JR_GEM_PUB_.indexOf(f) < 0) throw new Error('Unknown action.');
     var name = q.t ? MOD_TASKS._who(String(q.t)) : null;
     if (!name) return { __auth: true };
+    JR__name = name;
     return MOD_GEM[f].apply(null, a);
   }
   return JR_route_before_gem_(q);

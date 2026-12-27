@@ -21,7 +21,7 @@
     // { id: 'calls', label: 'Requests', href: 'calls.html' },   // retired (Karan, Dec 3): new requests live on his Tasks page; page + data kept
     { id: 'petty', label: 'Petty cash', href: 'petty.html', g: 'Money' }
   ];
-  var PENDING = ['jr_outbox', 'jr_outbox_failed', 'jr_bag_draft', 'jr_prescan_sess', 'jr_p2_draft', 'jr_gem_draft', 'jr_gem_saved'];   // unsaved work
+  var PENDING = ['jr_outbox', 'jr_outbox_failed', 'jr_bag_draft', 'jr_prescan_sess', 'jr_p2_draft', 'jr_gem_draft', 'jr_gem_saved', 'jr_gem_out'];   // unsaved work
   /* Offline: read calls keep their last answer on this phone (cleared at sign-out) */
   var READS = /^(boot|getAll|docs|uploadStatus|readNotes|yearRows|II_bootstrap|II_countList|BT_binContents|taskChats|meta|list)$/;
   try { Object.keys(localStorage).forEach(function (k) { if (/^jr_rc_(reg|payroll)_/.test(k)) localStorage.removeItem(k); }); } catch (e) {}   // old Register/Payroll copies (those moved to the private app)
