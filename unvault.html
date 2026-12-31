@@ -78,6 +78,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 </header>
 <main>
   <div class="tabs" id="tabs" role="tablist" aria-label="Sections"></div>
+  <div id="fails" role="alert"></div>
   <div id="note" aria-live="polite"></div>
   <div id="view"></div>
 </main>
@@ -90,15 +91,24 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 
 <script>
 (function () {
-  var FOLD = { list: null, open: '', orders: null }, RV = { id: '', why: '' }, LOG = null, D = null, TAB = (location.hash === '#review' ? 'review' : '') || sessionStorage.getItem('uvb_tab') || 'bags', TEAM = sessionStorage.getItem('uvb_team') || '', UP = { team: '', list: [], name: '' }, FOUND = null, PRINT_NA = '';
+  var FOLD = { list: null, open: '', orders: null }, RV = { id: '', why: '' }, LOG = null, D = null, TAB = hashTab() || sessionStorage.getItem('uvb_tab') || 'bags', TEAM = sessionStorage.getItem('uvb_team') || '', UP = { team: '', list: [], name: '' }, FOUND = null, PRINT_NA = '';
   var DAY = sessionStorage.getItem('uvb_day') || '';            // which open day this screen works on ('' = newest)
-  var run = function (f, a) { return JR.rpc('uvbags', 'withDay', [DAY, f, a || []]); };
+  var run = function (f, a) { return runOn(DAY, f, a); };
+  function runOn(day, f, a) { return JR.rpc('uvbags', 'withDay', [day, f, a || []]); }
+  /* Links from alerts and the red banner: unvault.html#review, #day, #returns. The # is cleared so the same link works again. */
+  function hashTab() {
+    var h = location.hash.slice(1); if (['review', 'day', 'returns', 'sheets', 'bags', 'find'].indexOf(h) < 0) return '';
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+    return h;
+  }
+  /* A typed count: whole numbers only, so a barcode scanned into the box is caught. Returns the number, '' if blank, or null if it isn't a count. */
+  function cnt(v) { v = String(v == null ? '' : v).trim(); return !v ? '' : /^\d{1,3}$/.test(v) ? Number(v) : null; }
   var $ = function (id) { return document.getElementById(id); };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function note(t, k) { $('note').innerHTML = t ? '<div class="msg ' + (k || 'ok') + '">' + esc(t) + '</div>' : ''; }
   function norm(v) {   // same rule as the server: "New note added for order NNCV3L" -> NNCV3L
     var s = String(v == null ? '' : v).toUpperCase().replace(/[#"']/g, ' ').trim(); if (!s) return '';
-    var m = /\bORDER\s*(?:NO\.?|NUMBER|#)?\s*:?\s*([A-Z0-9][A-Z0-9-]{2,24})\b/.exec(s); if (m) return m[1];
+    var m = /\bORDER\s*(?:NO\b\.?|NUMBER\b|#)?\s*:?\s*([A-Z0-9][A-Z0-9-]{2,24})\b/.exec(s); if (m) return m[1];
     var t = s.split(/[\s,;|]+/).filter(function (x) { return /^[A-Z0-9][A-Z0-9-]{2,24}$/.test(x); }); return t.length ? t[t.length - 1] : '';
   }
   function n(v) { var x = parseInt(v, 10); return isNaN(x) ? 0 : x; }
@@ -107,11 +117,15 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   var LIB = { xlsx: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js', cam: 'https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js', pdf: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js', pdfw: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js' };
 
   /* ---------- server calls ---------- */
+  var ACTN = 0, SAVES = 0;                                     // SAVES moves on with every save, so an older refresh can't overwrite it
   function act(btn, f, a, after) {
+    var was = DAY, day = D ? D.day : DAY; ACTN++;             // the date on screen when it was tapped
     if (btn) { btn.disabled = true; btn.dataset.t = btn.innerHTML; btn.innerHTML = '<span class="spin" aria-hidden="true"></span>'; }
-    return run(f, a).then(function (r) {
+    return BG.then(function () { return runOn(day, f, a); }).then(function (r) {   // saves still on their way go first
+      ACTN--; SAVES++;
       if (r && r.__auth) { JR.signOut(); return; }
-      D = r; note(r.msg || '', r.conflicts && r.conflicts.length ? 'warn' : 'ok');
+      if (DAY === was && (!was || day === was || r.day === was)) { D = r; keepDay(); }   // else another date was picked meanwhile: keep that one
+      note(r.msg || '', r.conflicts && r.conflicts.length ? 'warn' : 'ok');
       if (r.conflicts && r.conflicts.length) note(r.msg + '\nNot added:\n· ' + r.conflicts.join('\n· '), 'warn');
       if (r.printNa) PRINT_NA = r.printNa;
       if ((f === 'takeOut' || f === 'backIn') && JR.uvbBanner) JR.uvbBanner();
@@ -119,10 +133,21 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       if ((f === 'takeOut' || f === 'backIn') && TAB === 'review') setTimeout(function () { $('rvId') && $('rvId').focus(); }, 50);   // ready for the next scan
       if (after) after(r);
       draw();
-    }, function (e) { note(e.message, 'bad'); if (btn) { btn.disabled = false; btn.innerHTML = btn.dataset.t; } });
+    }, function (e) { ACTN--; note(e.message, 'bad'); if (btn) { btn.disabled = false; btn.innerHTML = btn.dataset.t; } });
   }
-  function boot() {
-    run('boot').then(function (r) { if (r && r.__auth) { JR.signOut(); return; } D = r; keepDay(); draw(); }, function (e) { $('sub').textContent = ''; note(e.message, 'bad'); });
+  function typing() { var x = document.activeElement; return !!(x && /INPUT|TEXTAREA|SELECT/.test(x.tagName)); }
+  /* keep: a refresh in the background. What's typed on the screen stays. */
+  var BOOTN = 0;
+  function boot(keep) {
+    var my = ++BOOTN, day = DAY, sv = SAVES;
+    runOn(day, 'boot').then(function (r) {
+      if (r && r.__auth) { JR.signOut(); return; }
+      if (my !== BOOTN || (day && DAY !== day)) return;        // a newer refresh or another date is on its way
+      if (D && D.day === day && (BGN || sv !== SAVES)) { if (!BGN) boot(keep); return; }   // something was saved meanwhile: this copy is old
+      D = r; keepDay();
+      if (keep === 'quiet' && typing()) return;
+      draw(!!keep); replay();
+    }, function (e) { if (my !== BOOTN) return; if (!D) $('sub').textContent = ''; if (keep !== 'quiet') note(e.message, 'bad'); });
   }
 
   /* ---------- order helpers ---------- */
@@ -130,6 +155,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function decided(o) { return !!o.decision || (o.status === 'filed' && base(o) === 0); }
   function retNeed(o) { return n(o.na) > 0 || n(o.ret) > 0; }
   function where(o) {
+    var wt = o.status === 'unopened' && D.waits && D.waits[o.id];
+    if (wt) return ['Unopened here, but Unvault returned ' + (wt.count || 'it') + (wt.date ? ' on ' + nice(wt.date) : ''), 'bad'];
     if (o.status === 'unopened') return [o.day < D.day ? 'Unopened box · from ' + nice(o.day) : 'Unopened box', 'warn'];
     if (o.outWhy) return ['Out: ' + o.outWhy + ' · ' + o.outBy, 'bad'];
     if (o.retState === 'shipped' && n(o.keep) > 0 && o.sortState === 'folder') return [(n(o.ret) + n(o.na)) + ' returned ' + String(o.retAt || '').slice(5, 10) + ' · ' + o.keep + ' still in folder' + (D.karan ? ' for Sort' : ', waiting for Karan to take out to Sort'), 'warn'];
@@ -142,6 +169,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if (n(o.na) > 0) return [base(o) + ' in safe bag · ' + o.na + ' in NA bag', 'na'];
     return ['In safe bag', 'ok'];
   }
+  /* Can it be pulled to review? After a part return, the rest is still in its folder. */
+  function canPull(o) { return o.status === 'filed' && !o.outWhy && (inSafe(o) > 0 || (!o.retState && n(o.na) > 0)); }
   function decisionText(o) {
     if (o.status !== 'filed') return '';
     if (base(o) === 0) return 'All NA: goes back';
@@ -219,22 +248,64 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         say(r.orders + ' order' + (r.orders === 1 ? '' : 's') + ' read. ' + tot.added + ' new IDs saved; ' + tot.filled + ' bags on the sheets decoded.' +
           (tot.ok ? ' ' + tot.ok + ' hand-linked bag' + (tot.ok === 1 ? '' : 's') + ' match the export.' : '') +
           (tot.bad.length ? ' Check these, their hand-linked barcode differs from the export: ' + tot.bad.join(', ') + '.' : ''));
-        return run('boot').then(function (b) { D = b; draw(); });
+        return run('boot').then(function (b) { D = b; keepDay(); draw(); });
       });
     }).catch(function (e) { say('Couldn\u2019t load it: ' + (e && e.message || e)); });
   }
   function tn(t) { return t === 'L' ? 'Late' : 'Team ' + t; }
   function byCode(c) { var o = (D.orders || []).filter(function (x) { return x.code === c; })[0]; if (o) return o; var id = D.codeMap && D.codeMap[c]; return id ? byId(id) : null; }
-  /* Saves that don't need to wait: the page updates now and the server catches up in order. A refusal shows and reloads the page. */
-  var BG = Promise.resolve(), BGN = 0;
-  function bg(f, a) {
-    BGN++;
-    BG = BG.then(function () { return run(f, a); }).then(function (r) {
-      BGN--; if (r && r.conflicts && r.conflicts.length) note(r.msg, 'warn'); if (r && r.warn) note(r.warn, 'warn'); if (r && r.already) boot();
-      if (!BGN && r && r.orders) { D = r; if (!document.activeElement || !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) draw(); }
-    }, function (e) { BGN--; note(e.message + ' (not saved, page reloaded)', 'bad'); boot(); });
+  /* Saves that don't need to wait: the page updates now and the server catches up in order. Each save keeps the date it was made on.
+     Until the server has it, it's also kept on this device: closing the page doesn't lose it, it's sent on the next open. */
+  var BG = Promise.resolve(), BGN = 0, FAILS = [], QK = 'uvb_q', QT = String(Date.now()) + Math.random().toString(36).slice(2, 7), QOWN = [], QTAB = sessionStorage.getItem('uvb_tabid') || QT;
+  sessionStorage.setItem('uvb_tabid', QTAB);
+  function qAll() { try { return JSON.parse(localStorage.getItem(QK) || '[]') || []; } catch (e) { return []; } }
+  function qSet(l) { try { l.length ? localStorage.setItem(QK, JSON.stringify(l.slice(-300))) : localStorage.removeItem(QK); } catch (e) {} }
+  function qDrop(k) { qSet(qAll().filter(function (x) { return x.k !== k; })); QOWN = QOWN.filter(function (x) { return x !== k; }); }
+  setInterval(function () { if (QOWN.length) qSet(qAll().map(function (x) { if (QOWN.indexOf(x.k) >= 0) x.at = Date.now(); return x; })); }, 5000);   // still being sent by this page
+  function replay() {                                          // left over from a page that was closed too soon
+    var mine = [], rest = [];
+    qAll().forEach(function (x) { (QOWN.indexOf(x.k) < 0 && x.me === D.me && (x.tab === QTAB || Date.now() - x.at > 90000) ? mine : rest).push(x); });
+    if (!mine.length) { if (rest.some(function (x) { return x.me === D.me && QOWN.indexOf(x.k) < 0; })) setTimeout(replay, 91000); return; }
+    qSet(rest); note('Finishing ' + mine.length + ' save' + (mine.length === 1 ? '' : 's') + ' from before\u2026', 'info');
+    var bad = FAILS.length;
+    mine.forEach(function (x) { bg(x.f, x.a, x.day, true); });
+    BG.then(function () { if (FAILS.length === bad) note(mine.length + ' save' + (mine.length === 1 ? '' : 's') + ' from before finished.', 'ok'); });
+  }
+  function wait(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
+  function bg(f, a, onDay, again) {
+    var day = onDay || D.day, k = QT + '-' + (++QN); BGN++; SAVES++; QOWN.push(k);
+    qSet(qAll().concat([{ k: k, tab: QTAB, me: D.me, day: day, f: f, a: a, at: Date.now() }]));
+    var go = function (left) {
+      return runOn(day, f, a).catch(function (e) {
+        if (again && /already filed/i.test(e.message)) return null;   // the first try did reach the server
+        if (left && /No connection|Server error|Busy saving/i.test(e.message)) { again = true; note('Still saving ' + bgName(f, a) + '. Keep this page open\u2026', 'warn'); return wait(RETRY[RETRY.length - left]).then(function () { return go(left - 1); }); }
+        throw e;
+      });
+    };
+    BG = BG.then(function () { return go(RETRY.length); }).then(function (r) {
+      if (r && r.__auth) { BGN--; JR.signOut(); return; }       // stays on the device until this person signs in again
+      BGN--; SAVES++; qDrop(k);
+      if (r && r.conflicts && r.conflicts.length) note(r.msg, 'warn');
+      else if (r && r.warn && !again) note(r.warn, 'warn');
+      else if (r && f === 'fileOrder' && / Unvault already returned /.test(r.msg || '')) note(r.msg, 'ok');
+      if (BGN) return;
+      if (/^Still saving/.test($('note').textContent)) note('Everything is saved.', 'ok');
+      if (r && r.orders && r.day === DAY) { D = r; if (!typing()) draw(true); } else boot(r && r.already ? true : 'quiet');
+    }, function (e) {
+      BGN--; SAVES++; if (/sign in again/i.test(e.message)) return;
+      qDrop(k); FAILS.push({ f: f, a: a, day: day, t: bgName(f, a) + ' (' + nice(day) + ') was NOT saved: ' + e.message }); fails(); note('');
+      if (!BGN) boot(true);
+    });
     return BG;
   }
+  var QN = 0, RETRY = [1500, 4000, 10000];
+  function bgName(f, a) { return (f === 'fileOrder' ? 'Filing ' : f === 'addLate' ? 'Late package ' : 'Late package details for ') + a[0]; }
+  function fails() {                                           // stays until someone taps it away, so a missed save is seen
+    $('fails').innerHTML = FAILS.map(function (x, i) { return '<div class="msg bad">' + esc(x.t) + '<div class="row" style="margin-top:8px"><button class="btn sm" type="button" data-fagain="' + i + '">Try again</button><button class="btn ghost sm" type="button" data-fx="' + i + '">OK, got it</button></div></div>'; }).join('');
+    on('[data-fagain]', function (b) { var x = FAILS.splice(n(b.dataset.fagain), 1)[0]; fails(); bg(x.f, x.a, x.day); });
+    on('[data-fx]', function (b) { FAILS.splice(n(b.dataset.fx), 1); fails(); });
+  }
+  window.addEventListener('beforeunload', function (e) { if ((BGN || ACTN) && JR.token()) { e.preventDefault(); e.returnValue = ''; } });
   function wireScan(id, fn, rawCodes, multi) {
     var inp = $(id); if (!inp) return;
     var go = function () {
@@ -263,15 +334,16 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     var b = document.querySelector('[data-go="' + id + '"]'); if (b) b.onclick = go;
     var c = document.querySelector('[data-cam="' + id + '"]'); if (c) c.onclick = function () { camera(function (v) { inp.value = isCode(v) ? v : (norm(v) || v); go(); }); };
   }
-  var QR = null;
   function camera(done) {
-    var dlg = $('dCam'); $('camMsg').textContent = 'Starting the camera…'; dlg.showModal();
-    var stop = function () { if (QR) { var q = QR; QR = null; q.stop().catch(function () {}).then(function () { try { q.clear(); } catch (e) {} }); } };
-    $('bCamX').onclick = function () { stop(); dlg.close(); };
+    var dlg = $('dCam'), q = null, live = false, over = false; $('camMsg').textContent = 'Starting the camera…'; dlg.showModal();
+    var stop = function () { over = true; if (!q || !live) return; live = false; q.stop().catch(function () {}).then(function () { try { q.clear(); } catch (e) {} }); };
+    $('bCamX').onclick = function () { dlg.close(); };
     dlg.onclose = stop;
     load(LIB.cam).then(function () {
-      QR = new Html5Qrcode('cam');
-      return QR.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 260, height: 140 } }, function (txt) { stop(); dlg.close(); done(txt); }, function () {});
+      if (over) return;
+      q = new Html5Qrcode('cam');
+      return q.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 260, height: 140 } }, function (txt) { if (over) return; stop(); dlg.close(); done(txt); }, function () {})
+        .then(function () { live = true; if (over) stop(); });    // closed while it was still starting: turn it off now
     }).then(function () { $('camMsg').textContent = 'Point the camera at the barcode or QR code on the order bag.'; },
       function (e) { $('camMsg').textContent = 'Camera didn\u2019t start: ' + (e && e.message || e) + '. Allow camera access for this site, or type the number.'; });
   }
@@ -344,11 +416,32 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       out: o.filter(function (x) { return x.outWhy; }).length
     };
   }
-  function draw() {
+  /* What's typed on the screen, put back after a background refresh. */
+  function snap() {
+    var v = $('view'), key = function (e) { return e.id ? '#' + e.id : ['ck', 'lc', 'li'].map(function (k) { return e.dataset[k] != null ? '[data-' + k + '="' + e.dataset[k] + '"]' : ''; }).join(''); };
+    var foc = document.activeElement, l = [];
+    if (v.querySelector('details[open]')) RV.more = true;
+    [].forEach.call(v.querySelectorAll('input,textarea'), function (e) {
+      var k = key(e); if (!k) return;
+      if (e.type === 'file') { if (e.files && e.files.length) l.push({ k: k, node: e }); return; }
+      if (e.type === 'checkbox' || (e.value === e.defaultValue && e !== foc)) return;
+      var x = { k: k, v: e.value, f: e === foc }; try { x.s = e.selectionStart; x.e = e.selectionEnd; } catch (er) {} l.push(x);
+    });
+    return l;
+  }
+  function unsnap(l) {
+    l.forEach(function (x) {
+      var e = document.querySelector('#view ' + x.k); if (!e || x.node) return;
+      e.value = x.v; if (x.k === '#fId' && x.v) e.dispatchEvent(new Event('change'));
+      if (x.f) { e.focus(); try { e.setSelectionRange(x.s, x.e); } catch (er) {} }
+    });
+  }
+  function draw(keep) {
     if (!D) return;
+    var kept = keep ? snap() : [];
     var c = counts();
-    keepDay();
     var days = (D.days || []).slice(); if (!days.some(function (x) { return x.day === D.day; })) days.unshift({ day: D.day, status: D.dayStatus === 'closed' ? 'closed' : 'open', open: 0, none: true });
+    if (D.v >= 2 && !days.some(function (x) { return x.day === D.today; })) days.unshift({ day: D.today, status: 'open', open: 0, none: true });   // today, before its sheets are in
     var tms = (D.bags || []).filter(function (b) { return !b.noOrders; }).map(function (b) { return b.team; }).sort();
     if (tms.length && tms.indexOf(TEAM) < 0) TEAM = tms[0];
     var dOpt = days.map(function (x) { return '<option value="' + esc(x.day) + '"' + (x.day === D.day ? ' selected' : '') + '>' + esc(nice(x.day) + ' \u00b7 ' + (x.none ? 'no sheets yet' : x.status === 'closed' ? 'closed' : x.open ? x.open + ' bag' + (x.open === 1 ? '' : 's') + ' open' : 'bags closed, count not done')) + '</option>'; }).join('');
@@ -356,7 +449,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       return '<option value="' + t + '"' + (t === TEAM ? ' selected' : '') + '>' + esc(tn(t) + ' \u00b7 ' + (b.status === 'closed' ? 'closed' : 'open \u00b7 ' + f + ' of ' + os.length + ' filed')) + '</option>'; }).join('') : '<option value="">No sheets for this date yet</option>';
     $('sub').innerHTML = '<div class="row" style="gap:12px;margin-top:6px;align-items:flex-end"><div class="fld" style="flex:1 1 220px"><label for="selDay">Date</label><select id="selDay">' + dOpt + '</select></div>' +
       '<div class="fld" style="flex:1 1 220px"><label for="selBag">Bag</label><select id="selBag"' + (tms.length ? '' : ' disabled') + '>' + bOpt + '</select></div>' +
-      '<div class="cu" style="flex:0 0 auto;padding-bottom:10px">' + esc(D.me) + '</div></div>';
+      '<div class="cu" style="flex:0 0 auto;padding-bottom:10px">' + esc(D.me) + '</div></div>' +
+      (D.day < D.today ? '<div class="cu" style="margin-top:4px">You\u2019re working on ' + esc(nice(D.day)) + '. Today is ' + esc(nice(D.today)) + '.</div>' : '');
     var noRet = D.me === 'DD';                                 // DD doesn't see the Return / Sort tab (Karan, Dec 18)
     if (noRet && TAB === 'returns') { TAB = 'bags'; sessionStorage.setItem('uvb_tab', TAB); }
     var tb = $('tabs'); tb.innerHTML = '';
@@ -364,12 +458,13 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       var b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', TAB === t[0]);
       var k = t[0] === 'returns' ? c.returns : t[0] === 'review' ? c.out : null;
       b.innerHTML = esc(t[1]) + (k ? '<span class="n">' + k + '</span>' : '');
-      b.onclick = function () { TAB = t[0]; sessionStorage.setItem('uvb_tab', TAB); note(''); draw(); if (TAB !== 'bags' && TAB !== 'find') boot(); };   // fresh numbers for the checks
+      b.onclick = function () { TAB = t[0]; sessionStorage.setItem('uvb_tab', TAB); note(''); draw(); if (TAB !== 'bags' && TAB !== 'find') boot(true); };   // fresh numbers for the checks
       tb.appendChild(b);
     });
     var v = $('view');
     v.innerHTML = TAB === 'sheets' ? vSheets() : TAB === 'bags' ? vBags() : TAB === 'day' ? vDay() : TAB === 'review' ? vReview() : TAB === 'find' ? vFind() : vReturns();
-    wire();
+    kept.forEach(function (x) { var e = x.node && document.querySelector('#view ' + x.k); if (e) e.replaceWith(x.node); });
+    wire(); unsnap(kept);
   }
   function keepDay() { if (D && D.day) { DAY = D.day; sessionStorage.setItem('uvb_day', DAY); } }
   function blockedMsg() {
@@ -509,7 +604,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         });
       });
       var seen = {}, add = function (id) { if (id && !seen[id] && !/^(ORDERS?|COUNT|COUNTS|DATE|TOTAL|TOTALS|STATUS|DETAILS?|SUMMARY|NOTES?|LIST|ITEMS?|NUMBER|PAGE|TEAM|SHEET|DAY|QTY)$/.test(id)) { seen[id] = 1; UP.list.push({ id: id, items: '' }); } };
-      lines.forEach(function (l) { if (/order/i.test(l)) { var m = /\border\s*(?:no\.?|number|#)?\s*:?\s*([A-Z0-9][A-Z0-9-]{2,24})\b/i.exec(l); if (m) add(m[1].toUpperCase()); } });
+      lines.forEach(function (l) { if (/order/i.test(l)) { var m = /\border\s*(?:no\b\.?|number\b|#)?\s*:?\s*([A-Z0-9][A-Z0-9-]{2,24})\b/i.exec(l); if (m) add(m[1].toUpperCase()); } });
       if (!UP.list.length) lines.forEach(function (l) {           // no "order" labels: take codes that mix letters and digits, like NNCV3L
         l.toUpperCase().split(/[^A-Z0-9-]+/).forEach(function (t) { if (/^[A-Z0-9]{5,12}$/.test(t) && /[A-Z]/.test(t) && /\d/.test(t)) add(t); });
       });
@@ -575,7 +670,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       if (o.status === 'unopened' && open) a = '<button class="btn ghost sm" type="button" data-pick="' + esc(o.id) + '">File…</button><button class="btn ghost sm" type="button" data-rm="' + esc(o.id) + '" aria-label="Take ' + esc(o.id) + ' off the sheet">Not ours</button>' +
         (TEAM === 'L' ? '<select data-lt="' + esc(o.id) + '" aria-label="Assign ' + esc(o.id) + ' to a team" style="width:auto;min-height:34px"><option value="">To team\u2026</option>' + D.teams.map(function (t) { return '<option value="' + t + '">Team ' + t + '</option>'; }).join('') + '</select>' : '');
       else if (o.outWhy) a = '<button class="btn sm" type="button" data-back="' + esc(o.id) + '">Scan back in</button>';
-      else if (o.status === 'filed' && !o.retState) a = '<button class="btn ghost sm" type="button" data-out="' + esc(o.id) + '">Take out</button>' + (open ? '<button class="btn ghost sm" type="button" data-unfile="' + esc(o.id) + '">Undo</button>' : '');
+      else if (canPull(o)) a = '<button class="btn ghost sm" type="button" data-out="' + esc(o.id) + '">Take out</button>' + (open && !o.retState && o.sortState === 'folder' ? '<button class="btn ghost sm" type="button" data-unfile="' + esc(o.id) + '">Undo</button>' : '');
       h += '<tr><td class="id">' + esc(o.id) + (o.kit === 'yes' ? ' ' + pill('Kit', 'info') : '') + cust(o) + '</td><td>' + (o.items ? esc(o.items) : (o.status === 'unopened' ? '<span class="cu">count at intake</span>' : '')) + (n(o.diff) ? ' ' + pill(diffWord(o) + (o.diffState === 'resolved' ? ' \u00b7 settled' : ''), o.diffState === 'resolved' ? 'ok' : n(o.diff) < 0 ? 'bad' : 'warn') : '') + (n(o.na) ? ' (' + o.na + ' NA)' : '') + '</td><td>' + pill(w[0], w[1]) + '</td><td><div class="acts">' + a + '</div></td></tr>';
     };
     if (gone.length) h += '<div class="sec">In the folder (' + inF.length + ')</div>';
@@ -608,14 +703,14 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   }
   function addLate(v) {
     var c = isCode(v), id = c ? (byCode(c) || {}).id || '' : norm(v);
-    if (c && !id) { act(null, 'addLate', [c, '', '', 'L'], function (r) { if (r.late) { LT.push(r.late); sessionStorage.setItem('uvb_lt', JSON.stringify(LT.slice(-200))); } if (r.warn) note(r.warn, 'warn'); }); return; }
+    if (c && !id) { act(null, 'addLate', [c, '', '', 'L'], function (r) { if (r.late) { LT.push(r.late); sessionStorage.setItem('uvb_lt', JSON.stringify(LT.slice(-200))); } if (r.warn) note(r.warn, 'warn'); setTimeout(function () { $('ltId') && $('ltId').focus(); }, 30); }); return; }
     if (!id) { note('Scan or type an order #.', 'bad'); return; }
     var o = byId(id);
     if (o) { note(id + ' is already on the ' + nice(o.day) + ' ' + tn(o.team) + ' list. File it there.', 'warn'); return; }
     D.orders.push({ id: id, day: D.day, team: 'L', status: 'unopened', items: '', expItems: '', na: 0, customer: '', code: c || '', sortState: 'folder' });
     if (!bag('L')) D.bags.push({ day: D.day, team: 'L', status: 'open' });
     LT.push(id); sessionStorage.setItem('uvb_lt', JSON.stringify(LT.slice(-200)));
-    note(id + ' added to the ' + nice(D.day) + ' Late bag.'); draw(); setTimeout(function () { $('ltId') && $('ltId').focus(); }, 30);
+    note(id + ' added to the ' + nice(D.day) + ' Late bag.'); draw(); setTimeout(function () { $('ltId') && $('ltId').focus(); }, 0);
     bg('addLate', [c || id, '', '', 'L']);
   }
 
@@ -623,7 +718,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function vDay() {
     var h = '', closed = D.dayStatus === 'closed';
     if (D.karan && !closed) h += '<p class="hint" style="text-align:right;margin:0 0 6px"><button class="btn ghost sm" type="button" id="bClear">Remove ' + esc(nice(D.day)) + ' (trial day)</button></p>';
-    h += '<div class="card"><h2>Close out ' + esc(nice(D.day)) + '</h2><p class="hint">The day closes when every team\u2019s bag is closed, nothing is out to review, and the night check matches. If it\u2019s still open at 7 PM, Karan gets an alert. The next day\u2019s sheets can\u2019t be uploaded until this day is closed.</p>';
+    h += '<div class="card"><h2>Close out ' + esc(nice(D.day)) + '</h2><p class="hint">The day closes when every team\u2019s bag is closed, nothing is out to review, and the night check matches. If it\u2019s still open at 7 PM, Karan gets an alert. Other days can stay open meanwhile.</p>';
     h += '<div class="tw"><table><thead><tr><th>Team</th><th>Filed</th><th>Unopened</th><th>Status</th></tr></thead><tbody>';
     D.teams.concat(bag('L') ? ['L'] : []).forEach(function (t) {
       var b = bag(t), os = dayOrders().filter(function (o) { return o.team === t; }), out = os.filter(function (o) { return o.outWhy; }).length;
@@ -633,11 +728,11 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     });
     h += '</tbody></table></div>';
     h += '<div class="row" style="margin-top:10px">' + D.bags.filter(function (b) { return !b.noOrders; }).map(function (b) { return '<button class="btn ghost sm" type="button" data-prf="' + b.team + '">Print ' + tn(b.team) + ' folder</button>'; }).join('') + '<button class="btn ghost sm" type="button" id="bPrNa">Print NA folder</button></div>';
-    if (closed) h += '<div class="msg ok">Closed ' + esc(D.dayClosedAt || '') + '. Every bag was accounted for.</div>';
+    if (closed) h += '<div class="msg ok">Closed ' + esc(D.dayClosedAt || '') + '. Every bag was accounted for.</div>' + (D.karan && D.v >= 2 ? '<p class="hint">A sheet or late package still came for this day? Open it again to add it.</p><button class="btn ghost sm" type="button" id="bReDay">Reopen ' + esc(nice(D.day)) + ' (Karan)</button>' : '');
     else {
       var bagsDone = D.bags.length && D.bags.every(function (b) { return b.status === 'closed'; }), outs = D.orders.filter(function (o) { return o.outWhy; });
       h += '<h2 style="margin-top:16px">Night check: every bag accounted for</h2><p class="hint">Count what is physically in each place, from every day, not just today. Type the number you count; the tracker checks it.</p>';
-      if (outs.length) h += '<div class="msg bad">Still out to review: ' + esc(outs.map(function (o) { return o.id + ' (' + o.outBy + ')'; }).join(', ')) + '. Every bag must be back before the night check. <a href="#review">Open Pull to review</a></div>';
+      if (outs.length) h += '<div class="msg bad">Still out to review: ' + esc(outs.map(function (o) { return o.id + ' (' + o.outBy + ')'; }).join(', ')) + '. Every bag must be back before the night check. <button class="btn ghost sm" type="button" data-goreview>Open Pull to review</button></div>';
       h += '<div class="tw"><table><thead><tr><th>Place</th><th style="width:150px">Counted</th></tr></thead><tbody>' +
         (D.night || []).map(function (r) { return '<tr><td>' + esc(r.label) + '</td><td><input data-ck="' + esc(r.key) + '" inputmode="numeric" aria-label="Count for ' + esc(r.label) + '" style="min-height:38px;padding:6px 10px"></td></tr>'; }).join('') +
         '</tbody></table></div>';
@@ -655,10 +750,11 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     h += '<div class="row">' + scanBox('rvId', 'Scan the bag', 'Go') + '</div>';
     if (RV.id && !o) h += '<div class="msg bad">' + esc(RV.id) + ' isn\u2019t in the tracker\u2019s open orders. Check it on Find order.</div>';
     if (o) {
-      var w = where(o), na = n(o.na), safe = base(o);
+      var w = where(o), na = o.retState ? 0 : n(o.na), safe = inSafe(o);
       h += '<div style="margin:12px 0 8px"><b style="font-size:18px">' + esc(o.id) + '</b>' + (o.customer ? ' \u00b7 ' + esc(o.customer) : '') + '<div class="hint" style="margin:2px 0 0">' + esc(nice(o.day)) + ' \u00b7 ' + esc(tn(o.team)) + ' \u00b7 ' + pill(w[0], w[1]) + '</div></div>';
       if (o.status !== 'filed') h += '<div class="msg warn">Still an unopened box: nothing to pull yet.</div>';
       else if (o.outWhy) h += '<div class="msg warn">Out: ' + esc(o.outWhy) + ' \u00b7 ' + esc(o.outBy) + ' since ' + esc(o.outAt.slice(11)) + '</div><button class="btn" type="button" id="bRvBack" style="width:100%;min-height:56px;font-size:17px">Put it back in its bag</button>';
+      else if (!canPull(o)) h += '<div class="msg warn">Nothing of it is left in a folder, so there\u2019s nothing to pull.</div>';
       else {
         h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px">' + WHYS.map(function (x) {
           return '<button class="btn" type="button" data-rvpull="' + esc(x.toLowerCase()) + '" style="min-height:56px;font-size:16px">' + esc(x) + '</button>'; }).join('') + '</div>' +
@@ -716,7 +812,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       h += '<div class="tw" style="margin-top:10px"><table><thead><tr><th>Order #</th><th>Customer</th><th>Folder</th><th>Where now</th><th></th></tr></thead><tbody>' + FM.map(function (o) {
         if (o.missing) return '<tr><td>' + esc(o.id) + '</td><td class="empty">' + (o.decoded ? 'Decoded, but not on any list' : 'Not on any list') + '</td><td>\u2014</td><td>' + pill('Not found', 'bad') + '</td><td></td></tr>';
         var x = byId(o.id) || o, w = where(x);
-        var btn = x.status === 'filed' && !x.outWhy && !x.retState ? '<button class="btn ghost sm" type="button" data-out="' + esc(x.id) + '">Pull to review</button>' : x.outWhy ? '<button class="btn sm" type="button" data-back="' + esc(x.id) + '">Back in its bag</button>' : '';
+        var btn = canPull(x) ? '<button class="btn ghost sm" type="button" data-out="' + esc(x.id) + '">Pull to review</button>' : x.outWhy ? '<button class="btn sm" type="button" data-back="' + esc(x.id) + '">Back in its bag</button>' : '';
         return '<tr><td><button class="btn ghost sm" type="button" data-open="' + esc(x.id) + '">' + esc(x.id) + '</button></td><td>' + esc(x.customer || '') + '</td><td>' + esc(nice(x.day) + ' \u00b7 ' + tn(x.team)) + '</td><td>' + pill(w[0], w[1]) + '</td><td>' + btn + '</td></tr>';
       }).join('') + '</tbody></table></div><p class="hint" style="margin-top:6px">Tap an order # to see its full history.</p>';
     }
@@ -727,7 +823,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       h += '<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">' + esc(o.id) + (o.customer ? ' \u00b7 ' + esc(o.customer) : '') + '</h2><button class="btn ghost sm" type="button" id="bFoundX">Close</button></div><p style="margin:8px 0">' + pill(w[0], w[1]) + ' ' + (dt ? pill(dt, o.decision || base(o) === 0 ? 'info' : 'warn') : '') + (o.urgent === 'yes' ? ' ' + pill('Urgent', 'bad') : '') + '</p>' +
         '<p class="hint">' + esc(nice(o.day)) + ' · ' + esc(tn(o.team)) + ' · ' + esc(o.items || '?') + ' items' + (n(o.na) ? ' (' + o.na + ' NA)' : '') + ' · bag ' + (o.bagClosed ? 'closed' : 'open') + '</p>';
       if (D.me !== 'DD' && o.status === 'filed' && !o.retState && o.sortState === 'folder' && !o.outWhy) h += '<p style="margin-top:10px"><button class="btn sm" type="button" data-takego="' + esc(o.id) + '">Take out: Return / Sort</button></p>';
-      if (o.status === 'filed' && !o.outWhy && !o.retState) h += '<p style="margin-top:10px"><button class="btn ghost sm" type="button" data-out="' + esc(o.id) + '">Pull to review</button></p>';
+      if (canPull(o)) h += '<p style="margin-top:10px"><button class="btn ghost sm" type="button" data-out="' + esc(o.id) + '">Pull to review</button></p>';
       else if (o.outWhy) h += '<p style="margin-top:10px"><button class="btn sm" type="button" data-back="' + esc(o.id) + '">Back in its bag</button></p>';
       h += '<div class="sec">History</div><ul class="hist">' + (FOUND.history || []).map(function (l) { return '<li>' + esc(l.at) + ' · ' + esc(l.who) + ' · <b>' + esc(l.action) + '</b>' + (l.detail ? ' · ' + esc(l.detail) : '') + '</li>'; }).join('') + '</ul></div>';
     }
@@ -920,8 +1016,11 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       wireScan('fId', pre);
       $('fId').addEventListener('change', function () { who(this.value); var o = byId(this.value); $('fItems').placeholder = o && n(o.expItems) ? 'list: ' + o.expItems : 'count'; });
       var file = function (na) { var id = norm($('fId').value); if (!id) { note('Scan or type the order #.', 'bad'); return; }
-        var oo = byId(id), exp = oo ? n(oo.expItems) : 0, got = n($('fItems').value), why = $('fDiff') ? $('fDiff').value.trim() : '';
-        var it = n($('fItems').value), nn = na === 'all' ? it : n($('fNa').value);
+        var oo = byId(id), exp = oo ? n(oo.expItems) : 0, why = $('fDiff') ? $('fDiff').value.trim() : '';
+        var it = cnt($('fItems').value), nn = na === 'all' ? it : cnt($('fNa').value);
+        if (it === null) { note('That isn\u2019t a count' + (isCode($('fItems').value) ? ': it\u2019s a bag barcode' : '') + '. Count the items in ' + id + ' and type the number.', 'bad'); $('fItems').value = ''; $('fItems').focus(); return; }
+        if (nn === null) { note('NA items must be a plain number.', 'bad'); $('fNa').value = ''; $('fNa').focus(); return; }
+        it = it || 0; nn = nn || 0;
         if (!oo) { note(id + ' isn\u2019t on this list.', 'bad'); return; }
         if (oo.day !== D.day || oo.team !== TEAM) { note(id + ' is on the ' + nice(oo.day) + ' ' + tn(oo.team) + ' list. Pick that date and bag at the top.', 'bad'); return; }
         if (oo.status === 'filed') { note(id + ' is already filed.', 'bad'); return; }
@@ -934,12 +1033,13 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         note(id + ' filed: ' + (nn === 0 ? it + ' items in the team bag' : nn === it ? 'whole order (' + it + ') NA, in the NA folder' : (it - nn) + ' in the team bag, ' + nn + ' NA in the NA folder') + (exp > 0 && it !== exp ? ' \u00b7 ' + (it < exp ? (exp - it) + ' missing' : (it - exp) + ' extra') : '') + '. Saving\u2026', 'ok');
         $('fId').value = ''; $('fItems').value = ''; $('fNa').value = ''; if ($('fDiff')) $('fDiff').value = ''; if ($('fWho')) $('fWho').style.display = 'none';
         draw(); bg('fileOrder', args).then(function () { if (!BGN && /Saving/.test(($('note') || {}).textContent || '')) note(id + ' saved.', 'ok'); }); };
-      var diffRow = function () { var oo = byId(norm($('fId').value)), exp = oo ? n(oo.expItems) : 0, got = n($('fItems').value), d = got - exp, show = !!(oo && exp > 0 && got > 0 && d);
+      var diffRow = function () { var oo = byId(norm($('fId').value)), exp = oo ? n(oo.expItems) : 0, got = cnt($('fItems').value) || 0, d = got - exp, show = !!(oo && exp > 0 && got > 0 && d);
         $('fDiffRow').style.display = show ? '' : 'none'; if (show) $('fDiffTxt').textContent = oo.id + ': Unvault\u2019s list says ' + exp + ', you counted ' + got + ' \u2192 ' + (d < 0 ? (-d) + ' missing' : d + ' extra') + '.'; };
       $('fItems').addEventListener('input', diffRow); $('fId').addEventListener('change', diffRow);
       $('bFile').onclick = function () { file(); }; $('bFileNa').onclick = function () { file('all'); };
+      $('fItems').addEventListener('keydown', function (e) { if (e.key === 'Enter' && cnt(this.value) === null) { this.value = ''; diffRow(); note('That was scanned into Exact items. Type the count there; scan bags in Finished order #.', 'bad'); } });
       $('fNa').addEventListener('keydown', function (e) { if (e.key === 'Enter') file(); });
-      setTimeout(function () { $('fId') && $('fId').focus(); }, 50);
+      setTimeout(function () { if (!typing() && $('fId')) $('fId').focus(); }, 50);   // not while another box is in use (scanning late packages)
     }
     on('[data-pick]', function (b) { var o = byId(b.dataset.pick); $('fId').value = o.id; $('fId').dispatchEvent(new Event('change')); $('fItems').value = ''; $('fItems').placeholder = n(o.expItems) ? 'list: ' + o.expItems : 'count'; $('fNa').value = ''; $('fItems').focus(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
     on('[data-rm]', function (b) { if (confirm('Take ' + b.dataset.rm + ' off ' + tn(TEAM) + '\u2019s sheet?')) act(b, 'removeOrder', [b.dataset.rm]); });
@@ -948,7 +1048,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     on('[data-out]', function (b) { RV = { id: b.dataset.out, why: '', bag: '' }; TAB = 'review'; sessionStorage.setItem('uvb_tab', TAB); note(''); draw(); });
     /* pull to review: scan -> in its folder: tap a reason; out: goes straight back */
     if ($('rvId')) {
-      if (RV.id) $('rvId').value = RV.id; else setTimeout(function () { $('rvId') && $('rvId').focus(); }, 50);
+      if (RV.id) $('rvId').value = RV.id;
+      setTimeout(function () { if (!typing() && $('rvId')) { $('rvId').focus(); $('rvId').select(); } }, 50);   // selected, so the next scan replaces it
       wireScan('rvId', function (v, inp) {
         var o = byId(v);
         if (o && o.outWhy) { act(null, 'backIn', [o.id], function () { RV = { id: '' }; }); return; }   // scanning an out bag puts it back
@@ -981,11 +1082,16 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       var dd = D.day; DAY = ''; sessionStorage.removeItem('uvb_day'); act(this, 'clearDay', [dd]);
     };
     /* day */
+    on('[data-goreview]', function () { TAB = 'review'; sessionStorage.setItem('uvb_tab', TAB); draw(); });
+    if ($('bReDay')) $('bReDay').onclick = function () { act(this, 'reopenDay', [D.day]); };
     on('[data-none]', function (b) { act(b, 'noOrders', [b.dataset.none]); });
     if ($('bDay')) $('bDay').onclick = function () {
       var c = {}, empty = 0;
       Array.prototype.forEach.call(document.querySelectorAll('[data-ck]'), function (i) { if (i.value.trim() === '') empty++; c[i.dataset.ck] = i.value.trim(); });
       if (empty) { note('Type a count for every place (0 if empty).', 'bad'); return; }
+      if (Object.keys(c).some(function (k) { return cnt(c[k]) === null; })) { note('Counts must be plain numbers. Check for a barcode scanned into a box.', 'bad'); return; }
+      var none = D.teams.filter(function (t) { return !bag(t); });
+      if (none.length && !confirm('No sheet came for ' + none.map(tn).join(', ') + ' on ' + nice(D.day) + '. Once the day is closed, sheets and late packages can\u2019t be added. Close it anyway?')) return;
       act(this, 'closeDay', [c]);
     };
     /* find */
@@ -996,7 +1102,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     on('[data-takego]', function (b) { RT = { id: b.dataset.takego, urg: false }; TAB = 'returns'; sessionStorage.setItem('uvb_tab', TAB); draw(); });
     /* returns */
     if ($('rId')) {
-      if (!RT.id) setTimeout(function () { $('rId') && $('rId').focus(); }, 50);
+      if (!RT.id) setTimeout(function () { if (!typing() && $('rId')) $('rId').focus(); }, 50);
       wireScan('rId', function (v, inp) {
         var o = byId(v);
         if (o && (o.retState === 'bin' || o.retState === 'urgent')) { RT = { id: o.id }; note(''); draw(); setTimeout(function () { $('rTrk') && $('rTrk').focus(); }, 50); return; }   // second scan: ship it
@@ -1022,9 +1128,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if ($('bShipAll')) $('bShipAll').onclick = function () { var nB = D.orders.filter(function (o) { return o.retState === 'bin'; }).length; if (confirm('Mark all ' + nB + ' returns in the Saturday bin as shipped?')) act(this, 'shipAll', []); };
   }
 
-  window.addEventListener('hashchange', function () { if (location.hash === '#review') { TAB = 'review'; draw(); } });
+  window.addEventListener('hashchange', function () { var t = hashTab(); if (t) { TAB = t; sessionStorage.setItem('uvb_tab', TAB); draw(); } });
   boot();
-  setInterval(function () { if (!document.hidden && !document.querySelector('dialog[open]') && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) boot(); }, 60000);
+  setInterval(function () { if (!document.hidden && !document.querySelector('dialog[open]') && !BGN && !ACTN && !typing()) boot('quiet'); }, 60000);
 })();
 </script>
 </body>
