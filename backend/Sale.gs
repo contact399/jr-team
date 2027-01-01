@@ -968,7 +968,9 @@ var MOD_SALE = (function () {
     if (/^s:/.test(key)) {
       var sh = share_(key.slice(2)); if (!sh) throw new Error('This link has expired or was removed. Please ask Jupiter Rain for a new one.');
       if (sh.pin) pinCheck_(key, String(sh.pin), pass, 'PIN');
-      var w = {}; (sh.ids || []).forEach(function (i) { w[String(i)] = 1; }); return w;
+      var w = {}; (sh.ids || []).forEach(function (i) { w[String(i)] = 1; });
+      if (sh.allOn === true) catData_().items.forEach(function (o) { w[o.i] = 1; });   // Karan switched this one link to every available piece (Master, Selected, Live; never hidden, passed or sold)
+      return w;
     }
     catCheck_(key, pass); return null;
   }
@@ -990,7 +992,7 @@ var MOD_SALE = (function () {
   function shareGet(sid) {
     if (!karan_()) throw new Error('Only Karan can edit shared links.');
     var o = share_(sid); if (!o) throw new Error('That link was removed.');
-    return { sid: String(sid), ids: o.ids || [], label: o.label || '', prices: o.prices || {}, pin: o.pin || '', partnerAsk: !!o.partnerAsk, partner: o.partner || null, browse: o.browseOn === true, byClient: o.byClient || [] };
+    return { sid: String(sid), ids: o.ids || [], label: o.label || '', prices: o.prices || {}, pin: o.pin || '', partnerAsk: !!o.partnerAsk, partner: o.partner || null, browse: o.browseOn === true, every: o.allOn === true, byClient: o.byClient || [] };
   }
   /** Edit a link: name, prices, which pieces (add or remove), PIN. The link itself stays the same. */
   function shareUpdate(sid, label, prices, ids, pin, opts) {
@@ -999,6 +1001,7 @@ var MOD_SALE = (function () {
     opts = opts || {};
     if (opts.partnerAsk != null) o.partnerAsk = !!opts.partnerAsk;
     if (opts.browse != null) { o.browseOn = !!opts.browse; delete o.browse; }   // off unless Karan ticks it (old "browse" field ignored: it was on by default)
+    if (opts.every != null) o.allOn = opts.every === true;   // this link shows every available piece, kept up to date by itself
     if (opts.approve && o.partner) { o.partner.status = 'approved'; o.partner.approvedAt = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm'); }
     if (Array.isArray(ids)) {
       // keep pieces the client added since Karan's page loaded, unless Karan took them off himself
@@ -1009,12 +1012,12 @@ var MOD_SALE = (function () {
     if (pin != null) o.pin = sharePin_(pin);
     o.label = txt_(label, 60); o.prices = sharePrices_(o.ids || [], prices);
     P.setProperty('sale.share.' + String(sid).replace(/[^A-Za-z0-9]/g, ''), JSON.stringify(o));
-    return { sid: String(sid), n: (o.ids || []).length, ids: o.ids || [], pin: o.pin || '', partnerAsk: !!o.partnerAsk, partner: o.partner || null, browse: o.browseOn === true, byClient: o.byClient || [], list: shareList() };
+    return { sid: String(sid), n: (o.ids || []).length, ids: o.ids || [], pin: o.pin || '', partnerAsk: !!o.partnerAsk, partner: o.partner || null, browse: o.browseOn === true, every: o.allOn === true, byClient: o.byClient || [], list: shareList() };
   }
   function shareList() {
     if (!karan_()) throw new Error('Only Karan can see shared links.');
     return P.getKeys().filter(function (k) { return k.indexOf('sale.share.') === 0; }).map(function (k) {
-      var o = share_(k.slice(11)) || {}; return { sid: k.slice(11), label: o.label || '', n: (o.ids || []).length, priced: Object.keys(o.prices || {}).length, pin: o.pin || '', partner: o.partner ? o.partner.status : '', at: o.at || '' };
+      var o = share_(k.slice(11)) || {}; return { sid: k.slice(11), label: o.label || '', n: (o.ids || []).length, every: o.allOn === true, priced: Object.keys(o.prices || {}).length, pin: o.pin || '', partner: o.partner ? o.partner.status : '', at: o.at || '' };
     }).sort(function (a, b) { return a.at < b.at ? 1 : -1; }).slice(0, 50);
   }
   /* Admin (Karan): what each team member can open, plus the client lists, for "View as" testing. Read-only. */
@@ -1064,13 +1067,14 @@ var MOD_SALE = (function () {
   }
   function catalog(key, pass, mode) {
     var only = catAuth_(key, pass), sh = only ? share_(String(key).slice(2)) : null;
-    var all = !!(sh && mode === 'all' && sh.browseOn === true);   // client on a shared link browsing everything to add to their list
+    var every = !!(sh && sh.allOn === true), all = !every && !!(sh && mode === 'all' && sh.browseOn === true);   // client on a shared link browsing everything to add to their list
     var prices = catPrices_(), cp = sh && sh.prices ? sh.prices : {};
     var items = catData_().items.filter(function (o) { return only && only[o.i] || (all || !only) && o.v; }).map(function (o) {
       delete o.v;
       if (!prices) delete o.p;
       if (num_(cp[o.i]) > 0) o.p = Math.round(num_(cp[o.i]));   // custom price on this link
       if (all && only[o.i]) o.l = 1;
+      if (every) delete o.h;   // Unvault bag photos can show customer names: this link shows our own photos only
       return o;
     });
     var R = {}; try { R = rates_(); } catch (e) {}
@@ -1078,21 +1082,35 @@ var MOD_SALE = (function () {
     var out = { items: items, prices: prices, pass: pin && given === pin ? passMake_(String(key), pin) : null, rates: R, today: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), wa: '12127544966' };
     if (sh) {
       if (sh.prices && Object.keys(sh.prices).length) out.prices = true; out.shared = 1;
-      out.partner = sh.partner ? sh.partner.status : ''; out.partnerAsk = !!sh.partnerAsk && !sh.partner; out.browse = sh.browseOn === true; out.browseOk = 1; if (all) out.all = 1; out.label = sh.label || ''; out.asked = (sh.ids || []).length;
+      out.partner = sh.partner ? sh.partner.status : ''; out.partnerAsk = !!sh.partnerAsk && !sh.partner; out.browse = !every && sh.browseOn === true; out.browseOk = 1; if (all) out.all = 1; if (every) out.every = 1; out.label = sh.label || ''; out.asked = every ? 0 : (sh.ids || []).length;
     }
     return out;
   }
+  function every_(key) { key = String(key || ''); var o = /^s:/.test(key) ? share_(key.slice(2)) : null; return !!o && o.allOn === true; }
   function catSel_() { var m = {}; catData_().items.forEach(function (o) { if (o.v) m[o.i] = 1; }); return m; }
   function catPhotos(key, pass, ids) {
-    var only = catAuth_(key, pass);
+    var only = catAuth_(key, pass); if (every_(key)) return {};   // no Unvault photos on an all-pieces link
     var ph = catData_().ph, sel = only ? null : catSel_(); ids = (Array.isArray(ids) ? ids : []).slice(0, 120).map(String).filter(function (i) { return (only ? only[i] : sel[i]) && ph[i]; });
     var out = smalls_(ids);
     ids.forEach(function (i) { if (!out[i] && live_(ph[i])) out[i] = icon_(ph[i]); });
     return out;
   }
+  /** Karan only: every available piece (Master too), to pick from while he makes a client's custom list. Clients never get these three. */
+  function pickList() {
+    if (!karan_()) throw new Error('Only Karan can pick from Master.');
+    var R = {}; try { R = rates_(); } catch (e) {}
+    return { items: catData_().items.map(function (o) { delete o.v; return o; }), prices: true, rates: R, today: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), wa: '12127544966' };
+  }
+  function pickPhotos(ids) {
+    if (!karan_()) throw new Error('Only Karan can pick from Master.');
+    var ph = catData_().ph; ids = (Array.isArray(ids) ? ids : []).slice(0, 120).map(String).filter(function (i) { return ph[i]; });
+    var out = smalls_(ids); ids.forEach(function (i) { if (!out[i] && live_(ph[i])) out[i] = icon_(ph[i]); }); return out;
+  }
+  function pickBig(id) { if (!karan_()) throw new Error('Only Karan can pick from Master.'); id = String(id); if (!catData_().ph[id]) throw new Error('This piece is no longer available.'); return big_(id); }
   /** Large saved photo of one piece, for the piece view. */
   function catBig(key, pass, id) {
     var only = catAuth_(key, pass); id = String(id); if (only && !only[id]) throw new Error('This piece is not in your list.');
+    if (every_(key)) throw new Error('Photo on request.');
     if (!catData_().ph[id] || (!only && !catSel_()[id])) throw new Error('This piece is no longer available.');
     return big_(id);
   }
@@ -1278,13 +1296,13 @@ var MOD_SALE = (function () {
 
   return { boot: boot, rates: rates, item: item, photoUrls: photoUrls, photoMids: photoMids, photoStatus: photoStatus, photoTodo: photoTodo, photoPull: photoPull, photoKeep: photoKeep, photoLinks: photoLinks, addHidden: addHidden, release: release, memoCheck: memoCheck, memoUndo: memoUndo, uploadifyRead: uploadifyRead, catBig: catBig, importGmail: importGmail, importCsv: importCsv, pick: pick, pickMany: pickMany, save: save, addPhotos: addPhotos, describe: describe,
            post: post, sold: sold, undo: undo, decide: decide, photo: photo, removePhoto: removePhoto, clearPhotos: clearPhotos, startVideo: startVideo, videoChunk: videoChunk, video: video, setDealers: setDealers, sendEmail: sendEmail, testEmail: testEmail,
-           catalog: catalog, catPhotos: catPhotos, catShot: catShot, catRequestPhotos: catRequestPhotos, catOrder: catOrder, orderDone: orderDone, catPartnerRequest: catPartnerRequest, catListAdd: catListAdd, shareCosts: shareCosts, photoDone: photoDone, setPath: setPath, setPathMany: setPathMany, catalogInfo: catalogInfo, catalogSet: catalogSet, shareCreate: shareCreate, shareList: shareList, shareDelete: shareDelete, shareGet: shareGet, shareUpdate: shareUpdate, adminInfo: adminInfo,
+           catalog: catalog, catPhotos: catPhotos, catShot: catShot, catRequestPhotos: catRequestPhotos, catOrder: catOrder, orderDone: orderDone, catPartnerRequest: catPartnerRequest, catListAdd: catListAdd, shareCosts: shareCosts, photoDone: photoDone, setPath: setPath, setPathMany: setPathMany, catalogInfo: catalogInfo, catalogSet: catalogSet, shareCreate: shareCreate, shareList: shareList, shareDelete: shareDelete, shareGet: shareGet, shareUpdate: shareUpdate, pickList: pickList, pickPhotos: pickPhotos, pickBig: pickBig, adminInfo: adminInfo,
            _auto: function () { JR__name = 'Karan'; return sendEmail(true); }, _ss: ss_ };
 })();
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file at the BOTTOM. ---- */
 var JR_SALE_MOD_ = { who: ['Karan', 'Leo'],
-  pub: ['boot', 'rates', 'item', 'photoUrls', 'photoMids', 'photoStatus', 'photoTodo', 'photoPull', 'photoKeep', 'photoLinks', 'addHidden', 'release', 'memoCheck', 'memoUndo', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'removePhoto', 'clearPhotos', 'photoDone', 'orderDone', 'setPath', 'setPathMany', 'startVideo', 'videoChunk', 'video', 'setDealers', 'sendEmail', 'testEmail', 'catalogInfo', 'catalogSet', 'shareCreate', 'shareList', 'shareDelete', 'shareGet', 'shareUpdate', 'adminInfo', 'shareCosts'],
+  pub: ['boot', 'rates', 'item', 'photoUrls', 'photoMids', 'photoStatus', 'photoTodo', 'photoPull', 'photoKeep', 'photoLinks', 'addHidden', 'release', 'memoCheck', 'memoUndo', 'importGmail', 'importCsv', 'pick', 'pickMany', 'save', 'addPhotos', 'describe', 'post', 'sold', 'undo', 'decide', 'photo', 'removePhoto', 'clearPhotos', 'photoDone', 'orderDone', 'setPath', 'setPathMany', 'startVideo', 'videoChunk', 'video', 'setDealers', 'sendEmail', 'testEmail', 'catalogInfo', 'catalogSet', 'shareCreate', 'shareList', 'shareDelete', 'shareGet', 'shareUpdate', 'pickList', 'pickPhotos', 'pickBig', 'adminInfo', 'shareCosts'],
   open: ['catalog', 'catPhotos', 'catBig', 'catShot', 'catRequestPhotos', 'catOrder', 'catPartnerRequest', 'catListAdd'] };   // client catalog: no sign-in, checked against the private link key instead
 JR_MODS.sale = JR_SALE_MOD_;
 var JR_route_before_sale_ = JR_route_;
