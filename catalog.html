@@ -151,7 +151,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   <label for="ksel" class="hide">Client list</label>
   <select id="ksel"><option value="">— none (normal catalog) —</option></select>
   <button type="button" id="knew">＋ New</button>
-  <span id="knewbox" class="hide"><label for="kname" class="hide">Client name</label><input id="kname" maxlength="60" placeholder="Client name"><label for="kwhat" class="hide">What they see</label><select id="kwhat"><option value="">Custom list</option><option value="all">All pieces</option></select><button type="button" id="kmake">Create</button><button type="button" id="kno">✕</button></span>
+  <span id="knewbox" class="hide"><label for="kname" class="hide">Client name</label><input id="kname" maxlength="60" placeholder="Client name"><label for="kwhat" class="hide">What they see</label><select id="kwhat"><option value="">Custom list</option><option value="all">All pieces</option><option value="allph">All pieces + Unvault photos</option></select><button type="button" id="kmake">Create</button><button type="button" id="kno">✕</button></span>
   <span id="kstat" class="kst" role="status"></span>
 </div>
 <div class="wrap">
@@ -205,7 +205,8 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
         <label style="display:flex;gap:8px;align-items:center"><input type="radio" name="sev" id="severy"> All available pieces</label>
         <label style="display:flex;gap:8px;align-items:center"><input type="radio" name="sev" id="scustom"> Custom list: only the pieces I pick</label>
       </div>
-      <p class="fine hide" id="sevnote" style="margin:0">Everything for sale, kept up to date. Unvault photos show as “Photo on request”.</p>
+      <p class="fine hide" id="sevnote" style="margin:0">Everything for sale, kept up to date.</p>
+      <label id="sevphl" style="display:none;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="sevph"> Show Unvault photos (some may show customer names)</label>
       <label id="sbrowsel" style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="sbrowse"> Client can browse the client site and add to this list</label>
       <label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="spask"> Show “Become a partner” button on this link</label>
       <div id="spstat" class="fine"></div>
@@ -639,7 +640,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   function shareText(url, label, pin) { return 'Worth and Weight by Jupiter Rain – pieces selected for you' + (label ? ' (' + label + ')' : '') + ':\n' + url + (pin ? '\nPIN: ' + pin : '') + '\n\nTrade only. Subject to prior sale.'; }
   function drawShares(list) {
     $('srows').innerHTML = (list || []).length ? list.map(function (x) {
-      return '<div><span>' + esc(x.label || 'No name') + ' · ' + (x.every ? 'all available pieces' : x.n + ' piece' + (x.n === 1 ? '' : 's')) + (x.priced ? ' · ' + x.priced + ' custom price' + (x.priced === 1 ? '' : 's') : '') + (x.pin ? ' · PIN ' + esc(x.pin) : '') + (x.partner === 'requested' ? ' · 🤝 partner request' : x.partner === 'approved' ? ' · Partner ✓' : '') + ' · ' + esc(x.at) + '</span><span><button type="button" data-sedit="' + esc(x.sid) + '">Edit</button> <button type="button" data-scopy="' + esc(x.sid) + '">Copy</button> <button type="button" data-sdel="' + esc(x.sid) + '">Remove</button></span></div>';
+      return '<div><span>' + esc(x.label || 'No name') + ' · ' + (x.every ? 'all available pieces' + (x.everyPh ? ' + Unvault photos' : '') : x.n + ' piece' + (x.n === 1 ? '' : 's')) + (x.priced ? ' · ' + x.priced + ' custom price' + (x.priced === 1 ? '' : 's') : '') + (x.pin ? ' · PIN ' + esc(x.pin) : '') + (x.partner === 'requested' ? ' · 🤝 partner request' : x.partner === 'approved' ? ' · Partner ✓' : '') + ' · ' + esc(x.at) + '</span><span><button type="button" data-sedit="' + esc(x.sid) + '">Edit</button> <button type="button" data-scopy="' + esc(x.sid) + '">Copy</button> <button type="button" data-sdel="' + esc(x.sid) + '">Remove</button></span></div>';
     }).join('') : 'None yet.';
   }
   var SEDIT = null, SIDS = [];   // the link being edited (or null for a new one) and its pieces
@@ -658,11 +659,11 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   }
   function readPrices() { var o = {}; [].forEach.call(document.querySelectorAll('[data-sp]'), function (x) { var v = Math.round(Number(x.value)); if (v > 0) o[x.dataset.sp] = v; }); return o; }
   var SAPPROVE = false, SREMOVED = [];
-  function everyNote() { var ev = $('severy').checked; $('sevnote').classList.toggle('hide', !ev); $('sbrowsel').style.display = ev ? 'none' : 'flex'; $('sitems').classList.toggle('hide', ev && !SIDS.length); if (SEDIT && $('severy').checked) $('scount').textContent = 'The person sees every available piece.'; else $('scount').textContent = SIDS.length + ' piece' + (SIDS.length === 1 ? '' : 's') + '. The person sees only these.'; }
+  function everyNote() { var ev = $('severy').checked; $('sevnote').classList.toggle('hide', !ev); $('sbrowsel').style.display = ev ? 'none' : 'flex'; $('sevphl').style.display = ev ? 'flex' : 'none'; $('sitems').classList.toggle('hide', ev && !SIDS.length); if (SEDIT && $('severy').checked) $('scount').textContent = 'The person sees every available piece.'; else $('scount').textContent = SIDS.length + ' piece' + (SIDS.length === 1 ? '' : 's') + '. The person sees only these.'; }
   $('severy').onchange = $('scustom').onchange = everyNote;
   function drawPartner(g) {
     $('spartner').classList.toggle('hide', !SEDIT); $('scostbox').classList.toggle('hide', !SEDIT);
-    $('spask').checked = !!(g && g.partnerAsk); $('sbrowse').checked = !!(g && g.browse === true); $('severy').checked = !!(g && g.every === true); $('scustom').checked = !$('severy').checked; everyNote(); SAPPROVE = false;
+    $('spask').checked = !!(g && g.partnerAsk); $('sbrowse').checked = !!(g && g.browse === true); $('severy').checked = !!(g && g.every === true); $('sevph').checked = !!(g && g.everyPh === true); $('scustom').checked = !$('severy').checked; everyNote(); SAPPROVE = false;
     var pt = g && g.partner;
     $('spstat').innerHTML = !pt ? 'No partner request yet.' : pt.status === 'approved' ? '<b>Partner ✓</b> – ' + esc(pt.who) + ' · ' + esc(pt.contact) + (pt.approvedAt ? ' · since ' + esc(pt.approvedAt) : '') :
       '<b>🤝 Partner request</b> from ' + esc(pt.who) + ' · ' + esc(pt.contact) + ' · ' + esc(pt.at) + (pt.note ? ' · “' + esc(pt.note) + '”' : '') + ' <button type="button" id="spapprove" style="font:inherit;font-size:12px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer">Approve as partner</button>';
@@ -712,7 +713,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     if (!SIDS.length && !(SEDIT && $('severy').checked)) { $('smsg').textContent = 'Add at least one piece.'; return; }
     if (pin && (pin.length < 4 || pin.length > 8)) { $('smsg').textContent = 'Use a PIN of 4 to 8 digits.'; return; }
     $('sgo').disabled = true; $('smsg').textContent = SEDIT ? 'Saving…' : 'Making the link…';
-    var call = SEDIT ? rpcT('shareUpdate', [SEDIT, label, prices, SIDS, pin || null, { partnerAsk: $('spask').checked, browse: $('sbrowse').checked, every: $('severy').checked, approve: SAPPROVE, removed: SREMOVED }]) : rpcT('shareCreate', [SIDS, label, prices]);
+    var call = SEDIT ? rpcT('shareUpdate', [SEDIT, label, prices, SIDS, pin || null, { partnerAsk: $('spask').checked, browse: $('sbrowse').checked, every: $('severy').checked, everyPh: $('sevph').checked, approve: SAPPROVE, removed: SREMOVED }]) : rpcT('shareCreate', [SIDS, label, prices]);
     call.then(function (r) {
       var fresh = !SEDIT;
       SEDIT = r.sid; $('sgo').textContent = 'Save changes'; $('sgo').disabled = false; $('sdt').textContent = 'Edit shared link';
@@ -766,8 +767,8 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     var name = $('kname').value.trim(); if (!name) { $('kname').focus(); return; }
     var start = ACT ? [] : Object.keys(REQ);   // pieces already ticked go into the new list
     $('kmake').disabled = true; kstat('Creating…');
-    var every = $('kwhat').value === 'all';
-    rpcT('shareCreate', [start, name, {}]).then(function (r) { return every ? rpcT('shareUpdate', [r.sid, name, {}, start, null, { every: true }]) : r; }).then(function (r) {
+    var every = !!$('kwhat').value, evph = $('kwhat').value === 'allph';
+    rpcT('shareCreate', [start, name, {}]).then(function (r) { return every ? rpcT('shareUpdate', [r.sid, name, {}, start, null, { every: true, everyPh: evph }]) : r; }).then(function (r) {
       $('kwhat').value = '';
       $('kmake').disabled = false; $('knewbox').classList.add('hide'); $('knew').classList.remove('hide');
       if (!ACT) { REQ = {}; try { localStorage.setItem(RK, '{}'); } catch (e) {} }   // the ticked pieces moved into the client list

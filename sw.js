@@ -1,6 +1,6 @@
 /* Service worker: home-screen app, task alerts, and offline opening.
    Pages always come fresh from the network; the last copy is kept so the app still opens with no signal. */
-var CACHE = 'jr-pages-v10';   // v10: all pieces or custom list per client. v9: only the app's own pages are kept, client catalog page included (never its pieces); alerts only for the person signed in. v8: Gem Weight entries saved by SKU.
+var CACHE = 'jr-pages-v11';   // v11: Unvault photos on or off per all-pieces link. v10: all pieces or custom list per client. v9: only the app's own pages are kept, client catalog page included (never its pieces); alerts only for the person signed in. v8: Gem Weight entries saved by SKU.
 /* Page files only. What is in them (tasks, pieces, prices) comes from the server after sign-in and is never kept here.
    catalog.html and client.html open with no signal but show "needs a connection": their pieces are private and need a fresh yes from the server.
    On hold or retired, so not kept: finder.html, calls.html. */

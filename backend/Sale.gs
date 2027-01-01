@@ -992,7 +992,7 @@ var MOD_SALE = (function () {
   function shareGet(sid) {
     if (!karan_()) throw new Error('Only Karan can edit shared links.');
     var o = share_(sid); if (!o) throw new Error('That link was removed.');
-    return { sid: String(sid), ids: o.ids || [], label: o.label || '', prices: o.prices || {}, pin: o.pin || '', partnerAsk: !!o.partnerAsk, partner: o.partner || null, browse: o.browseOn === true, every: o.allOn === true, byClient: o.byClient || [] };
+    return { sid: String(sid), ids: o.ids || [], label: o.label || '', prices: o.prices || {}, pin: o.pin || '', partnerAsk: !!o.partnerAsk, partner: o.partner || null, browse: o.browseOn === true, every: o.allOn === true, everyPh: o.allPh === true, byClient: o.byClient || [] };
   }
   /** Edit a link: name, prices, which pieces (add or remove), PIN. The link itself stays the same. */
   function shareUpdate(sid, label, prices, ids, pin, opts) {
@@ -1001,7 +1001,7 @@ var MOD_SALE = (function () {
     opts = opts || {};
     if (opts.partnerAsk != null) o.partnerAsk = !!opts.partnerAsk;
     if (opts.browse != null) { o.browseOn = !!opts.browse; delete o.browse; }   // off unless Karan ticks it (old "browse" field ignored: it was on by default)
-    if (opts.every != null) o.allOn = opts.every === true;   // this link shows every available piece, kept up to date by itself
+    if (opts.everyPh != null) o.allPh = opts.everyPh === true; if (opts.every != null) o.allOn = opts.every === true;   // this link shows every available piece, kept up to date by itself
     if (opts.approve && o.partner) { o.partner.status = 'approved'; o.partner.approvedAt = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm'); }
     if (Array.isArray(ids)) {
       // keep pieces the client added since Karan's page loaded, unless Karan took them off himself
@@ -1012,12 +1012,12 @@ var MOD_SALE = (function () {
     if (pin != null) o.pin = sharePin_(pin);
     o.label = txt_(label, 60); o.prices = sharePrices_(o.ids || [], prices);
     P.setProperty('sale.share.' + String(sid).replace(/[^A-Za-z0-9]/g, ''), JSON.stringify(o));
-    return { sid: String(sid), n: (o.ids || []).length, ids: o.ids || [], pin: o.pin || '', partnerAsk: !!o.partnerAsk, partner: o.partner || null, browse: o.browseOn === true, every: o.allOn === true, byClient: o.byClient || [], list: shareList() };
+    return { sid: String(sid), n: (o.ids || []).length, ids: o.ids || [], pin: o.pin || '', partnerAsk: !!o.partnerAsk, partner: o.partner || null, browse: o.browseOn === true, every: o.allOn === true, everyPh: o.allPh === true, byClient: o.byClient || [], list: shareList() };
   }
   function shareList() {
     if (!karan_()) throw new Error('Only Karan can see shared links.');
     return P.getKeys().filter(function (k) { return k.indexOf('sale.share.') === 0; }).map(function (k) {
-      var o = share_(k.slice(11)) || {}; return { sid: k.slice(11), label: o.label || '', n: (o.ids || []).length, every: o.allOn === true, priced: Object.keys(o.prices || {}).length, pin: o.pin || '', partner: o.partner ? o.partner.status : '', at: o.at || '' };
+      var o = share_(k.slice(11)) || {}; return { sid: k.slice(11), label: o.label || '', n: (o.ids || []).length, every: o.allOn === true, everyPh: o.allPh === true, priced: Object.keys(o.prices || {}).length, pin: o.pin || '', partner: o.partner ? o.partner.status : '', at: o.at || '' };
     }).sort(function (a, b) { return a.at < b.at ? 1 : -1; }).slice(0, 50);
   }
   /* Admin (Karan): what each team member can open, plus the client lists, for "View as" testing. Read-only. */
@@ -1074,7 +1074,7 @@ var MOD_SALE = (function () {
       if (!prices) delete o.p;
       if (num_(cp[o.i]) > 0) o.p = Math.round(num_(cp[o.i]));   // custom price on this link
       if (all && only[o.i]) o.l = 1;
-      if (every) delete o.h;   // Unvault bag photos can show customer names: this link shows our own photos only
+      if (every && sh.allPh !== true) delete o.h;   // Unvault bag photos can show customer names: hidden unless Karan turned them on for this link
       return o;
     });
     var R = {}; try { R = rates_(); } catch (e) {}
@@ -1086,10 +1086,10 @@ var MOD_SALE = (function () {
     }
     return out;
   }
-  function every_(key) { key = String(key || ''); var o = /^s:/.test(key) ? share_(key.slice(2)) : null; return !!o && o.allOn === true; }
+  function noPh_(key) { key = String(key || ''); var o = /^s:/.test(key) ? share_(key.slice(2)) : null; return !!o && o.allOn === true && o.allPh !== true; }
   function catSel_() { var m = {}; catData_().items.forEach(function (o) { if (o.v) m[o.i] = 1; }); return m; }
   function catPhotos(key, pass, ids) {
-    var only = catAuth_(key, pass); if (every_(key)) return {};   // no Unvault photos on an all-pieces link
+    var only = catAuth_(key, pass); if (noPh_(key)) return {};   // all-pieces link without Unvault photos
     var ph = catData_().ph, sel = only ? null : catSel_(); ids = (Array.isArray(ids) ? ids : []).slice(0, 120).map(String).filter(function (i) { return (only ? only[i] : sel[i]) && ph[i]; });
     var out = smalls_(ids);
     ids.forEach(function (i) { if (!out[i] && live_(ph[i])) out[i] = icon_(ph[i]); });
@@ -1110,7 +1110,7 @@ var MOD_SALE = (function () {
   /** Large saved photo of one piece, for the piece view. */
   function catBig(key, pass, id) {
     var only = catAuth_(key, pass); id = String(id); if (only && !only[id]) throw new Error('This piece is not in your list.');
-    if (every_(key)) throw new Error('Photo on request.');
+    if (noPh_(key)) throw new Error('Photo on request.');
     if (!catData_().ph[id] || (!only && !catSel_()[id])) throw new Error('This piece is no longer available.');
     return big_(id);
   }
