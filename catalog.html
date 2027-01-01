@@ -502,7 +502,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
     else if (F.sort === 'hi') out.sort(function (a, b) { return (b.p || 0) - (a.p || 0); });
     else if (F.sort === 'gold') out.sort(function (a, b) { return (ratio(a) || 1e9) - (ratio(b) || 1e9); });
     else if (F.sort === 'wt') out.sort(function (a, b) { return (parseFloat(b.g) || 0) - (parseFloat(a.g) || 0); });
-    else out.sort(function (a, b) { return ((a.o || a.gl) ? 0 : 1) - ((b.o || b.gl) ? 0 : 1) || String(b.a).localeCompare(String(a.a)); });   // studio-photographed pieces first, then newest
+    else out.sort(function (a, b) { return String(b.a).localeCompare(String(a.a)); });   // newest day first; same day keeps the list's own order (last added first)
     return out;
   }
 
