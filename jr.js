@@ -21,12 +21,144 @@
     // { id: 'calls', label: 'Requests', href: 'calls.html' },   // retired (Karan, Dec 3): new requests live on his Tasks page; page + data kept
     { id: 'petty', label: 'Petty cash', href: 'petty.html', g: 'Money' }
   ];
-  var PENDING = ['jr_outbox', 'jr_outbox_failed', 'jr_bag_draft', 'jr_prescan_sess', 'jr_p2_draft', 'jr_gem_draft', 'jr_gem_saved', 'jr_gem_out'];   // unsaved work
-  /* Offline: read calls keep their last answer on this phone (cleared at sign-out) */
-  var READS = /^(boot|getAll|docs|uploadStatus|readNotes|yearRows|II_bootstrap|II_countList|BT_binContents|taskChats|meta|list)$/;
-  try { Object.keys(localStorage).forEach(function (k) { if (/^jr_rc_(reg|payroll)_/.test(k)) localStorage.removeItem(k); }); } catch (e) {}   // old Register/Payroll copies (those moved to the private app)
+  /* ================= who this page belongs to, and everything kept on the phone =================
+     A page belongs to the person who was signed in when it opened (ME) and never changes hands. If someone else signs in
+     on this phone in another tab, this page locks itself: it sends nothing, shows nothing and writes nothing. */
+  var PENDING = ['jr_outbox', 'jr_outbox_failed', 'jr_bag_draft', 'jr_prescan_sess', 'jr_p2_draft', 'jr_recheck', 'jr_gem_draft', 'jr_gem_saved', 'jr_gem_out', 'jr_ship_req'];   // unsaved work
+  function isDraft(k) { return PENDING.indexOf(k) >= 0 || /^iicount-/.test(k); }   // iicount-: a half-finished daily count (bins.html)
+  function isShared(k) { return !/^(jr_|iicount-)/.test(k) || /^jr_(look|auc_look)$/.test(k) || /^jr_q_/.test(k); }   // not tied to the signed-in person, or already filed under its owner
+  var NO = '~nobody', LS = null; try { LS = window.localStorage; } catch (e) {}
+  var SP = window.Storage && Storage.prototype, SET = SP && SP.setItem, DEL = SP && SP.removeItem;
+  function get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function rawSet(k, v) { try { v == null ? DEL.call(LS, k) : SET.call(LS, k, v); return true; } catch (e) { return false; } }
+  function keys() { try { return Object.keys(localStorage); } catch (e) { return []; } }
+  function rid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 9); }
+  function typed(msg, code) { var e = new Error(msg); e.code = code; return e; }
+
+  var ME = null, STALE = false;
+  function stored() { return { owner: get('jr_name') || '', token: get('jr_token') || '', gen: get('jr_gen') || '' }; }
+  function bind() { var s = stored(); ME = s.token ? s : null; }
+  function live() { if (!ME || STALE) return false; var s = stored(); return s.token === ME.token && s.owner === ME.owner && s.gen === ME.gen; }
+  /* Anything this page tries to keep for its person is refused once that person is no longer the one signed in. */
+  if (SET) {
+    SP.setItem = function (k, v) { if (this === LS && !isShared(String(k)) && !live()) { check(); throw typed('Not kept: this page is signed out.', 'SESSION'); } return SET.call(this, k, v); };
+    SP.removeItem = function (k) { if (this === LS && !isShared(String(k)) && !live()) { check(); return; } return DEL.call(this, k); };
+  }
+  function set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); return true; } catch (e) { return false; } }
+
+  /* ---- drafts put aside under their owner: jr_q_<person>_<key>, then jr_q_<person>_<key>~2, ~3 ... ---- */
+  function parse(v) { try { return JSON.parse(v); } catch (e) { return undefined; } }
+  function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function empty(k, v) {
+    if (v == null || v === '' || v === 'null') return true;
+    var o = parse(v); if (o === undefined) return false; if (o === null) return true;
+    if (Array.isArray(o)) return !o.length;
+    if (typeof o !== 'object') return false;
+    if (/^iicount-/.test(k)) return !Object.keys(o.ok || {}).length && !(o.extras || []).length;
+    if (k === 'jr_gem_draft') return !(o.rows || []).length && !o.ref;
+    if (Array.isArray(o.skus)) return !o.skus.length;
+    if (Array.isArray(o.scans)) return !o.scans.length;
+    return !Object.keys(o).length;
+  }
+  function union(a, b) { var seen = {}; a.forEach(function (x) { seen[JSON.stringify(x)] = 1; }); return b.filter(function (x) { return !seen[JSON.stringify(x)]; }).concat(a); }
+  /* Joins two copies of the same draft. Returns the joined text, or null when they are different pieces of work and both must stay. */
+  function merge(k, now, old) {
+    if (empty(k, now)) return old; if (empty(k, old) || now === old) return now;
+    var a = parse(now), b = parse(old); if (a === undefined || b === undefined) return null;
+    if (Array.isArray(a) && Array.isArray(b)) return JSON.stringify(union(a, b));
+    if (/^iicount-/.test(k)) return JSON.stringify({ ok: Object.assign({}, b.ok, a.ok), extras: union(a.extras || [], b.extras || []) });
+    if (k === 'jr_ship_req') return JSON.stringify(Object.assign({}, b, a));
+    if (k === 'jr_gem_out') {
+      var o = Object.assign({}, b);   // the same SKU saved twice by the same person: the later save is the one to send
+      Object.keys(a).forEach(function (s) { if (!has(b, s) || parseInt(String(a[s].nonce).slice(0, 8), 36) >= parseInt(String(b[s].nonce).slice(0, 8), 36)) o[s] = a[s]; });
+      return JSON.stringify(o);
+    }
+    var f = Array.isArray(a.skus) ? 'skus' : Array.isArray(a.scans) ? 'scans' : '';
+    if (f && Array.isArray(b[f]) && (!a.id || !b.id || a.id === b.id)) {
+      var m = Object.assign({}, b, a); m.id = a.id || b.id || ''; m[f] = b[f].concat(a[f].filter(function (x) { return b[f].indexOf(x) < 0; }));
+      if (a.kg || b.kg) m.kg = Object.assign({}, b.kg, a.kg);
+      return JSON.stringify(m);
+    }
+    return null;
+  }
+  function slots(owner, k) { var q = 'jr_q_' + owner + '_' + k, l = keys().filter(function (x) { return x === q || (x.indexOf(q + '~') === 0 && /^\d+$/.test(x.slice(q.length + 1))); }); return l.sort(function (a, b) { return (Number(a.split('~').pop()) || 1) - (Number(b.split('~').pop()) || 1); }); }
+  function putAside(owner, k, v) {
+    var q = 'jr_q_' + owner + '_' + k, l = slots(owner, k), i, m;
+    for (i = 0; i < l.length; i++) { m = merge(k, v, get(l[i])); if (m != null) return rawSet(l[i], m) && get(l[i]) === m; }
+    for (i = 1; get(i < 2 ? q : q + '~' + i) != null; i++) {}
+    q = i < 2 ? q : q + '~' + i; return rawSet(q, v) && get(q) === v;
+  }
+  function bringBack() {
+    if (!live()) return;
+    var me = ME.owner, pre = 'jr_q_' + me + '_', ks = PENDING.slice();
+    keys().forEach(function (x) { if (x.indexOf(pre + 'iicount-') === 0) { var k = x.slice(pre.length).replace(/~\d+$/, ''); if (ks.indexOf(k) < 0) ks.push(k); } });
+    ks.forEach(function (k) { slots(me, k).forEach(function (q) {
+      var m = merge(k, get(k), get(q)); if (m == null) return;   // different work is open now: this one waits its turn
+      if (set(k, m) && get(k) === m) rawSet(q, null);
+    }); });
+  }
+  function freeSpace() { keys().forEach(function (k) { if (/^jr_(rc2?|bin|nsph)_/.test(k)) rawSet(k, null); }); }   // only copies of what the server has
+
+  /* ---- a list of saves not yet on the server: one entry on the phone per save, filed under its owner ----
+     Separate entries mean two tabs can add and remove at the same moment without undoing each other. */
+  function JR_ops(ns) {
+    var pre = function (o) { return 'jr_q_' + o + '_' + ns + '_'; }, n = 0;
+    function read(k) { var o = parse(get(k)); if (o && typeof o === 'object') { o._key = k; return o; } return null; }
+    var by = function (a, b) { return (a.t - b.t) || ((a.n || 0) - (b.n || 0)) || (a.id < b.id ? -1 : 1); };
+    var self = {
+      all: function (owner) { var p = pre(owner || (ME && ME.owner) || NO); return keys().filter(function (k) { return k.indexOf(p) === 0; }).map(read).filter(Boolean).sort(by); },
+      others: function () { var r = new RegExp('^jr_q_(.+)_' + ns + '_[^_]+$'), me = ME && ME.owner; return keys().map(function (k) { var m = r.exec(k); if (!m || m[1] === me) return null; var o = read(k); if (o) o.owner = m[1]; return o; }).filter(Boolean); },
+      /* false = this phone could not keep it, so it must not be shown as saved */
+      add: function (o) {
+        if (!live()) return null;
+        o = Object.assign({ id: rid(), t: Date.now(), n: ++n }, o); var v = JSON.stringify(o), k = pre(ME.owner) + o.id;
+        if (!rawSet(k, v) || get(k) !== v) { rawSet(k, null); freeSpace(); if (!rawSet(k, v) || get(k) !== v) { rawSet(k, null); return null; } }
+        return o;
+      },
+      put: function (o) { var k = pre(ME ? ME.owner : NO) + o.id; if (!live() || get(k) == null) return false; var c = Object.assign({}, o); delete c._key; return rawSet(k, JSON.stringify(c)); },
+      get: function (id) { return read(pre(ME ? ME.owner : NO) + id); },
+      drop: function (id) { if (ME) rawSet(pre(ME.owner) + id, null); }   // ME, not live(): an answer already in hand may still clear its own entry
+    };
+    return self;
+  }
+
+  /* One tab at a time. The browser's own lock where there is one; else a 30-second lease in the phone's database, renewed while working. */
+  function lease(name) {
+    return new Promise(function (ok, no) { var r = indexedDB.open('jr-lease', 1); r.onupgradeneeded = function () { r.result.createObjectStore('l', { keyPath: 'n' }); }; r.onsuccess = function () { ok(r.result); }; r.onerror = function () { no(r.error); }; }).then(function (db) {
+      var tab = rid();
+      function tx(fn) { return new Promise(function (ok, no) { var t = db.transaction('l', 'readwrite'), s = t.objectStore('l'), q = s.get(name), out; q.onsuccess = function () { out = fn(s, q.result); }; t.oncomplete = function () { ok(out); }; t.onerror = function () { no(t.error); }; }); }
+      return { take: function () { return tx(function (s, x) { if (x && x.tab !== tab && x.until > Date.now()) return false; s.put({ n: name, tab: tab, until: Date.now() + 30000 }); return true; }); },
+        free: function () { return tx(function (s, x) { if (x && x.tab === tab) s.delete(name); }).then(function () { db.close(); }, function () { db.close(); }); }, close: function () { db.close(); } };
+    });
+  }
+  function lock(name, fn, now) {   // now: don't wait; resolves to undefined when another tab has it
+    name = 'jr-' + name;
+    if (navigator.locks && navigator.locks.request) return navigator.locks.request(name, now ? { ifAvailable: true } : {}, function (l) { return l ? fn() : undefined; });
+    if (!window.indexedDB) return Promise.resolve().then(fn);
+    return lease(name).then(function (L) {
+      return (function go() { return L.take().then(function (got) {
+        if (!got) { if (now) { L.close(); return undefined; } return new Promise(function (r) { setTimeout(r, 700); }).then(go); }
+        var beat = setInterval(function () { L.take().catch(function () {}); }, 8000), end = function () { clearInterval(beat); return L.free(); };
+        return Promise.resolve().then(fn).then(function (v) { return end().then(function () { return v; }); }, function (e) { return end().then(function () { throw e; }); });
+      }); })();
+    });
+  }
+
+  /* ---- offline copies: reads only, one per person + module + action + the full request ---- */
+  var READS = /^(boot|getAll|docs|yearRows|II_bootstrap|II_countList|BT_binContents|taskChats|meta|list)$/;   // readNotes and uploadStatus were here: they are uploads, and an old answer could make a new upload look done
+  var CACHE_DAYS = 14;
+  keys().forEach(function (k) { if (/^jr_rc_/.test(k)) rawSet(k, null); });   // old copies: their keys were cut short, so two requests could share one
   try { sessionStorage.removeItem('jr_regu'); } catch (e) {}
-  function cacheKey(mod, fn, args) { return 'jr_rc_' + mod + '_' + fn + '_' + JSON.stringify(args || []).slice(0, 200); }
+  function hash(s) { var a = 0xdeadbeef, b = 0x41c6ce57; for (var i = 0, c; i < s.length; i++) { c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } a = Math.imul(a ^ a >>> 16, 2246822507) ^ Math.imul(b ^ b >>> 13, 3266489909); b = Math.imul(b ^ b >>> 16, 2246822507) ^ Math.imul(a ^ a >>> 13, 3266489909); return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36); }
+  function argText(args) { var t = ME && ME.token; return JSON.stringify((args || []).map(function (x) { return t && x === t ? '<signed in>' : x; })); }
+  function cacheKey(mod, fn, a) { return 'jr_rc2_' + ME.owner + '_' + mod + '_' + fn + '_' + a.length + '_' + hash(a); }
+  function cacheRead(mod, fn, args) {
+    if (!READS.test(fn) || !live()) return null;
+    var a = argText(args), c = parse(get(cacheKey(mod, fn, a)) || 'null');
+    return c && c.v === 2 && c.o === ME.owner && c.m === mod && c.f === fn && c.a === a && Date.now() - c.t < CACHE_DAYS * 864e5 && c.r !== undefined ? c : null;   // the full request is compared, not just its short key
+  }
+  function cacheWrite(mod, fn, args, r) { if (READS.test(fn) && live() && r !== undefined) { var a = argText(args); set(cacheKey(mod, fn, a), JSON.stringify({ v: 2, o: ME.owner, m: mod, f: fn, a: a, t: Date.now(), r: r })); } }
+
   function offlineBar(on) {
     try {
       var b = document.getElementById('jr-offline');
@@ -41,51 +173,160 @@
   window.addEventListener('online', function () { offlineBar(false); });
   window.addEventListener('offline', function () { offlineBar(true); });
   if (navigator.onLine === false) setTimeout(function () { offlineBar(true); }, 0);
-  function get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-  function set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} }
+
+  /* ---- the page's person is no longer signed in here ---- */
+  function check() { if (ME && !STALE && !live()) goStale(); return !STALE; }
+  function goStale() {
+    STALE = true; var was = ME.owner;
+    var cover = function () {
+      if (document.getElementById('jr-stale')) return;
+      var st = document.createElement('style'); st.textContent = 'body>*:not(#jr-stale){display:none!important}'; document.head.appendChild(st);   // the last person's data is out of sight at once
+      var d = document.createElement('div'); d.id = 'jr-stale'; d.setAttribute('role', 'alert');
+      d.style.cssText = 'max-width:420px;margin:18vh auto 0;padding:24px 20px;text-align:center;font:16px/1.5 system-ui,-apple-system,sans-serif;color:#1C2420';
+      var p = document.createElement('p'), n = get('jr_name'), b = document.createElement('a');
+      p.textContent = n && n !== was ? 'This page was open for ' + was + '. ' + n + ' is signed in on this device now.' : n ? 'You signed in again in another tab.' : was + ' signed out on this device.';
+      b.href = 'index.html'; b.textContent = 'Continue'; b.style.cssText = 'display:inline-block;margin-top:12px;padding:12px 22px;border-radius:8px;background:#1F3D33;color:#fff;text-decoration:none;font-weight:600';
+      d.appendChild(p); d.appendChild(b); document.body.appendChild(d); document.title = 'JR Team';
+    };
+    if (document.body) cover(); else document.addEventListener('DOMContentLoaded', cover);
+    try { window.dispatchEvent(new Event('jr-stale')); } catch (e) {}
+  }
+  var BC = null; try { BC = new BroadcastChannel('jr-session'); BC.onmessage = check; } catch (e) {}
+  function tell() { try { BC && BC.postMessage(1); } catch (e) {} }
+  window.addEventListener('storage', function (e) { if (!e.key || /^jr_(token|name|gen)$/.test(e.key)) check(); });
+  window.addEventListener('pageshow', check); window.addEventListener('focus', check);
+  document.addEventListener('visibilitychange', check);
+
+  /* ---- alerts: which person this device may show private alerts for (sw.js reads it) ---- */
+  function alertOwner(who, sub) {
+    try { if (!window.caches) return Promise.resolve(); return caches.open('jr-state').then(function (c) { return c.put('/jr-alert-owner', new Response(JSON.stringify({ who: who || null, sub: sub || null }))); }).catch(function () {}); } catch (e) { return Promise.resolve(); }
+  }
+  function within(ms, p) { return Promise.race([Promise.resolve(p).catch(function () {}), new Promise(function (r) { setTimeout(r, ms); })]); }
+  /* Takes this device (only this one) off the person's alerts. Anything that can't be told to the server now is kept in jr_q__unsub and told later;
+     the alert address itself is the proof, so no sign-in is stored for it. */
+  function dropAlerts(who, token) {
+    alertOwner(null, null);
+    if (!('serviceWorker' in navigator) || !navigator.serviceWorker.getRegistration) return Promise.resolve();
+    return navigator.serviceWorker.getRegistration().then(function (reg) {
+      if (!reg) return;
+      if (reg.getNotifications) reg.getNotifications().then(function (l) { l.forEach(function (n) { n.close(); }); }).catch(function () {});
+      return reg.pushManager && reg.pushManager.getSubscription().then(function (sub) {
+        if (!sub) return;
+        var l = parse(get('jr_q__unsub') || '[]') || []; l.push({ ep: sub.endpoint, who: who }); rawSet('jr_q__unsub', JSON.stringify(l));
+        return Promise.all([sub.unsubscribe().catch(function () {}), forgetAlerts(token)]);
+      });
+    }).catch(function () {});
+  }
+  function forgetAlerts(token) {
+    var l = parse(get('jr_q__unsub') || '[]') || [];
+    return Promise.all(l.map(function (x) {
+      return post({ m: 'push', f: 'forget', a: [x.ep, x.who], t: '' }).catch(function (e) { if (!token || e.code === 'NET') throw e; return post({ m: 'push', f: 'unsubscribe', a: [x.ep], t: token }); })   // second try: a server without "forget" yet
+        .then(function () { rawSet('jr_q__unsub', JSON.stringify((parse(get('jr_q__unsub') || '[]') || []).filter(function (y) { return y.ep !== x.ep || y.who !== x.who; }))); }, function () {});
+    }));
+  }
+
+  /* ---- server calls ---- */
+  /* Every way the server has of saying "not signed in", old and new, ends up as one error with code 'AUTH'. */
+  var AUTH = /^(Error: )?AUTH$|SESSION_EXPIRED|PIN: Please sign in/;
+  function authFail(j) {
+    if (!j || typeof j !== 'object') return false;
+    if (j.__auth === true || (!j.ok && AUTH.test(String(j.e || j.error || '')))) return true;
+    var r = j.r; return !!(r && typeof r === 'object' && (r.__auth === true || r.signedOut === true || (typeof r.error === 'string' && AUTH.test(r.error))));
+  }
+  function post(q) {
+    return fetch(API, { method: 'POST', body: JSON.stringify(q), redirect: 'follow', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' } }).then(function (r) {
+      if (!r.ok) throw typed('Server error (' + r.status + '). Try again.', 'NET');
+      return r.json().catch(function () { throw typed('Server error (unreadable answer). Try again.', 'NET'); });
+    }, function () { throw typed('No connection. Check your internet and try again.', 'OFF'); }).then(function (j) {
+      if (authFail(j)) throw typed('Please sign in again.', 'AUTH');
+      if (!j || typeof j !== 'object' || j.ok !== true) { if (j && typeof j === 'object' && j.ok && !j.e) return j.r; throw typed((j && j.e) || 'Something went wrong.', 'APP'); }
+      return j.r;
+    }).catch(function (e) { if (e.code === 'OFF') { e.off = true; e.code = 'NET'; } throw e; });
+  }
+  var GONE = 'This page is signed out. Sign in again.';
 
   var JR = window.JR = {
-    token: function () { return get('jr_token'); },
-    name: function () { return get('jr_name'); },
-    /* Remove everything private this phone keeps for the signed-in person. Work not yet saved
-       (Auction outbox, Melt drafts) is kept but tagged with its owner, so the next person never sees it. */
+    token: function () { return live() ? ME.token : ''; },
+    name: function () { return ME && !STALE ? ME.owner : ''; },
+    live: live, lock: lock, ops: JR_ops, freeSpace: freeSpace, newId: rid,
+    /* Called by the Tasks page after the PIN was accepted. */
+    startSession: function (name, token) {
+      var was = get('jr_name') || '';
+      if (was && was !== name) aside(was);                  // someone else was still signed in here: file their work under their name first
+      else if (!was) aside('');
+      rawSet('jr_name', name); rawSet('jr_gen', rid()); rawSet('jr_token', token); STALE = false; bind(); tell();
+      bringBack(); alertOwner(name, get('jr_push_on') === name ? name : null);
+    },
+    /* Remove everything private this phone keeps for the signed-in person. Work not yet saved is kept under its owner's name,
+       so the next person never sees it and it comes back when its owner does. */
     clearLocal: function () {
-      var owner = get('jr_name') || '';
-      try {
-        Object.keys(localStorage).forEach(function (k) {
-          if (!/^jr_/.test(k) || /^jr_(look|auc_look)$/.test(k) || /^jr_q_/.test(k)) return;
-          if (PENDING.indexOf(k) >= 0) { var v = get(k); if (v && v !== '[]' && v !== 'null' && owner) set('jr_q_' + owner + '_' + k, v); }
-          set(k, null);
-        });
-      } catch (e) {}
+      if (ME ? !live() : get('jr_token')) return;           // someone else is signed in now: nothing here is this page's to clear
+      aside(get('jr_name') || ''); ME = null; tell();
       try { sessionStorage.clear(); } catch (e) {}
       try { if (window.caches) caches.delete('jr-ph'); } catch (e) {}   // small W&W photos kept by sale.html
     },
-    signOut: function () {
+    signOut: function () {                                  // at once, without waiting for the server
+      if (STALE) return;
+      var who = ME && ME.owner, tok = ME && ME.token;
+      if (ME && !live()) { check(); return; }
+      if (who) dropAlerts(who, tok);
       JR.clearLocal();
       if (MOD !== 'tasks') location.replace('index.html'); else location.reload();
     },
-    rpc: function (mod, fn, args) {
-      var body = JSON.stringify({ m: mod, f: fn, a: args || [], t: JR.token() || '' });
-      return fetch(API, {
-        method: 'POST', body: body, redirect: 'follow', credentials: 'omit',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' }
-      }).then(function (r) {
-        if (!r.ok) throw new Error('Server error (' + r.status + '). Try again.');
-        return r.json();
-      }, function () {
-        var c = READS.test(fn) ? get(cacheKey(mod, fn, args)) : null;   // no signal: show the last copy we have
-        if (c) { offlineBar(true); try { var o = JSON.parse(c); o._offline = true; return { ok: true, r: o }; } catch (e) {} }
-        offlineBar(true);
-        throw new Error('No connection. Check your internet and try again.');
-      }).then(function (j) {
-        if (j.ok && !(j.r && j.r._offline)) { offlineBar(false); if (READS.test(fn)) set(cacheKey(mod, fn, args), JSON.stringify(j.r)); }
-        if (j.ok) return j.r;
-        if (j.e === 'AUTH' || /SESSION_EXPIRED|PIN: Please sign in/.test(j.e || '')) { JR.signOut(); throw new Error('Please sign in again.'); }
-        throw new Error(j.e || 'Something went wrong.');
+    /* The normal way out: finish saving, take this phone off the person's alerts while they are still signed in, then sign out. */
+    endSession: function (then) {
+      var who = ME && ME.owner, tok = ME && ME.token;
+      return within(21000, JR.pending ? JR.pending() : null)
+        .then(function () { if (who && live()) return within(5000, dropAlerts(who, tok)); })
+        .then(function () { if (tok && live()) return within(5000, post({ m: 'tasks', f: 'logout', a: [tok], t: tok })); })
+        .then(function () { if (then) then(); else JR.signOut(); });
+    },
+    dropAlerts: dropAlerts,
+    /* opts.op: this save's own number, so a server that knows it never does the same save twice */
+    rpc: function (mod, fn, args, opts) {
+      var login = mod === 'tasks' && (fn === 'login' || fn === 'logout'), me = ME;
+      if (!login && (STALE || (me && !live()))) { check(); return Promise.reject(typed(GONE, 'SESSION')); }
+      var q = { m: mod, f: fn, a: args || [], t: login && !live() ? '' : JR.token() }; if (opts && opts.op) q.op = opts.op;
+      return post(q).then(function (r) {
+        if (!login && (ME !== me || (me && !live()))) { check(); throw typed(GONE, 'SESSION'); }   // the answer belongs to someone who has left
+        offlineBar(false); if (me) cacheWrite(mod, fn, args, r);
+        return r;
+      }, function (e) {
+        if (!login && (ME !== me || (me && !live()))) { check(); throw typed(GONE, 'SESSION'); }
+        if (e.off) {                                        // no signal: show the last copy we have
+          offlineBar(true); var c = me && cacheRead(mod, fn, args);
+          if (c) { var o = c.r; try { if (o && typeof o === 'object') o._offline = true; } catch (x) {} return o; }
+        }
+        if (e.code === 'AUTH' && !login && me) {            // once per sign-in; the drafts are put aside, not lost
+          if (!me.over) { me.over = true; if (JR.onAuthLost) setTimeout(function () { if (ME === me) JR.onAuthLost(); }, 0); else setTimeout(JR.signOut, 0); }
+        }
+        throw e;
       });
+    },
+    /* Work on this phone that has no owner on file (from before owners were kept). Karan can download it from Admin. */
+    unowned: function () { return keys().filter(function (k) { return k.indexOf('jr_q_' + NO + '_') === 0; }).map(function (k) { return { key: k.slice(('jr_q_' + NO + '_').length), value: get(k) }; }); },
+    /* Everything of this person's that has not reached the server, as one file to keep or send. */
+    exportUnsent: function () {
+      if (!live()) return;
+      var pre = 'jr_q_' + ME.owner + '_', o = { person: ME.owner, at: new Date().toISOString(), unsent: {} };
+      keys().forEach(function (k) { if (k.indexOf(pre) === 0) o.unsent[k.slice(pre.length)] = get(k); else if (isDraft(k)) o.unsent[k] = get(k); });
+      if (ME.owner === 'Karan') o.noOwner = JR.unowned();
+      var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(o, null, 1)], { type: 'application/json' })); a.download = 'JR-unsent-' + ME.owner + '-' + new Date().toISOString().slice(0, 10) + '.json';
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 60000);
     }
   };
+  function aside(owner) {
+    var l = keys().filter(function (k) { return !isShared(k); });
+    l.forEach(function (k) { if (!isDraft(k)) rawSet(k, null); });      // copies and the sign-in first: that also makes room for the drafts
+    l.filter(isDraft).forEach(function (k) {
+      var v = get(k); if (empty(k, v)) { rawSet(k, null); return; }
+      if (putAside(owner || NO, k, v)) { rawSet(k, null); return; }
+      rawSet(k, null); if (!putAside(owner || NO, k, v)) { rawSet(k, v); try { console.warn('JR: could not put aside ' + k); } catch (e) {} }   // no room for two copies: free the first, then try again
+    });
+  }
+  bind(); bringBack();
+  if (ME) { alertOwner(ME.owner, get('jr_push_on') === ME.owner ? ME.owner : null); }
+  setTimeout(function () { forgetAlerts(ME && ME.token); }, 3000); window.addEventListener('online', function () { forgetAlerts(ME && ME.token); });
 
   JR.apps = APPS;   // the app list, for Karan's Admin page
 
@@ -104,7 +345,6 @@
           }
           JR.rpc(MOD, String(k), args).then(function (r) {
             if (h.ok) h.ok(r, h.uo);
-            if (MOD === 'tasks' && k === 'login' && r && r.token) { set('jr_name', r.name); }
           }, function (e) { if (h.fail) h.fail(e, h.uo); });
         };
       }
@@ -114,17 +354,11 @@
   window.google.script = window.google.script || {};
   Object.defineProperty(window.google.script, 'run', { get: function () { return runner({}); }, configurable: true });
 
-  /* bring back this person's own unsaved work that was put aside at sign-out */
-  (function () {
-    var me = get('jr_name'); if (!me || !get('jr_token')) return;
-    PENDING.forEach(function (k) { var q = 'jr_q_' + me + '_' + k, v = get(q); if (v && !get(k)) set(k, v); if (v) set(q, null); });
-  })();
-
   /* other pages need a sign-in from the Tasks page first */
   if (MOD !== 'tasks') {
     var t = JR.token();
     if (!t) { location.replace('index.html'); return; }
-    set('jr_pin', t);                                    // Auction page reads this
+    rawSet('jr_pin', t);                                 // Auction page reads this
     try { sessionStorage.setItem('jr_token', t); } catch (e) {}
   }
 
@@ -256,7 +490,7 @@
     });
     var sp = document.createElement('span'); sp.className = 'sp'; b.appendChild(sp);
     var so = document.createElement('a'); so.href = '#'; so.className = 'so'; so.textContent = 'Sign out';
-    so.onclick = function (e) { e.preventDefault(); Promise.resolve(JR.pending ? JR.pending() : null).catch(function () {}).then(function () { return JR.rpc('tasks', 'logout', [JR.token()]); }).catch(function () {}).then(JR.signOut); };   // JR.pending: a page still saving finishes first
+    so.onclick = function (e) { e.preventDefault(); so.textContent = 'Signing out…'; JR.endSession(); };   // a page still saving finishes first, then this phone's alerts are turned off for this person
     b.appendChild(so);
     document.body.insertBefore(b, document.body.firstChild);
     var cur = b.querySelector('[aria-current]');                      // keep the open app in view on a phone
@@ -332,7 +566,7 @@
     }).then(function (sub) {
       return JR.rpc('push', 'subscribe', [subInfo(sub)]);
     }).then(function () {
-      set('jr_push_on', JR.name());
+      set('jr_push_on', JR.name()); alertOwner(JR.name(), JR.name());
       return JR.rpc('push', 'test', []).then(function () {
         pushCard('Alerts are on. A test alert was just sent to this phone.', [['OK', function () { pushCard(''); }, true]]);
       }, function () {
@@ -347,7 +581,7 @@
     return navigator.serviceWorker.getRegistration().then(function (reg) { return reg && reg.pushManager.getSubscription(); }).then(function (sub) {
       if (!sub) return;
       var ep = sub.endpoint; return sub.unsubscribe().then(function () { return JR.rpc('push', 'unsubscribe', [ep]); });
-    }).then(function () { set('jr_push_on', null); });
+    }).then(function () { set('jr_push_on', null); alertOwner(JR.name(), null); });
   };
   JR.pushCheck = function () {
     if (MOD !== 'tasks' || !JR.token() || !canPush && !isIOS) return;
@@ -364,8 +598,11 @@
       return navigator.serviceWorker.register('sw.js').then(function () { return navigator.serviceWorker.ready; }).then(function (reg) {
         return reg.pushManager.getSubscription();
       }).then(function (sub) {
+        if (sub && get('jr_push_on') !== JR.name()) return sub.unsubscribe().then(function () { return null; }, function () { return null; });   // left over from someone else: this person chooses for themselves
+        return sub;
+      }).then(function (sub) {
         if (sub && Notification.permission === 'granted') {         // already on: make sure the server still has this phone
-          if (!k.phones || get('jr_push_on') !== JR.name()) return JR.rpc('push', 'subscribe', [subInfo(sub)]).then(function () { set('jr_push_on', JR.name()); });
+          if (!k.phones) return JR.rpc('push', 'subscribe', [subInfo(sub)]).then(function () { set('jr_push_on', JR.name()); });
           return;
         }
         pushCard('Get an alert on this phone when a task is given to you.',

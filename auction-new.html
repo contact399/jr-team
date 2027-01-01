@@ -373,19 +373,63 @@ function landedFromHammer(h,cur,bp){
 function call(fn,...args){return new Promise((res,rej)=>{google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn](S.pin,...args)})}
 function errText(e){const m=String(e?.message||e||"");if(m.includes("PIN:"))return"That PIN is not right.";const x=m.match(/(?:SETUP|READ):\s*([\s\S]*)/);return x?x[1]:"Couldn't save. Check your connection and try again."}
 async function write(p,label){try{const v=await p;if(label)toast(label);return v}catch(e){if(String(e?.message||e).includes("PIN:")){lockOut();return}toast(errText(e))}}
-function outbox(){try{return JSON.parse(localStorage.getItem("jr_outbox")||"[]")}catch(e){return S._mem||[]}}
-function setOutbox(q){S._mem=q;try{localStorage.setItem("jr_outbox",JSON.stringify(q))}catch(e){}S.pending=q.length+(S.photoPending||0)+(S.mediaPending||0)}
+/* ---- saves waiting for the server ----
+   One entry on the phone per save, each with its own number, filed under the person who made it (JR.ops in jr.js). Both layouts and every open tab share it;
+   only one tab sends at a time, and an entry goes only when its own number was answered. A refused save stays as "failed" until someone decides. */
+const OPS=JR.ops("auc");S._mem=[];
+function outbox(){return OPS.all().filter(o=>!o.failed).concat(S._mem)}
+function failedOps(){return OPS.all().filter(o=>o.failed)}
 function saveCache(){try{localStorage.setItem("jr_cache",JSON.stringify({houses:S.houses,lots:S.lots,auctions:S.auctions,settings:S.settings,t:Date.now()}))}catch(e){}}
 function note(t){return navigator.onLine?t:t+" — will sync when you have signal"}
-function enqueue(fn,args){const q=outbox();q.push({fn:fn,args:args,t:Date.now()});setOutbox(q);saveCache();flush()}
-function isNet(e){const m=String(e?.message||e||"");return !navigator.onLine||/network|http 0|failed to fetch|connection|timed? ?out|server error|\(5\d\d\)|\(429\)|try again|too many|service unavailable|lock/i.test(m)}
-/* A save the server refused (not a network/server hiccup) is kept in jr_outbox_failed, never thrown away. */
-function keepFailed(it,e){try{const f=JSON.parse(localStorage.getItem("jr_outbox_failed")||"[]");f.push(Object.assign({},it,{err:String(e?.message||e),failedAt:Date.now()}));localStorage.setItem("jr_outbox_failed",JSON.stringify(f.slice(-200)))}catch(_){}}
+function tally(){S.pending=outbox().length+(S.photoPending||0)+(S.mediaPending||0);S.failed=failedOps().length+(S.failedFiles||[]).length}
+/* the thing a save is about, when the save holds all of it: a newer one replaces an older refused one */
+const whole=(fn,a)=>/^(saveLot|saveAuction)$/.test(fn)?fn.slice(4)+":"+(a[0]||{}).id:/^(deleteLot|deleteAuction)$/.test(fn)?fn.slice(6)+":"+a[0]:"";
+function addOp(fn,args){
+  const o=OPS.add({fn,args});
+  if(!o){S._mem.push({id:JR.newId(),fn,args:JSON.parse(JSON.stringify(args)),t:Date.now(),mem:1});S.full=true;toast("This phone is full. Keep this page open until the change is sent.")}
+  else{const w=whole(fn,args);failedOps().forEach(f=>{
+    if(w&&whole(f.fn,f.args)===w)OPS.drop(f.id);
+    else if(fn===f.fn&&(fn==="updateHouse"&&f.args[0]===args[0]||fn==="saveSettings")){const i=args.length-1,p=Object.assign({},f.args[i]);Object.keys(args[i]).forEach(k=>delete p[k]);if(Object.keys(p).length){f.args[i]=p;OPS.put(f)}else OPS.drop(f.id)}})}
+  tally();return o}
+function enqueue(fn,args){addOp(fn,args);saveCache();flush()}
+/* Lists from before each save had its own number. Done inside the send lock; the old list goes only after every entry was read back. */
+function moveOld(){for(const k of ["jr_outbox","jr_outbox_failed"]){let l=[];try{l=JSON.parse(localStorage.getItem(k)||"[]")||[]}catch(e){continue}if(!Array.isArray(l)||!l.length)continue;
+  const left=l.filter((x,i)=>{const id="L"+(x.t||0).toString(36)+"-"+i+(x.err?"f":"");return !(OPS.get(id)||OPS.add(Object.assign({id,t:x.t||0,n:i-1e6,fn:x.fn,args:x.args},x.err?{failed:1,err:x.err,failedAt:x.failedAt}:{})))});
+  try{left.length?localStorage.setItem(k,JSON.stringify(left)):localStorage.removeItem(k)}catch(e){}}}
+const signedOut=e=>!!e&&(e.code==="AUTH"||e.code==="SESSION");
+function isNet(e){const m=String(e?.message||e||"");return e?.code==="NET"||!navigator.onLine||/network|http 0|failed to fetch|connection|timed? ?out|server error|\(5\d\d\)|\(429\)|try again|too many|service unavailable|lock/i.test(m)}
 function idb(){return new Promise((res,rej)=>{const r=indexedDB.open("jrvb",2);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains("photos"))d.createObjectStore("photos",{keyPath:"id"});if(!d.objectStoreNames.contains("media"))d.createObjectStore("media",{keyPath:"id"})};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
 async function idbAll(st){st=st||"photos";const db=await idb();return new Promise((res,rej)=>{const t=db.transaction(st).objectStore(st).getAll();t.onsuccess=()=>res(t.result||[]);t.onerror=()=>rej(t.error)})}
 async function idbPut(v,st){st=st||"photos";const db=await idb();return new Promise((res,rej)=>{const t=db.transaction(st,"readwrite");t.objectStore(st).put(v);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})}
 async function idbDel(id,st){st=st||"photos";const db=await idb();return new Promise((res,rej)=>{const t=db.transaction(st,"readwrite");t.objectStore(st).delete(id);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})}
-async function countPhotos(){try{S.photoPending=(await idbAll()).length}catch(e){S.photoPending=0}try{const ms=await idbAll("media");S.mediaQ=ms.map(m=>({id:m.id,lotId:m.lotId,name:m.name,mime:m.mime}));S.mediaPending=ms.length}catch(e){S.mediaQ=[];S.mediaPending=0}S.pending=outbox().length+S.photoPending+S.mediaPending}
+/* Photos and videos waiting on this phone carry the name of the person who added them. Only that person sees, sends or removes them.
+   Ones with no name (from before this) are held back: only Karan can release them, to send under his own sign-in. */
+const MAXFAIL=5,BACKOFF=[6e4,3e5,9e5,36e5];
+async function myFiles(st){const me=JR.name();return me?(await idbAll(st)).filter(x=>x.owner===me):[]}
+async function countPhotos(){
+  const me=JR.name();let p=[],m=[];try{p=await idbAll()}catch(e){}try{m=await idbAll("media")}catch(e){}
+  S.noOwner=p.concat(m).filter(x=>!x.owner).length;p=p.filter(x=>x.owner===me);m=m.filter(x=>x.owner===me);
+  const bad=x=>(x.fail||0)>=MAXFAIL,due=x=>!bad(x)&&(x.next||0)<=Date.now();S.photoPending=p.filter(due).length;S.mediaPending=m.filter(due).length;   // one waiting for its next try doesn't hold up loading the page
+  S.mediaQ=m.map(x=>({id:x.id,lotId:x.lotId,name:x.name,mime:x.mime,bad:bad(x)}));
+  S.failedFiles=p.filter(bad).map(x=>({id:x.id,st:"photos",name:x.imgs.length+" note page"+(x.imgs.length===1?"":"s"),err:x.err})).concat(m.filter(bad).map(x=>({id:x.id,st:"media",name:x.name,err:x.err})));
+  tally()}
+/* A try that failed for good counts, and the count is kept every time, the last one too. No signal and being signed out never count. */
+async function failFile(x,st,e){x.fail=(x.fail||0)+1;x.err=errText(e);x.next=Date.now()+(BACKOFF[x.fail-1]||0);try{await idbPut(x,st)}catch(_){}}
+function notSaved(){const o=failedOps(),f=S.failedFiles||[];let h="";
+  if(o.length||f.length)h+='<div class="banner" id="notsaved"><b>'+(o.length+f.length)+" not saved.</b> Kept on this phone until you decide."+
+    o.map(x=>'<div class="row" style="justify-content:space-between;padding-top:6px"><span class="small">'+esc(opName(x))+": "+esc(errText({message:x.err}))+'</span><span><button type="button" class="link small" data-again="'+esc(x.id)+'">Try again</button> <button type="button" class="link small" data-dropop="'+esc(x.id)+'">Remove</button></span></div>').join("")+
+    f.map(x=>'<div class="row" style="justify-content:space-between;padding-top:6px"><span class="small">'+esc(x.name)+": "+esc(x.err||"")+'</span><span><button type="button" class="link small" data-again="'+esc(x.id)+'" data-st="'+x.st+'">Try again</button> <button type="button" class="link small" data-dropop="'+esc(x.id)+'" data-st="'+x.st+'">Remove</button></span></div>').join("")+"</div>";
+  if(S.noOwner)h+='<div class="banner" id="noowner"><b>'+S.noOwner+" older photo"+(S.noOwner===1?"":"s")+" or video"+(S.noOwner===1?"":"s")+"</b> on this phone "+(S.noOwner===1?"has":"have")+" no name on "+(S.noOwner===1?"it":"them")+". "+(JR.name()==="Karan"?'<button type="button" class="link small" data-release="1">Send as Karan</button>':"Nothing is lost: ask Karan to sign in here and release "+(S.noOwner===1?"it":"them")+".")+"</div>";
+  return h}
+function opName(x){const a=x.args||[],l=a[0]||{};return x.fn==="saveLot"?"Lot "+(l.lotNo||""):x.fn==="saveAuction"?"Auction "+(l.name||l.title||l.house||""):x.fn==="addHouse"?"House "+(l.name||""):x.fn==="updateHouse"?"House "+((S.houses.find(h=>h.id===l)||{}).name||""):x.fn==="saveSettings"?"Settings":/^delete/.test(x.fn)?"Delete "+x.fn.slice(6).toLowerCase():x.fn}
+document.addEventListener("click",async e=>{
+  const b=e.target.closest&&e.target.closest("[data-again],[data-dropop],[data-release]");if(!b)return;e.preventDefault();
+  const id=b.dataset.again||b.dataset.dropop,st=b.dataset.st,me=JR.name();
+  if(b.dataset.release){if(me!=="Karan")return;for(const s of ["photos","media"])for(const x of await idbAll(s))if(!x.owner){x.owner=me;x.session=null;x.offset=0;x.fail=0;x.next=0;await idbPut(x,s)}}
+  else if(st){const x=(await myFiles(st)).find(y=>y.id===id);if(!x)return;
+    if(b.dataset.again){x.fail=0;x.next=0;await idbPut(x,st)}else if(confirm("Remove "+(x.name||"these pages")+" from this phone? It was never saved."))await idbDel(id,st);else return}
+  else{const o=OPS.get(id);if(!o)return;if(b.dataset.again){delete o.failed;delete o.err;OPS.put(o)}else if(confirm("Remove this change? It was never saved."))OPS.drop(id);else return}
+  await countPhotos();render();flush()});
 function softRender(){const busy=document.activeElement&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);if(!busy)render()}
 function mediaArr(l){let m=l&&l.media;if(typeof m==="string"){try{m=JSON.parse(m)}catch(e){m=[]}}return Array.isArray(m)?m:[]}
 function b64(blob){return new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(String(fr.result).split(",")[1]||"");fr.onerror=()=>rej(fr.error);fr.readAsDataURL(blob)})}
@@ -406,50 +450,60 @@ async function queueMedia(lotId,files){const l=S.lots.find(x=>x.id===lotId);if(!
   for(const f of files){let blob=f,mime=f.type||"application/octet-stream",name=f.name||("media-"+Date.now());
     if(/^image\//.test(mime)){try{blob=await shrinkBlob(f,2400);mime="image/jpeg";name=name.replace(/\.[^.]+$/,"")+".jpg"}catch(e){}}
     if(blob.size>500*1024*1024){toast(name+" is over 500 MB — skipped");continue}
-    const rec={id:"m"+Date.now().toString(36)+Math.random().toString(36).slice(2,6),lotId:lotId,houseId:l.houseId,lotNo:l.lotNo,desc:l.desc,name:"Lot "+(l.lotNo||"")+" · "+name,mime:mime,blob:blob,t:Date.now()};
+    const rec={owner:JR.name(),id:"m"+Date.now().toString(36)+Math.random().toString(36).slice(2,6),lotId:lotId,houseId:l.houseId,lotNo:l.lotNo,desc:l.desc,name:"Lot "+(l.lotNo||"")+" · "+name,mime:mime,blob:blob,t:Date.now()};
     try{await idbPut(rec,"media");n++}catch(e){toast("Couldn't store "+name+" on this phone")}}
   await countPhotos();if(n)toast(note("Added "+n+" photo/video"+(n===1?"":"s")+" to lot "+(l.lotNo||"")));render();flush()}
 function mediaBlock(l){const M=mediaArr(l).filter(m=>m.kind!=="invoice"),P=(S.mediaQ||[]).filter(x=>x.lotId===l.id);if(!M.length&&!P.length)return "";
-  return '<div class="media">'+M.map(m=>'<a class="mchip" href="'+esc(m.url)+'" target="_blank" rel="noopener">'+(/^video/.test(m.mime||"")?"Video":"Photo")+" "+esc(String(m.name||"").replace(/^Lot [^·]*· /,"").slice(0,24))+"</a>").join("")+P.map(p=>'<span class="mchip wait">'+(/^video/.test(p.mime||"")?"Video":"Photo")+(navigator.onLine?" · uploading":" · waiting for signal")+"</span>").join("")+"</div>"}
+  return '<div class="media">'+M.map(m=>'<a class="mchip" href="'+esc(m.url)+'" target="_blank" rel="noopener">'+(/^video/.test(m.mime||"")?"Video":"Photo")+" "+esc(String(m.name||"").replace(/^Lot [^·]*· /,"").slice(0,24))+"</a>").join("")+P.map(p=>'<span class="mchip wait">'+(/^video/.test(p.mime||"")?"Video":"Photo")+(p.bad?" · not uploaded":navigator.onLine?" · uploading":" · waiting for signal")+"</span>").join("")+"</div>"}
 function mediaLine(l){const n=mediaArr(l).filter(m=>m.kind!=="invoice").length,p=(S.mediaQ||[]).filter(x=>x.lotId===l.id).length;return n||p?'<div class="small">'+(n?n+" photo/video"+(n===1?"":"s"):"")+(p?(n?" · ":"")+p+" waiting to upload":"")+"</div>":""}
-function applyResult(fn,r){if(!r||typeof r!=="object")return;
+function applyResult(fn,r){if(!r||typeof r!=="object"||r.already&&!r.id)return;
   if(fn==="saveLot"){const i=S.lots.findIndex(x=>x.id===r.id);if(i>=0)S.lots[i]=r;else S.lots.push(r)}
   else if(fn==="saveAuction"){const i=S.auctions.findIndex(x=>x.id===r.id);if(i>=0)S.auctions[i]=r;else S.auctions.push(r)}
   else if(fn==="addHouse"){const i=S.houses.findIndex(x=>x.id===r.id);if(i>=0)S.houses[i]=r;else S.houses.push(r)}
   else if(fn==="saveSettings"&&r.fx){S.settings=deepMerge(structuredClone(DEFAULT_SETTINGS),r)}
   saveCache()}
-let flushing=false;
-async function drain(){let q=outbox();while(q.length){const it=q[0];
-  try{const r=await call(it.fn,...it.args);applyResult(it.fn,r)}
-  catch(e){const m=String(e?.message||e);if(m.includes("PIN:")){lockOut();return false}if(isNet(e)){S.offline=true;return false}keepFailed(it,e);toast("Not saved (kept for retry): "+errText(e))}
-  q=outbox();q.shift();setOutbox(q)}return true}
+let flushing=false,more=false;
+/* Sends the saves in order. The list is read again each time, so what another tab adds or finishes is always seen. */
+async function drain(){
+  return await JR.lock("auc-ops-"+JR.name(),async()=>{moveOld();
+    for(;;){const it=outbox()[0];if(!it)return true;let r;
+      try{r=await JR.rpc("auction",it.fn,[S.pin,...it.args],{op:it.id})}
+      catch(e){if(signedOut(e))return false;const m=String(e?.message||e);if(m.includes("PIN:")){lockOut();return false}if(isNet(e)){S.offline=true;return false}
+        if(it.mem){S._mem=S._mem.filter(x=>x!==it);toast("Not saved: "+errText(e))}else{it.failed=1;it.err=m.slice(0,300);it.failedAt=Date.now();OPS.put(it);toast("Not saved (kept on this phone): "+errText(e))}
+        tally();continue}
+      if(it.mem)S._mem=S._mem.filter(x=>x!==it);else OPS.drop(it.id);tally();applyResult(it.fn,r)}})}
 async function flush(){
-  if(flushing||!S.pin)return;flushing=true;let ok=true;
+  if(!S.pin||!JR.live())return;if(flushing){more=true;return}flushing=true;let ok=true;
   try{
-    ok=await drain();
-    if(ok){let ph=[];try{ph=await idbAll()}catch(e){}
-      for(const p of ph){if((p.fail||0)>=5)continue;
-        try{const r=await call("readNotes",p.houseId,p.imgs);await idbDel(p.id);
+    do{more=false;ok=await drain()}while(ok&&more);
+    if(ok)await JR.lock("auc-files-"+JR.name(),async()=>{
+      for(const p of await myFiles("photos").catch(()=>[])){if((p.fail||0)>=MAXFAIL||(p.next||0)>Date.now())continue;
+        try{const r=await JR.rpc("auction","readNotes",[S.pin,p.houseId,p.imgs],{op:p.id+"-"+p.t});await idbDel(p.id);
           const hn=(S.houses.find(x=>x.id===p.houseId)||{}).name||"";const n=p.imgs.length;
           toast("Uploaded "+n+" page"+(n===1?"":"s")+" to Drive · "+hn);
           if(r&&r.items&&r.items.length){S.review={status:"ready",houseId:p.houseId,photos:r.photos||[],items:r.items.map(x=>({...x,unsure:Array.isArray(x.unsure)?x.unsure.map(String):[],_keep:true}))}}
           else if(S.review&&S.review.qid===p.id){S.review={status:"saved",msg:"Uploaded "+n+" page"+(n===1?"":"s")+" to Drive under "+hn+". Karan will read them and add the lots."}}}
-        catch(e){const m=String(e?.message||e);if(m.includes("PIN:")){ok=false;lockOut();break}if(isNet(e)){ok=false;S.offline=true;break}p.fail=(p.fail||0)+1;if(p.fail<5){try{await idbPut(p)}catch(_){}}S.review={status:"error",msg:errText(e)+" — the photos are kept on this phone and will be tried again."}}}
-    }
-    if(ok){let ms=[];try{ms=await idbAll("media")}catch(e){}
-      for(const m of ms){if((m.fail||0)>=5)continue;
-        try{let r=await uploadMedia(m);if(r&&r.expired){m.session=null;m.offset=0;r=await uploadMedia(m)}
-          if(r&&r.done){await idbDel(m.id,"media");S.mediaProgress=null;const l=S.lots.find(x=>x.id===m.lotId);
-            if(l){l.media=mediaArr(l).concat([{id:r.id,url:r.url,name:m.name,mime:m.mime}]);const q=outbox();q.push({fn:"saveLot",args:[l],t:Date.now()});setOutbox(q);saveCache()}
-            toast("Uploaded "+m.name)}}
-        catch(e){const msg=String(e?.message||e);if(msg.includes("PIN:")){ok=false;lockOut();break}if(isNet(e)){ok=false;S.offline=true;break}
-          m.fail=(m.fail||0)+1;try{await idbPut(m,"media")}catch(_){}if(m.fail>=5)toast("Couldn't upload "+m.name+" (kept on this phone): "+errText(e))}
+        catch(e){if(signedOut(e)){ok=false;break}const m=String(e?.message||e);if(m.includes("PIN:")){ok=false;lockOut();break}if(isNet(e)){ok=false;S.offline=true;break}
+          await failFile(p,"photos",e);S.review={status:"error",msg:errText(e)+(p.fail>=MAXFAIL?" — the photos are kept on this phone. Tap Try again above when ready.":" — the photos are kept on this phone and will be tried again.")}}
+        await countPhotos()}
+      if(ok)for(const m of await myFiles("media").catch(()=>[])){if((m.fail||0)>=MAXFAIL||(m.next||0)>Date.now())continue;
+        try{let r=m.done;if(!r){r=await uploadMedia(m);if(r&&r.expired){m.session=null;m.offset=0;r=await uploadMedia(m)}}
+          if(!r||!r.done)throw new Error("READ: The upload didn't finish.");
+          if(m.owner!==JR.name()||!JR.live()){ok=false;break}
+          if(!m.done){m.done={done:true,id:r.id,url:r.url};try{await idbPut(m,"media")}catch(_){}}   // in Drive now: a reload links it, and never uploads it again
+          let l=S.lots.find(x=>x.id===m.lotId);if(!l){const d=await call("getAll");S.lots=d.lots||[];l=S.lots.find(x=>x.id===m.lotId)}   // the list may not have been loaded yet
+          if(!l)throw new Error("READ: It's in Drive, but its lot isn't on the list any more.");
+          if(!mediaArr(l).some(x=>x.id===r.id))l.media=mediaArr(l).concat([{id:r.id,url:r.url,name:m.name,mime:m.mime}]);
+          if(!addOp("saveLot",[l])){S._mem.pop();tally();throw new Error("READ: It's in Drive, but this phone is too full to link it to the lot.")}
+          saveCache();await idbDel(m.id,"media");S.mediaProgress=null;toast("Uploaded "+m.name)}
+        catch(e){if(signedOut(e)){ok=false;break}const msg=String(e?.message||e);if(msg.includes("PIN:")){ok=false;lockOut();break}if(isNet(e)){ok=false;S.offline=true;break}
+          await failFile(m,"media",e);if(m.fail>=MAXFAIL)toast("Couldn't upload "+m.name+" (kept on this phone): "+errText(e))}
         await countPhotos();softRender()}
-      if(ok)ok=await drain();
-    }
+    },true);
+    if(ok)ok=await drain();
     await countPhotos();
     if(ok&&!S.pending){S.offline=false;flushing=false;await load(false);return}
-  }finally{flushing=false;S.mediaProgress=null;const busy=document.activeElement&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);if(!busy)render()}
+  }finally{flushing=false;S.mediaProgress=null;if(JR.live()){const busy=document.activeElement&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);if(!busy)render()}}
 }
 const store={
   updateHouse(id,patch){const h=S.houses.find(x=>x.id===id);if(!h)return;deepMerge(h,patch);const flat={};for(const k in patch){if(k==="checks")Object.assign(flat,patch.checks);else flat[k]=patch[k]}enqueue("updateHouse",[id,flat])},
@@ -1210,7 +1264,7 @@ function render(){
   if(lf&&S.editing){for(const[k,v]of new FormData(lf).entries())S.editing[k]=String(v)}
   const ae=document.activeElement,focus=ae?.id,val=ae&&/^(INPUT|TEXTAREA)$/.test(ae.tagName)?ae.value:null;
   let sel=null;try{sel=focus?[ae.selectionStart,ae.selectionEnd]:null}catch(e){}
-  $("#main").innerHTML=banner+tabs[S.tab]();
+  $("#main").innerHTML=banner+notSaved()+tabs[S.tab]();
   if(focus){const el=document.getElementById(focus);if(el){if(val!=null&&el.type!=="checkbox")el.value=val;el.focus({preventScroll:true});try{if(sel&&el.setSelectionRange)el.setSelectionRange(sel[0],sel[1])}catch(e){}}}
 }
 
@@ -1316,7 +1370,7 @@ async function readPhotos(files){
   try{
     const imgs=[];for(const f of files.slice(0,8))imgs.push(await shrink(f));
     const n=imgs.length,pl=n===1?"":"s",qid="p"+Date.now().toString(36);
-    try{await idbPut({id:qid,houseId:houseId,imgs:imgs,t:Date.now()})}
+    try{await idbPut({owner:JR.name(),id:qid,houseId:houseId,imgs:imgs,t:Date.now()})}
     catch(e){const out=await call("readNotes",houseId,imgs);S.review={status:"saved",msg:"Saved "+n+" page"+pl+" to Drive under "+hn+"."};render();return}
     await countPhotos();
     S.review={status:"saved",qid:qid,msg:navigator.onLine?"Uploading "+n+" page"+pl+" to Drive under "+hn+"…":"Saved "+n+" page"+pl+" on this phone for "+hn+". They'll upload to Drive automatically when you have signal."};
@@ -1346,12 +1400,14 @@ async function load(first){
 }
 try{S.pin=localStorage.getItem("jr_pin")}catch(e){}
 try{const c=JSON.parse(localStorage.getItem("jr_cache")||"null");if(c&&c.houses){S.houses=c.houses;S.lots=c.lots||[];S.auctions=c.auctions||[];S.settings=deepMerge(structuredClone(DEFAULT_SETTINGS),c.settings||{});S.state="ready"}}catch(e){}
-S.pending=outbox().length;
+tally();
 route();
-countPhotos().then(()=>{render();if(S.pin)load(false)});
+JR.lock("auc-ops-"+JR.name(),async()=>moveOld()).catch(()=>{}).then(countPhotos).then(()=>{render();if(S.pin)load(false)});
 window.addEventListener("online",()=>{S.offline=false;render();flush()});
 window.addEventListener("offline",()=>{S.offline=true;render()});
-setInterval(()=>{if(!S.pin)return;if(S.pending)flush();else if(document.visibilityState==="visible"&&!S.editing&&!S.review&&!S.editAuction)load(false)},45000);
+window.addEventListener("jr-stale",()=>{S.pin=null;S.houses=[];S.lots=[];S.auctions=[];S.mediaQ=[];S._mem=[]});
+JR.pending=()=>navigator.onLine&&S.pending?flush():null;
+setInterval(async()=>{if(!S.pin)return;await countPhotos();if(S.pending)flush();else if(document.visibilityState==="visible"&&!S.editing&&!S.review&&!S.editAuction)load(false)},45000);
 document.addEventListener("visibilitychange",()=>{if(S.pin&&document.visibilityState==="visible"){if(S.pending)flush();else if(!S.editing&&!S.review&&!S.editAuction)load(false)}});
 })();
 </script>

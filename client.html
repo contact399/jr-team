@@ -28,12 +28,12 @@ code{background:#fff;border:1px solid #E7E2D8;border-radius:8px;padding:2px 8px;
   /* Karan only: gets the private catalog link from the server (never stored in this public code) and opens it signed in. */
   JR.rpc('sale', 'catalogInfo', []).then(function (r) {
     var url = location.origin + '/catalog.html?k=' + encodeURIComponent(r.key);
-    try { localStorage.setItem('ww_pass_' + r.key, r.pass); } catch (e) {}   // skip the passcode screen on this device
+    try { sessionStorage.setItem('ww_once_' + r.key, r.pass); } catch (e) {}   // skip the passcode screen: used once by the next page in this tab, then gone
     document.getElementById('code').textContent = r.pass; document.getElementById('pc').hidden = false;
     var go = document.getElementById('go'); go.href = url; go.hidden = false;
     document.getElementById('msg').textContent = 'This is the page your trade clients see.';
     location.replace(url);
-  }, function (e) { document.getElementById('msg').textContent = e.message; });
+  }, function (e) { document.getElementById('msg').textContent = e.code === 'NET' ? 'The client site needs an internet connection. Connect, then open this page again.' : e.message; });
 })();
 </script>
 </body>

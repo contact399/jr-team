@@ -11,7 +11,8 @@ var MOD_GEM = (function () {
   var SG = { 'Diamond': 3.52, 'Alexandrite': 3.73, 'Amethyst / Citrine (Quartz)': 2.65, 'Aquamarine': 2.72, 'Emerald': 2.76, 'Garnet (Almandine)': 4.05,
     'Garnet (Pyrope)': 3.78, 'Moissanite': 3.22, 'Morganite': 2.8, 'Opal': 2.15, 'Peridot': 3.34, 'Ruby': 4, 'Sapphire': 4, 'Spinel': 3.6,
     'Tanzanite': 3.35, 'Topaz': 3.53, 'Tourmaline': 3.06, 'Zircon': 4.7 };
-  var CUTS = ['Round', 'Oval', 'Cushion', 'Emerald / Step Cut', 'Princess', 'Pear', 'Marquise', 'Heart'];
+  var CUTF = { 'Round': .0061, 'Oval': .0062, 'Cushion': .008, 'Emerald / Step Cut': .008, 'Princess': .008, 'Pear': .0064, 'Marquise': .00565, 'Heart': .0059 };   // the same numbers as CUTS in gem.html: change both together
+  var CUTS = Object.keys(CUTF);
 
   function key_() { return P.getProperty('gem.ANTHROPIC_API_KEY') || P.getProperty('calls.ANTHROPIC_API_KEY') || P.getProperty('auction.ANTHROPIC_API_KEY') || ''; }
   function adj_() {
@@ -107,17 +108,45 @@ var MOD_GEM = (function () {
     sku = sku_(sku); if (!P.getProperty('gem.SHEET')) return { entry: null };
     var o = find_(book_().getSheetByName('Entries'), sku); return { entry: o ? out_(o, true) : null };
   }
+  /** Works every stone out again here, so a saved total never depends on what a phone sent. Same formula and rounding as gem.html:
+      L x W x D x cut factor x stone factor, per stone; totals are rounded to 3 decimals only at the end. All results are estimates, not scale weights. */
+  function work_(rows) {
+    var fx = factors(), own = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); }, t = { stones: 0, dia: 0, col: 0, rows: [] };
+    rows.forEach(function (r, i) {
+      r = r && typeof r === 'object' ? r : {};
+      var txt = function (v) { return String(v == null ? '' : v).trim().replace(',', '.'); }, L = txt(r.L), W = txt(r.W), D = txt(r.D), q = txt(r.q);
+      if (!L && !W && !D) return;                                   // an empty line
+      var bad = function (m) { throw new Error('Stone ' + (i + 1) + ': ' + m); };
+      var mm = function (v, n) { var x = /^(\d+\.?\d*|\.\d+)$/.test(v) ? Number(v) : NaN; if (!(x > 0 && x <= 1000)) bad(n + ' must be a number above 0.'); return x; };
+      var oth = r.shape === 'Other', cut = oth ? String((r.k || {}).like || '') : String(r.shape || '');
+      if (!own(CUTF, cut)) bad('choose the cut again.');
+      if (oth && !String((r.k || {}).name || '').trim()) bad('the cut needs a name.');
+      var g = String(r.gem || ''), gf = 0;
+      if (g === 'Other') { var sg = Number((r.o || {}).sg); if (!(sg >= 1 && sg <= 8)) bad('the specific gravity must be between 1 and 8.'); if (!String((r.o || {}).name || '').trim()) bad('the stone needs a name.'); gf = sg * fx.perSg; }
+      else if (own(fx.stones, g)) gf = fx.stones[g]; else bad('choose the stone again.');
+      var l = mm(L, 'length'), w = cut === 'Round' && (W === '' || Number(W) === 0) ? l : mm(W, 'width'), d = mm(D, 'depth');   // round: width can be left empty
+      if (q !== '' && !(/^\d+$/.test(q) && Number(q) >= 1 && Number(q) <= 100000)) bad('quantity must be a whole number, 1 or more.');
+      var n = q === '' ? 1 : Number(q), est = l * w * d * CUTF[cut] * gf;
+      t.stones += n; t[g === 'Diamond' ? 'dia' : 'col'] += est * n;
+      var keep = { gem: g, shape: String(r.shape), L: L, W: W, D: D, q: q, est: Math.round(est * 1000) / 1000 };   // est: estimated carats each, worked out by the server
+      if (g === 'Other') keep.o = { name: String(r.o.name).trim().slice(0, 40), sg: Number(r.o.sg) };
+      if (oth) keep.k = { name: String(r.k.name).trim().slice(0, 40), like: cut };
+      t.rows.push(keep);
+    });
+    if (!t.rows.length) throw new Error('Add at least one stone first.');
+    return t;
+  }
   /** e.ver is the version the phone started from ('' = none). If someone else saved since, nothing is written and theirs comes back. */
   function saveEntry(e) {
     e = e || {}; var sku = sku_(e.sku), num = function (v) { v = Number(v); return isFinite(v) && v >= 0 && v < 1e6 ? Math.round(v * 1000) / 1000 : 0; };
     if (!Array.isArray(e.rows) || !e.rows.length || e.rows.length > 300) throw new Error('Add at least one stone first.');
-    var rows = JSON.stringify(e.rows); if (rows.length > 45000) throw new Error('That entry is too long. Split it in two.');
+    var w = work_(e.rows), rows = JSON.stringify(w.rows); if (rows.length > 45000) throw new Error('That entry is too long. Split it in two.');
     var nonce = String(e.nonce || '').slice(0, 40);
     return locked_(function () {
       var ss = book_(), sh = ss.getSheetByName('Entries'), old = find_(sh, sku);
       if (old && nonce && old.nonce === nonce) return { ok: true, entry: out_(old) };          // the same save sent twice
       if (old && old.ver !== String(e.ver || '') && !(e.replace && old.ver === String(e.replace))) return { conflict: true, entry: out_(old, true) };
-      var n = { sku: sku, by: me_(), at: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm'), ver: Utilities.getUuid().slice(0, 13), stones: num(e.stones), ct: num(e.ct), diamondCt: num(e.dia), coloredCt: num(e.col), rows: rows, nonce: nonce };
+      var n = { sku: sku, by: me_(), at: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm'), ver: Utilities.getUuid().slice(0, 13), stones: w.stones, ct: num(w.dia + w.col), diamondCt: num(w.dia), coloredCt: num(w.col), rows: rows, nonce: nonce };
       var line = [COLS.map(function (c) { return String(n[c]); })];
       if (old) archive_(ss, old, 'replaced');
       sh.getRange(old ? old._row : sh.getLastRow() + 1, 1, 1, COLS.length).setNumberFormat('@').setValues(line);

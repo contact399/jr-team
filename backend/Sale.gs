@@ -929,13 +929,36 @@ var MOD_SALE = (function () {
      Never: Unvault value, markup, metal value, Unvault links, notes or seller details. */
   function catKey_() { var k = P.getProperty('sale.CATALOG_KEY'); if (!k) { k = Utilities.getUuid().replace(/-/g, '').slice(0, 16); P.setProperty('sale.CATALOG_KEY', k); } return k; }
   function catPass_() { var c = P.getProperty('sale.CATALOG_PASS'); if (!c) { c = String(100000 + Math.floor(Math.random() * 900000)); P.setProperty('sale.CATALOG_PASS', c); } return c; }
+  /* ---- PIN limits and access passes ----
+     Wrong PINs are counted for each link by itself: after 5 in 15 minutes that link takes no PIN for 15 minutes, right or wrong. Other links are not affected.
+     A right PIN gives the browser an access pass to keep instead of the PIN. It works for that one link only, for sale.ACCESS_DAYS days (Script Property, 1-30, normally 7),
+     and stops at once when the PIN is changed, the link is removed or a new client link is made. PINs and passes are never logged. */
+  var PIN_TRIES = 5, PIN_WAIT = 900;
+  function b64u_(x) { return Utilities.base64EncodeWebSafe(x).replace(/=+$/, ''); }
+  function passSecret_() { var s = P.getProperty('sale.ACCESS_SECRET'); if (!s) { s = Utilities.getUuid() + Utilities.getUuid(); P.setProperty('sale.ACCESS_SECRET', s); } return s; }
+  function passSign_(key, pin, till) { return b64u_(Utilities.computeHmacSha256Signature(key + '\n' + pin + '\n' + till, passSecret_())); }
+  function passMake_(key, pin) { var d = Math.min(30, Math.max(1, Number(P.getProperty('sale.ACCESS_DAYS')) || 7)), till = Date.now() + Math.round(d * 864e5); return { t: 'ap1.' + till + '.' + passSign_(key, pin, till), till: till }; }
+  /** Right PIN -> true (and the caller may hand out a pass). A valid pass -> 'pass'. Anything else throws. */
+  function pinCheck_(key, pin, given, word) {
+    given = String(given == null ? '' : given).trim();
+    var no = function (m) { throw new Error('PASSCODE: ' + m); };
+    if (!given) no('Enter the ' + word + ' from Jupiter Rain.');
+    var m = /^ap1\.(\d{10,16})\.([A-Za-z0-9_-]{20,90})$/.exec(given);
+    if (m) { if (Number(m[1]) > Date.now() && passSign_(key, pin, m[1]) === m[2]) return 'pass'; no('Enter the ' + word + ' again.'); }
+    var c = CacheService.getScriptCache(), ck = 'sale_pin_' + b64u_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, key)).slice(0, 24);
+    var wait = 'Too many wrong tries. Wait 15 minutes, then try again, or call Jupiter Rain at 212-754-4966.';
+    var go = function () {
+      var n = Number(c.get(ck) || 0); if (n >= PIN_TRIES) no(wait);
+      if (given === String(pin)) { if (n) c.remove(ck); return true; }
+      c.put(ck, String(n + 1), PIN_WAIT); no(n + 1 >= PIN_TRIES ? wait : 'That ' + word + ' is not right.');
+    };
+    if (given === String(pin) && !Number(c.get(ck) || 0)) return true;   // right the first time: nothing to count, so no waiting
+    var l = LockService.getUserLock(); if (!l.tryLock(8000)) throw new Error('Busy. Please try again in a moment.');   // one try at a time, so many at once can't slip past the count
+    try { return go(); } finally { l.releaseLock(); }
+  }
   function catCheck_(key, pass) {
     if (!key || String(key) !== catKey_()) throw new Error('This catalog link is not valid any more. Ask Jupiter Rain for the new link.');
-    if (String(pass || '').trim() !== catPass_()) {
-      var c = CacheService.getScriptCache(), n = Number(c.get('sale_cat_bad') || 0) + 1; c.put('sale_cat_bad', String(n), 600);
-      if (n > 30) Utilities.sleep(3000);   // slow down guessing
-      throw new Error('PASSCODE: ' + (pass ? 'That passcode is not right.' : 'Enter the passcode from Jupiter Rain.'));
-    }
+    return pinCheck_(String(key), catPass_(), pass, 'passcode');
   }
   /* Shared selections: Karan picks pieces in the catalog and sends a link that shows only those pieces (no passcode). */
   function share_(sid) { sid = String(sid || '').replace(/[^A-Za-z0-9]/g, ''); if (!sid) return null; try { return JSON.parse(P.getProperty('sale.share.' + sid) || 'null'); } catch (e) { return null; } }
@@ -944,11 +967,7 @@ var MOD_SALE = (function () {
     key = String(key || '');
     if (/^s:/.test(key)) {
       var sh = share_(key.slice(2)); if (!sh) throw new Error('This link has expired or was removed. Please ask Jupiter Rain for a new one.');
-      if (sh.pin && String(pass || '').trim() !== String(sh.pin)) {
-        var c = CacheService.getScriptCache(), n = Number(c.get('sale_share_bad') || 0) + 1; c.put('sale_share_bad', String(n), 600);
-        if (n > 30) Utilities.sleep(3000);   // slow down guessing
-        throw new Error('PASSCODE: ' + (pass ? 'That PIN is not right.' : 'Enter the PIN from Jupiter Rain.'));
-      }
+      if (sh.pin) pinCheck_(key, String(sh.pin), pass, 'PIN');
       var w = {}; (sh.ids || []).forEach(function (i) { w[String(i)] = 1; }); return w;
     }
     catCheck_(key, pass); return null;
@@ -1055,7 +1074,8 @@ var MOD_SALE = (function () {
       return o;
     });
     var R = {}; try { R = rates_(); } catch (e) {}
-    var out = { items: items, prices: prices, rates: R, today: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), wa: '12127544966' };
+    var pin = sh ? String(sh.pin || '') : catPass_(), given = String(pass || '').trim();
+    var out = { items: items, prices: prices, pass: pin && given === pin ? passMake_(String(key), pin) : null, rates: R, today: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), wa: '12127544966' };
     if (sh) {
       if (sh.prices && Object.keys(sh.prices).length) out.prices = true; out.shared = 1;
       out.partner = sh.partner ? sh.partner.status : ''; out.partnerAsk = !!sh.partnerAsk && !sh.partner; out.browse = sh.browseOn === true; out.browseOk = 1; if (all) out.all = 1; out.label = sh.label || ''; out.asked = (sh.ids || []).length;

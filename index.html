@@ -340,24 +340,58 @@ function load(k){try{return localStorage.getItem(k)}catch(e){return null}}
 /* ---------- server calls ---------- */
 let VIEW_AS=null,adm=null,admBusy=false;const VA_READ=/^(getFile|taskChats|photoList)$/,VA_MSG="Test view: nothing saves. Tap Back to admin to make changes.";
 function call(fn,...args){if(VIEW_AS&&!VA_READ.test(fn))return Promise.resolve({error:VA_MSG});return new Promise((res,rej)=>google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn](...args))}
-async function api(action,data,okMsg){
+/* What the list shows = the server's list (srv) + this page's changes still on their way (ops). A change counts as saved only when the server
+   says so. Until then its task says "Saving…"; if the server refuses, only that change goes back, never a newer one. */
+let srv=[],ops=[],apiSeq=0;const taskLine={};
+const shownTasks=()=>{const gone=ops.filter(o=>o.remove).map(o=>o.id);return srv.filter(t=>gone.indexOf(t.id)<0).map(t=>{const mine=ops.filter(o=>o.id===t.id);if(!mine.length)return t;
+  const c=Object.assign({},t);mine.forEach(o=>{const f=Object.assign({},o.fields);
+    if(o.st!=="ok"){if("done" in f){c._want=f.done;delete f.done;delete f.doneAt}if("owner" in f){c._to=f.owner;delete f.owner}}   // ticked off or passed on: it stays where it is, marked, until the server has it
+    else{if("done" in f)delete c._want;if("owner" in f)delete c._to}
+    Object.assign(c,f)});
+  return Object.assign(c,{_op:mine.some(o=>o.st==="stuck")?"stuck":mine.some(o=>o.st!=="ok")?"send":""})})};
+function takeList(r,sent){                                   // sent: when this answer was asked for, to ignore one older than a save already confirmed
+  ops=ops.filter(o=>!(o.st==="ok"&&o.okAt<sent));            // confirmed, and this list was read after it
+  srv=r.tasks;tasks=shownTasks();packages=r.packages||[];requests=r.requests||[];links=r.links||[];me=r.me;TODAY=r.today;render();
+  try{localStorage.setItem("jr_list_cache",JSON.stringify({tasks:r.tasks,packages:r.packages,requests:r.requests,links:r.links,me:r.me,today:r.today}))}catch(e){}}
+function sendOp(o){                                          // one at a time for each task, in the order they were made
+  const go=async()=>{if(ops.indexOf(o)<0)return null;
+    o.st="send";tasks=shownTasks();render();
+    const r=await api(o.remove?"remove":"update",o.remove?{id:o.id,op:o.op}:{id:o.id,fields:o.fields,op:o.op},null,o);
+    if(r&&!r.error){if(o.st!=="ok"){o.st="ok";o.okAt=++apiSeq}if(o.msg&&!ops.some(y=>y.id===o.id&&y.st!=="ok"))say(o.msg);if(o.ok)o.ok()}
+    else if(r){ops=ops.filter(y=>y!==o);tasks=shownTasks();render();say("Not saved, so it was put back: "+r.error);if(o.bad)o.bad()}
+    else if(me){o.st="stuck";tasks=shownTasks();render();say("Not saved yet: no connection. It's marked on the task and will be tried again.");if(o.bad)o.bad()}
+    return r};
+  const line=(taskLine[o.id]||Promise.resolve()).then(go,go);taskLine[o.id]=line;return line}
+function change(o){if(VIEW_AS){say(VA_MSG);render();return Promise.resolve(null)}
+  o.op=JR.newId();ops.filter(y=>y.id===o.id&&y.st==="stuck"&&!y.remove&&!o.remove).forEach(y=>{y.fields=Object.assign({},y.fields);Object.keys(o.fields).forEach(k=>delete y.fields[k])});   // a newer choice replaces the same one still waiting
+  ops=ops.filter(y=>y.remove||Object.keys(y.fields).length);ops.push(o);say("");return sendOp(o)}
+function retryOps(){if(VIEW_AS||!me)return;ops.filter(o=>o.st==="stuck").forEach(o=>{o.st="wait";sendOp(o)})}
+window.addEventListener("online",retryOps);setInterval(()=>{if(!document.hidden)retryOps()},25000);
+window.addEventListener("beforeunload",e=>{if(me&&JR.live()&&ops.some(o=>o.st!=="ok")){e.preventDefault();e.returnValue=""}});
+JR.pending=()=>{const l=ops.filter(o=>o.st==="send");return l.length?Promise.all(l.map(o=>taskLine[o.id])):null};
+async function api(action,data,okMsg,op){
   if(VIEW_AS){if(action!=="list")say(VA_MSG);return null}
+  const sent=++apiSeq;
   try{const r=await call("api",token,action,data||{});
+    if(!r)throw new Error("empty answer");
     if(r.signedOut){signOut("You were signed out. Enter your PIN again.");return null}
-    if(r.error){say(r.error)}else if(okMsg)say(okMsg);
-    if(r.tasks){tasks=r.tasks;packages=r.packages||[];requests=r.requests||[];links=r.links||[];me=r.me;TODAY=r.today;render();try{localStorage.setItem("jr_list_cache",JSON.stringify({tasks:r.tasks,packages:r.packages,requests:r.requests,links:r.links,me:r.me,today:r.today}))}catch(e){}}
+    if(r.error){if(!op)say(r.error)}else if(okMsg)say(okMsg);
+    if(!r.error&&op){op.st="ok";op.okAt=++apiSeq}              // kept on top until a list asked for after this moment arrives, so a slow older list can't undo it on screen
+    if(r.tasks&&r.me!==JR.name()){if(JR.name()){signOut("Please sign in again.");return null}JR.startSession(r.me,token)}
+    if(r.tasks)takeList(r,sent);
     return r;
-  }catch(e){say("Couldn't reach the server. Check your connection and try again.");return null}
+  }catch(e){if(e&&(e.code==="AUTH"||e.code==="SESSION"))return null;if(!op)say("Couldn't reach the server. Check your connection and try again.");return null}
 }
-const patch=(t,fields,msg)=>{Object.assign(t,fields);render();return api("update",{id:t.id,fields},msg)};
+const patch=(t,fields,msg,ok,bad)=>change({id:t.id,fields,msg,ok,bad});
+const removeTask=(t,msg)=>change({id:t.id,remove:true,fields:{},msg});
 /* tick / untick a task; after ticking, an Undo bar shows for a few seconds */
 let undoTimer=null;
 function undoBar(msg,fn){const old=$("undo");if(old)old.remove();clearTimeout(undoTimer);
   const b=el("div","undo");b.id="undo";b.setAttribute("role","status");const u=el("button",null,"Undo");u.type="button";
-  u.addEventListener("click",()=>{b.remove();clearTimeout(undoTimer);fn()});b.append(el("span",null,msg),u);document.body.append(b);
-  undoTimer=setTimeout(()=>b.remove(),8000)}
-function tick(t,d,msg){patch(t,{done:d,doneAt:d?TODAY:""},msg);
-  if(d)undoBar("Done: "+t.text,()=>patch(t,{done:false,doneAt:""},"Back on "+(t.owner===me?"your":t.owner+"'s")+" list: "+t.text))}
+  const sp=el("span",null,msg);u.addEventListener("click",()=>{b.remove();clearTimeout(undoTimer);fn()});b.append(sp,u);document.body.append(b);
+  undoTimer=setTimeout(()=>b.remove(),8000);return{text:m=>{sp.textContent=m},close:()=>b.remove()}}
+function tick(t,d,msg){let bar=null;patch(t,{done:d,doneAt:d?TODAY:""},msg,()=>{if(bar)bar.text("Done: "+t.text)},()=>{if(bar)bar.close()});
+  if(d&&!VIEW_AS)bar=undoBar("Marking done: "+t.text,()=>patch(t,{done:false,doneAt:""},"Back on "+(t.owner===me?"your":t.owner+"'s")+" list: "+t.text))}
 const sendTo=(t,p)=>{openEd.delete(t.id);return patch(t,{owner:p},me!==BOSS?"Passed to "+p+": "+t.text:p===BOSS?"Back on your list: "+t.text:"Sent to "+p+": "+t.text)};
 
 /* Test view: other server calls are read-only too */
@@ -378,19 +412,21 @@ function loginView(msg){hideRail();
     go.disabled=true;go.textContent="Signing in…";
     try{const r=await call("login",pick,pin.value);
       if(r.error){err.textContent=r.error;go.disabled=false;go.textContent="Sign in";pin.value="";return}
-      token=r.token;store("jr_token",token);store("jr_name",r.name);store("jr_apps",null);if(window.JR&&JR.refreshMenu)JR.refreshMenu();tab=r.name;await api("list")}
+      token=r.token;JR.startSession(r.name,r.token);if(window.JR&&JR.refreshMenu)JR.refreshMenu();tab=r.name;await api("list")}
     catch(e){err.textContent="Couldn't reach the server. Try again.";go.disabled=false;go.textContent="Sign in"}};
   go.addEventListener("click",submit);pin.addEventListener("input",()=>{pin.value=pin.value.replace(/\D/g,"");if(pin.value.length===4)submit()});
   draw();m.append(box);
 }
-function signOut(msg){links=[];hideBbar();$("apps").hidden=true;if(token)call("logout",token).catch(()=>{});token=null;me=null;tasks=[];if(window.JR&&JR.clearLocal)JR.clearLocal();else store("jr_token",null);loginView(msg)}
-$("out").addEventListener("click",()=>signOut());
+function signOut(msg){if(token&&JR.live()){JR.dropAlerts(JR.name(),token);call("logout",token).catch(()=>{})}
+  links=[];hideBbar();$("apps").hidden=true;token=null;me=null;tasks=[];srv=[];ops=[];packages=[];requests=[];shItems=null;shFile=null;phItems=null;phFiles=[];JR.clearLocal();loginView(msg)}
+$("out").addEventListener("click",()=>JR.endSession(()=>signOut()));
+JR.onAuthLost=()=>signOut("You were signed out. Enter your PIN again.");
 
 /* ---------- task rows ---------- */
 function dueEl(d){if(!d)return null;const late=d<TODAY;return el("span","due"+(d<=TODAY?" late":""),late?"Overdue · "+fmt(d):d===TODAY?"Due today":"Due "+fmt(d))}
 function row(t,{mine=false,showOwner=false}={}){
   const boss=me===BOSS;const li=el("li","task");li.dataset.id=t.id;
-  const cb=document.createElement("input");cb.type="checkbox";cb.checked=!!t.done;cb.id="cb-"+t.id;
+  const cb=document.createElement("input");cb.type="checkbox";cb.checked=t._want!==undefined?!!t._want:!!t.done;cb.id="cb-"+t.id;
   cb.setAttribute("aria-label",(t.done?"Mark not done: ":"Mark done: ")+t.text);
   cb.addEventListener("change",()=>tick(t,cb.checked));
   const body=el("div");body.style.minWidth="0";
@@ -399,6 +435,8 @@ function row(t,{mine=false,showOwner=false}={}){
   const fl=parseFiles(t);if(fl.length)body.append(filesEl(t,fl));
   if(boss)requests.filter(q=>q.taskId===t.id).slice(-2).forEach(q=>body.append(reqEl(q)));
   const meta=el("div","meta");
+  if(t._op==="send")meta.append(el("span","due",t._to?"Passing to "+t._to+"…":"Saving…"));
+  else if(t._op==="stuck"){const rt=el("button","link","Not saved yet · try again");rt.type="button";rt.style.color="var(--hi)";rt.addEventListener("click",retryOps);meta.append(rt)}
   if(boss&&t.owner===BOSS&&!t.done&&t.category&&SHORT[t.category])meta.append(el("span","tag sx sx-"+SHORT[t.category].toLowerCase(),SHORT[t.category]));
   const d=!t.done&&dueEl(t.due);if(d)meta.append(d);
   if(showOwner)meta.append(el("span","tag",t.owner===BOSS?"Me":t.owner));
@@ -430,7 +468,7 @@ function panel(t){
   two.append(field("Notes / done when","no-"+t.id,t.notes,"Optional",null,v=>{if(v!==(t.notes||""))patch(t,{notes:v})}));
   p.append(two);
   const del=el("button","link","Remove task");del.type="button";del.style.justifySelf="start";
-  del.addEventListener("click",()=>{openEd.delete(t.id);tasks=tasks.filter(x=>x!==t);render();api("remove",{id:t.id},"Removed: "+t.text)});p.append(del);
+  del.addEventListener("click",()=>{openEd.delete(t.id);removeTask(t,"Removed: "+t.text)});p.append(del);
   return p;
 }
 
@@ -683,7 +721,7 @@ function quickAdd(){const boss=me===BOSS;if(!qa.owner||!qa.text)qa.owner=PEOPLE.
       const keepQ={...qa};qa.text="";qa.notes="";qa.due="";qa.showNotes=false;qa.showDate=false;inp.value="";nt.value="";dt.value="";note.className="note";note.textContent="Saving…";draw();
       const okM=(e.owner===me?(e.owner===BOSS?"Added to "+SHORT[data.category]:"Added to your list"):"Sent to "+e.owner)+": "+e.text;
       const r=await api("add",data,okM);
-      if(r&&!r.error){note.className="note";note.textContent="✓ "+okM+(data.due?" · due "+dueWord(data.due):"");undoBar("Added: "+e.text,()=>{const nt2=tasks.filter(t=>t.text===e.text&&t.owner===e.owner&&!t.done).pop();if(nt2){tasks=tasks.filter(x=>x!==nt2);render();api("remove",{id:nt2.id},"Removed: "+e.text)}})}
+      if(r&&!r.error){note.className="note";note.textContent="✓ "+okM+(data.due?" · due "+dueWord(data.due):"");undoBar("Added: "+e.text,()=>{const nt2=tasks.filter(t=>t.text===e.text&&t.owner===e.owner&&!t.done).pop();if(nt2)removeTask(nt2,"Removed: "+e.text)})}
       else{Object.assign(qa,keepQ);inp.value=qa.text;nt.value=qa.notes;dt.value=qa.due;note.className="note bad";note.textContent=r&&r.error?r.error:"Couldn't save. Your task is still here. Tap Add to try again.";draw()}
       inp.focus()};
     inp.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();submit()}});go.addEventListener("click",submit);
@@ -761,6 +799,7 @@ function adminView(m){
   admApps().forEach(a=>{const x=el("a");x.href=a.href;if(a.ext){x.target="_blank";x.rel="noopener"}x.append(document.createTextNode(a.label));g3.append(x)});
   [["Packages","PKG"],["Calendar","CAL"],["Photo upload","PHOTO"],["Shipping","SHIP"]].forEach(([n,t])=>{const b=el("button");b.type="button";b.textContent=n;b.addEventListener("click",()=>{tab=t;if(t==="CAL"){calMeet="";meetLoad()}render();window.scrollTo(0,0)});g3.append(b)});
   s3.append(g3);m.append(s3);
+  const un=JR.unowned?JR.unowned():[];if(un.length){const s4=el("section","sec");s4.append(el("p","hint","This device holds "+un.length+" unsent item"+(un.length===1?"":"s")+" with no name on "+(un.length===1?"it":"them")+", from before names were kept."));const b=el("button","btn","Download a copy");b.type="button";b.addEventListener("click",()=>JR.exportUnsent());s4.append(b);m.append(s4)}
 }
 async function viewAs(p){if(VIEW_AS||me!==BOSS)return;
   if(!adm||!adm.people||!adm.people.length){say("Loading "+p+"'s view…");await admLoad(true)}
@@ -811,7 +850,7 @@ function parseFiles(t){try{const a=JSON.parse(t.files||"[]");return Array.isArra
 const kb=n=>n>1048576?(n/1048576).toFixed(1)+" MB":Math.max(1,Math.round(n/1024))+" KB";
 const kind=m=>/^image\//.test(m)?"Photo":/^video\//.test(m)?"Video":/pdf/.test(m)?"PDF":"File";
 function filesEl(t,fl){const w=el("div","files");fl.forEach(f=>{const b=el("button","file",kind(f.mime)+" · "+f.name);b.type="button";b.title=f.name+" ("+kb(f.size)+")";b.addEventListener("click",()=>viewFile(t,f));w.append(b)});return w}
-function handle(r,okMsg){if(!r)return;if(r.signedOut){signOut("You were signed out. Enter your PIN again.");return}if(r.error)say(r.error);else if(okMsg)say(okMsg);if(r.tasks){tasks=r.tasks;packages=r.packages||[];requests=r.requests||[];links=r.links||[];me=r.me;TODAY=r.today;render()}}
+function handle(r,okMsg){if(!r)return;if(r.signedOut){signOut("You were signed out. Enter your PIN again.");return}if(r.error)say(r.error);else if(okMsg)say(okMsg);if(r.tasks)takeList(r,0)}
 function pickFiles(t){const i=document.createElement("input");i.type="file";i.multiple=true;i.accept="image/*,video/*,application/pdf,.doc,.docx,.xls,.xlsx,.csv,.txt";
   i.addEventListener("change",async()=>{for(const f of [...i.files])await uploadOne(t,f)});i.click()}
 function uploadOne(t,f){
@@ -880,6 +919,16 @@ function shipView(m){
     b.append(act);li.append(el("span"),b);ul.append(li)});
   sec.append(ul);m.append(sec);
 }
+/* A request keeps its own number until the server confirms it. Sending the same one again (lost signal, second tap, after a reload) uses that number,
+   so the server makes one shipment, not two. */
+async function shNumber(p){
+  const txt=JSON.stringify([p.customer,p.doc,p.weight,p.box,p.notes])+p.b64;let key;
+  try{const h=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(txt)));key=[...h].map(b=>b.toString(16).padStart(2,"0")).join("").slice(0,40)}catch(e){let a=7;for(let i=0;i<txt.length;i++)a=Math.imul(a,31)+txt.charCodeAt(i)|0;key="x"+txt.length+"-"+(a>>>0).toString(36)}
+  let m={};try{m=JSON.parse(localStorage.getItem("jr_ship_req")||"{}")||{}}catch(e){}
+  Object.keys(m).forEach(k=>{if(Date.now()-m[k].t>14*864e5)delete m[k]});
+  if(!m[key]){m[key]={id:"s"+JR.newId(),t:Date.now(),what:p.customer+" · "+p.doc};localStorage.setItem("jr_ship_req",JSON.stringify(m))}
+  return{key,id:m[key].id}}
+function shConfirmed(key){try{const m=JSON.parse(localStorage.getItem("jr_ship_req")||"{}")||{};delete m[key];Object.keys(m).length?localStorage.setItem("jr_ship_req",JSON.stringify(m)):localStorage.removeItem("jr_ship_req")}catch(e){}}
 function shLabel(x){
   const i=document.createElement("input");i.type="file";i.accept="application/pdf,.pdf,image/png,image/jpeg";
   i.addEventListener("change",async()=>{const f=i.files&&i.files[0];if(!f)return;if(f.size>10*1048576){say("That file is over 10 MB.");return}
@@ -895,9 +944,11 @@ async function shSubmit(){
   const p={customer:v("customer"),doc:v("doc"),weight:v("weight"),box:shBox,notes:v("notes")};
   shBusy=true;const btn=$("shgo");if(btn)btn.disabled=true;say("Sending…");
   try{
-    p.b64=await shB64(shFile);const r=await JR.rpc("ship","send",[p]);
+    p.b64=await shB64(shFile);const no=await shNumber(p);p.rid=no.id;const r=await JR.rpc("ship","send",[p],{op:no.id});
+    if(!r||!Array.isArray(r.items))throw Object.assign(new Error(""),{code:"NET"});
+    shConfirmed(no.key);
     shFile=null;shBox="";shOpen=false;shItems=(r&&r.items)||null;shBusy=false;render();say("Sent. Shivansh has been notified; you'll get an alert when the label is ready.");
-  }catch(e){shBusy=false;if(btn)btn.disabled=false;say((e&&e.message)||"Couldn't send. Check your connection and try again.")}
+  }catch(e){shBusy=false;const b2=$("shgo");if(b2)b2.disabled=false;say(e&&e.code==="NET"?"Couldn't confirm it was sent. Tap Send again: the same request is never made twice.":(e&&e.message)||"Couldn't send. Check your connection and try again.")}
 }
 /* ---------- Photo upload (Karan + Leo) ---------- */
 const PH_WHO=["Karan","Leo"];let phFiles=[],phItems=null,phBusy=false;
@@ -1358,7 +1409,7 @@ function printSheets(people){
 /* ---------- start ---------- */
 if(/^#admin/.test(location.hash)){tab="ADMIN";try{history.replaceState(null,"",location.pathname+location.search)}catch(e){}}
 token=load("jr_token");
-if(token){let c=null;try{c=JSON.parse(localStorage.getItem("jr_list_cache")||"null")}catch(e){}if(c&&c.me&&c.me===load("jr_name")){tasks=c.tasks||[];packages=c.packages||[];requests=c.requests||[];links=c.links||[];me=c.me;TODAY=c.today;tab=tab||me;try{render()}catch(e){}}else $("main").append(el("p","hint","Loading…"));api("list").then(()=>{if(!me)loginView()})}else loginView();
+if(token){let c=null;try{c=JSON.parse(localStorage.getItem("jr_list_cache")||"null")}catch(e){}if(c&&c.me&&c.me===load("jr_name")){srv=c.tasks||[];tasks=shownTasks();packages=c.packages||[];requests=c.requests||[];links=c.links||[];me=c.me;TODAY=c.today;tab=tab||me;try{render()}catch(e){}}else $("main").append(el("p","hint","Loading…"));api("list").then(()=>{if(!me)loginView()})}else loginView();
 setInterval(()=>{if(token&&me&&!document.hidden&&requests.some(q=>q.status==="Sent to Claude")&&!openEd.size&&!askOpen.size&&!pOpen.size)api("list")},20000);
 setInterval(()=>{if(token&&me&&!document.hidden&&!openEd.size&&!askOpen.size&&!pOpen.size){const a=document.activeElement;if((!a||a.tagName!=="INPUT")&&!$("viewer"))api("list")}},60000);
 </script>

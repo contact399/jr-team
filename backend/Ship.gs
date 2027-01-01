@@ -53,8 +53,18 @@ var MOD_SHIP = (function () {
     if (b64.length > (max || 10) * 1.4 * 1024 * 1024) throw new Error('That file is too large (max ' + (max || 10) + ' MB).');
     return Utilities.base64Decode(b64);
   }
-  function push_(who, title, body) {
-    try { if (typeof MOD_PUSH !== 'undefined') MOD_PUSH._notify(who, [{ title: title, body: body, tag: 'ship-' + Date.now(), url: 'index.html#ship' }]); } catch (e) {}
+  /* The tag is the shipment's own: if the same alert ever goes twice, the phone shows one. */
+  function push_(who, title, body, tag) {
+    try { if (typeof MOD_PUSH !== 'undefined') MOD_PUSH._notify(who, [{ title: title, body: body, tag: tag || 'ship-' + Date.now(), url: 'index.html#ship' }]); } catch (e) {}
+  }
+  /* ---- the same request sent twice makes one shipment ----
+     The page gives each request a number (rid) and keeps it until we answer. What has been done for it so far is kept in Script Property
+     ship.rid.<person>.<rid> for 14 days: file made, row written, alert sent, email sent. A repeat carries on from there. */
+  function ridKey_(rid) { return 'ship.rid.' + JR__name + '.' + rid; }
+  function hash_(t) { return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, t, Utilities.Charset.UTF_8)); }
+  function newId_() { var x; do { x = Utilities.getUuid().slice(0, 8); } while (/^\d+(e\d+)?$/i.test(x)); return x; }   // never one the sheet would turn into a number
+  function tidy_() {
+    try { P.getKeys().forEach(function (k) { if (k.indexOf('ship.rid.') !== 0) return; var o = null; try { o = JSON.parse(P.getProperty(k)); } catch (e) {} if (!o || Date.now() - o.t > 14 * 864e5) P.deleteProperty(k); }); } catch (e) {}
   }
   function list() {
     var all = rows_().reverse(), open = all.filter(function (r) { return r.status !== 'Shipped'; }), done = all.filter(function (r) { return r.status === 'Shipped'; }).slice(0, 15);
@@ -68,12 +78,32 @@ var MOD_SHIP = (function () {
     if (!(Number(weight) > 0)) throw new Error('Weight must be a number of pounds.');
     var bytes = pdf_(p.b64, 10);
     if (String.fromCharCode.apply(null, bytes.slice(0, 4)) !== '%PDF') throw new Error('That file is not a PDF.');
-    var name = 'SHIP ' + doc.replace(/[^\w.-]/g, '') + ' ' + customer.replace(/[^\w .-]/g, '').slice(0, 30) + '.pdf';
-    var blob = Utilities.newBlob(bytes, 'application/pdf', name), file = folder_().createFile(blob);
-    var id = Utilities.getUuid().slice(0, 8);
-    lock_(function () { sheet_().appendRow([id, new Date(), JR__name, customer, doc, Number(weight), box, notes, file.getId(), 'Waiting for label', '', '', '', '', '', '']); });
-    push_('Shivansh', 'Label needed: ' + customer, 'Memo/invoice ' + doc + ' · ' + weight + ' lb · ' + box + '. Open Tasks > Shipping.');
-    var to = clean_(P.getProperty('ship.TO'), 300);
+    var rid = String(p.rid || ''); if (rid && !/^[A-Za-z0-9_-]{8,60}$/.test(rid)) throw new Error('That request could not be read. Reload the page and try again.');
+    if (!rid) rid = 'x' + Utilities.getUuid().replace(/-/g, '');                     // a page from before request numbers
+    var key = ridKey_(rid), h = hash_(JSON.stringify([customer, doc, weight, box, notes]) + String(p.b64));
+    var name = 'SHIP ' + doc.replace(/[^\w.-]/g, '') + ' ' + customer.replace(/[^\w .-]/g, '').slice(0, 30) + '.pdf', temp = name.replace(/\.pdf$/, ' (' + rid + ').pdf');
+    var blob = Utilities.newBlob(bytes, 'application/pdf', name), by = JR__name;
+    var mine = lock_(function () {
+      var o = null; try { o = JSON.parse(P.getProperty(key) || 'null'); } catch (e) {}
+      if (o && o.h !== h) throw new Error('This request was already sent with different details. Reload the page and make a new one.');
+      var keep = function () { P.setProperty(key, JSON.stringify(o)); };
+      if (!o) { o = { h: h, t: Date.now(), id: newId_() }; keep(); tidy_(); }
+      if (!o.file) {                                                                 // made under a name that holds the request number, so a file made just before a crash is found again
+        var it = folder_().getFilesByName(temp), f = it.hasNext() ? it.next() : folder_().createFile(Utilities.newBlob(bytes, 'application/pdf', temp));
+        o.file = f.getId(); keep(); try { f.setName(name); } catch (e) {}
+      }
+      if (!o.row) {
+        if (!rows_().some(function (r) { return String(r.id) === o.id; })) sheet_().appendRow([o.id, new Date(), by, customer, doc, Number(weight), box, notes, o.file, 'Waiting for label', '', '', '', '', '', '']);
+        SpreadsheetApp.flush(); o.row = 1; keep();
+      }
+      var todo = { id: o.id, push: !o.push || (o.push !== 'sent' && Date.now() - o.push > 120000), mail: !o.mail };
+      if (todo.push) o.push = Date.now();                                            // an alert cut off half way goes again (same tag: the phone shows one)
+      o.mail = o.mail || 1; if (todo.push || todo.mail) keep();                      // an email is claimed before it goes: if Google stops right here it is skipped, never sent twice. The alert and the Shipping list still have it
+      return todo;
+    });
+    if (mine.push) push_('Shivansh', 'Label needed: ' + customer, 'Memo/invoice ' + doc + ' · ' + weight + ' lb · ' + box + '. Open Tasks > Shipping.', 'ship-' + mine.id);
+    if (mine.push) lock_(function () { try { var o = JSON.parse(P.getProperty(key)); o.push = 'sent'; P.setProperty(key, JSON.stringify(o)); } catch (e) {} });
+    var to = mine.mail ? clean_(P.getProperty('ship.TO'), 300) : '';
     if (to) {
       try {
         MailApp.sendEmail(to, 'SHIP | ' + customer + ' | ' + doc,

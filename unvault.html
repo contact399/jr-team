@@ -295,36 +295,62 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function byCode(c) { var o = (D.orders || []).filter(function (x) { return x.code === c; })[0]; if (o) return o; var id = D.codeMap && D.codeMap[c]; return id ? byId(id) : null; }
   /* Saves that don't need to wait: the page updates now and the server catches up in order. Each save keeps the date it was made on.
      Until the server has it, it's also kept on this device: closing the page doesn't lose it, it's sent on the next open. */
-  var BG = Promise.resolve(), BGN = 0, FAILS = [], QK = 'uvb_q', QT = String(Date.now()) + Math.random().toString(36).slice(2, 7), QOWN = [], QTAB = sessionStorage.getItem('uvb_tabid') || QT;
-  sessionStorage.setItem('uvb_tabid', QTAB);
-  function qAll() { try { return JSON.parse(localStorage.getItem(QK) || '[]') || []; } catch (e) { return []; } }
-  function qSet(l) { try { l.length ? localStorage.setItem(QK, JSON.stringify(l.slice(-300))) : localStorage.removeItem(QK); } catch (e) {} }
-  function qDrop(k) { qSet(qAll().filter(function (x) { return x.k !== k; })); QOWN = QOWN.filter(function (x) { return x !== k; }); }
-  setInterval(function () { if (QOWN.length) qSet(qAll().map(function (x) { if (QOWN.indexOf(x.k) >= 0) x.at = Date.now(); return x; })); }, 5000);   // still being sent by this page
+  var BG = Promise.resolve(), BGN = 0, FAILS = [], QK = 'uvb_q', QT = String(Date.now()) + Math.random().toString(36).slice(2, 7), QOWN = [], NETBAD = 0;
+  /* One entry on this device per save (JR.ops in jr.js), filed under the person who made it. No limit on how many: if the device is full, the next scan is refused out loud. */
+  var Q = JR.ops('uvq'), HB = 'uvb_hb_';
+  function beat() { try { localStorage.setItem(HB + QT, String(Date.now())); } catch (e) {} }   // "this page is still open": another tab leaves its saves alone
+  function alive(pg) { var t = 0; try { t = Number(localStorage.getItem(HB + pg)) || 0; } catch (e) {} return Date.now() - t < 90000; }
+  try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf(HB) === 0 && Date.now() - Number(localStorage.getItem(k)) > 864e5) localStorage.removeItem(k); }); } catch (e) {}
+  window.addEventListener('pagehide', function () { try { localStorage.removeItem(HB + QT); } catch (e) {} });
+  window.addEventListener('pageshow', function () { if (QOWN.length) beat(); });
+  /* Keeps the save on the device BEFORE anything on screen says it's done. null: it could not be kept, so nothing was recorded. */
+  function hold(f, a, onDay) {
+    var x = Q.add({ pg: QT, day: onDay || D.day, f: f, a: a });
+    if (x) { supersede(a[0], function (y) { return y.f === f && (f !== 'lateInfo' || (y.a[1] != null && a[1] != null) || (y.a[2] != null && a[2] != null)); }); QOWN.push(x.id); beat(); return x; }
+    FULL = true; note(bgName(f, a) + ' was NOT recorded: this device has no room left. Connect to the internet so the waiting saves can go, then scan it again.', 'bad'); fails(); return null;
+  }
+  var FULL = false;
+  function qAll() { try { return JSON.parse(localStorage.getItem(QK) || '[]') || []; } catch (e) { return []; } }   // the one shared list used before Jan 2027
+  function qDrop(k) { Q.drop(k); QOWN = QOWN.filter(function (x) { return x !== k; }); if (FULL) { FULL = false; fails(); } }
+  setInterval(function () { if (QOWN.length) beat(); }, 5000);
+  /* Moves this person's saves out of the old list, one by one; each leaves the old list only after its new copy was read back. Other people's stay for them. */
+  function moveOld() {
+    var old = qAll(), left = []; if (!old.length) return left;
+    old.forEach(function (x, i) {
+      if (x.me !== D.me || Date.now() - x.at < 90000) { left.push(x); return; }
+      var id = 'L' + String(x.k).replace(/[^A-Za-z0-9-]/g, ''); if (!Q.get(id) && !Q.add({ id: id, n: i - 1e6, pg: '', day: x.day, f: x.f, a: x.a })) left.push(x);
+    });
+    try { left.length ? localStorage.setItem(QK, JSON.stringify(left)) : localStorage.removeItem(QK); } catch (e) {}
+    return left;
+  }
   var RPT = 0, OTHER = '';
   function replay() {                                          // left over from a page that was closed too soon
-    var mine = [], rest = [], wait1 = false, who = {};
-    qAll().forEach(function (x) {
-      var own = QOWN.indexOf(x.k) >= 0; (!own && x.me === D.me && (x.tab === QTAB || Date.now() - x.at > 90000) ? mine : rest).push(x);
-      if (!own && x.me === D.me) wait1 = true; if (x.me !== D.me) who[x.me] = (who[x.me] || 0) + 1;
+    return JR.lock('uvq-claim', function () {                  // one tab at a time, so two tabs never both take the same save
+      var mine = [], wait1 = false, who = {};
+      moveOld().forEach(function (x) { if (x.me === D.me) wait1 = true; else who[x.me] = (who[x.me] || 0) + 1; });
+      Q.others().forEach(function (x) { who[x.owner] = (who[x.owner] || 0) + 1; });
+      Q.all().forEach(function (x) {
+        if (QOWN.indexOf(x.id) >= 0) return; if (alive(x.pg)) { wait1 = true; return; }
+        x.pg = QT; if (Q.put(x) || Q.get(x.id)) { QOWN.push(x.id); mine.push(x); }
+      });
+      if (mine.length) beat();
+      var o = Object.keys(who).map(function (w) { return who[w] + ' save' + (who[w] === 1 ? '' : 's') + ' by ' + w; }).join(' and ');
+      if (o && o !== OTHER) sticky(o + ' didn\u2019t finish on this device. They\u2019re kept here and finish when that person signs in on this device again.');
+      OTHER = o;
+      if (!mine.length) { if (wait1) { clearTimeout(RPT); RPT = setTimeout(function () { if (D) replay(); }, 91000); } return; }
+      note('Finishing ' + mine.length + ' save' + (mine.length === 1 ? '' : 's') + ' from before\u2026', 'info');
+      var bad = FAILS.length;
+      mine.forEach(function (x) { bg(x.f, x.a, x.day, true, x); });
+      BG.then(function () { if (FAILS.length === bad) note(mine.length + ' save' + (mine.length === 1 ? '' : 's') + ' from before finished.', 'ok'); });
     });
-    var o = Object.keys(who).map(function (w) { return who[w] + ' save' + (who[w] === 1 ? '' : 's') + ' by ' + w; }).join(' and ');
-    if (o && o !== OTHER) sticky(o + ' didn\u2019t finish on this device. They\u2019re kept here and finish when that person signs in on this device again.');
-    OTHER = o;
-    if (!mine.length) { if (wait1) { clearTimeout(RPT); RPT = setTimeout(function () { if (D) replay(); }, 91000); } return; }
-    qSet(rest); note('Finishing ' + mine.length + ' save' + (mine.length === 1 ? '' : 's') + ' from before\u2026', 'info');
-    var bad = FAILS.length;
-    mine.forEach(function (x) { bg(x.f, x.a, x.day, true); });
-    BG.then(function () { if (FAILS.length === bad) note(mine.length + ' save' + (mine.length === 1 ? '' : 's') + ' from before finished.', 'ok'); });
   }
   function wait(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
-  function bg(f, a, onDay, again) {
-    if (!again) supersede(a[0], function (x) { return x.f === f && (f !== 'lateInfo' || (x.a[1] != null && a[1] != null) || (x.a[2] != null && a[2] != null)); });
-    var day = onDay || D.day, k = QT + '-' + (++QN); BGN++; SAVES++; QOWN.push(k);
-    qSet(qAll().concat([{ k: k, tab: QTAB, me: D.me, day: day, f: f, a: a, at: Date.now() }]));
+  function bg(f, a, onDay, again, rec) {
+    var day = onDay || D.day; rec = rec || hold(f, a, day); if (!rec) return Promise.resolve();
+    var k = rec.id; BGN++; SAVES++; if (QOWN.indexOf(k) < 0) QOWN.push(k);
     var sv, go = function (left) {
       sv = SAVES;
-      return runOn(day, f, a).catch(function (e) {
+      return runOn(day, f, a).then(function (r) { if (!r || typeof r !== 'object') throw new Error('Server error: it was not confirmed.'); return r; }).catch(function (e) {
         if (again && f === 'fileOrder' && /already filed/i.test(e.message)) {      // did the first try reach the server, or did someone else file it with another count?
           return runOn(day, 'find', [a[0]]).then(function (r) {
             var o = r && r.order, na = a[3] === 'all' ? n(a[2]) : n(a[3]); if (!o || (n(o.items) === n(a[2]) && n(o.na) === na)) return null;
@@ -333,6 +359,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         }
         throw e;
       }).catch(function (e) {
+        if (NET.test(e.message) && (navigator.onLine === false || Date.now() - NETBAD < 20000)) { NETBAD = Date.now(); again = true; throw e; }   // no signal at all: don't make every other save wait its turn to find out
         if (left && NET.test(e.message)) { again = true; note('Still saving ' + bgName(f, a) + '. Keep this page open\u2026', 'warn'); return wait(RETRY[RETRY.length - left]).then(function () { return go(left - 1); }); }
         throw e;
       });
@@ -352,7 +379,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     }, function (e) {
       BGN--; SAVES++; if (/sign in again/i.test(e.message)) return;
       // kept on the device too, so closing the page doesn't make anyone forget it
-      FAILS.push({ k: k, net: NET.test(e.message), f: f, a: a, day: day, t: bgName(f, a) + ' (' + nice(day) + ') was NOT saved: ' + e.message }); note(''); fails();
+      if (NET.test(e.message)) NETBAD = Date.now();
+      FAILS.push({ k: k, rec: rec, net: NET.test(e.message), f: f, a: a, day: day, t: bgName(f, a) + ' (' + nice(day) + ') was NOT saved: ' + e.message }); note(''); fails();
       if (!BGN) boot(true);
     });
     return BG;
@@ -363,20 +391,25 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     old.forEach(function (x) { qDrop(x.k); }); FAILS = FAILS.filter(function (x) { return old.indexOf(x) < 0; }); fails();
   }
   var NET = /No connection|Server error|Busy saving|isn.t answering/i;
-  var QN = 0, RETRY = [1500, 4000, 10000];
+  var RETRY = [1500, 4000, 10000];
   function bgName(f, a) { return (f === 'fileOrder' ? 'Filing ' : f === 'addLate' ? 'Late package ' : 'Late package details for ') + (isCode(a[0]) ? 'with barcode ' + isCode(a[0]).slice(0, 8) + '\u2026' : a[0]); }
   function sticky(t) { if (!FAILS.some(function (x) { return x.t === t; })) FAILS.push({ t: t, warn: true }); fails(); }
   function fails() {                                           // stays until someone taps it away, so a missed save is seen
-    $('fails').innerHTML = FAILS.map(function (x, i) { return '<div class="msg ' + (x.warn ? 'warn' : 'bad') + '">' + esc(x.t) + '<div class="row" style="margin-top:8px">' + (x.warn ? '' : '<button class="btn sm" type="button" data-fagain="' + i + '">Try again</button>') + '<button class="btn ghost sm" type="button" data-fx="' + i + '">OK, got it</button></div></div>'; }).join('');
-    $('msgs').className = FAILS.length || $('note').querySelector('.msgx') ? 'stick' : '';
-    on('[data-fagain]', function (b) { var x = FAILS.splice(n(b.dataset.fagain), 1)[0]; fails(); qDrop(x.k); bg(x.f, x.a, x.day, true); });
-    on('[data-fx]', function (b) { var x = FAILS.splice(n(b.dataset.fx), 1)[0]; if (x.k) qDrop(x.k); fails(); });
+    var net = FAILS.filter(function (x) { return x.net && !x.hid; }), many = net.length > 4, h = '';
+    if (FULL || many) h += '<div class="msg ' + (FULL ? 'bad' : 'warn') + '">' + (FULL ? 'This device is full. New scans are not being recorded. ' : '') + Q.all().length + ' saves are waiting on this device for a connection. They go by themselves when it\u2019s back.' +
+      '<div class="row" style="margin-top:8px"><button class="btn sm" type="button" id="bQTry">Try again now</button><button class="btn ghost sm" type="button" id="bQDl">Download a copy</button></div></div>';
+    $('fails').innerHTML = h + FAILS.map(function (x, i) { return x.hid || (many && x.net) ? '' : '<div class="msg ' + (x.warn ? 'warn' : 'bad') + '">' + esc(x.t) + (x.net ? ' It\u2019s kept on this device and goes by itself when the connection is back.' : '') + '<div class="row" style="margin-top:8px">' + (x.warn ? '' : '<button class="btn sm" type="button" data-fagain="' + i + '">Try again</button>') + '<button class="btn ghost sm" type="button" data-fx="' + i + '">OK, got it</button></div></div>'; }).join('');
+    $('msgs').className = $('fails').innerHTML || $('note').querySelector('.msgx') ? 'stick' : '';
+    if ($('bQTry')) $('bQTry').onclick = function () { NETBAD = 0; if (!retryNet()) replay(); };
+    if ($('bQDl')) $('bQDl').onclick = function () { JR.exportUnsent(); };
+    on('[data-fagain]', function (b) { var x = FAILS.splice(n(b.dataset.fagain), 1)[0]; NETBAD = 0; fails(); bg(x.f, x.a, x.day, true, x.rec); });
+    on('[data-fx]', function (b) { var i = n(b.dataset.fx), x = FAILS[i]; if (x.net) x.hid = true; else { FAILS.splice(i, 1); if (x.k) qDrop(x.k); } fails(); });   // a save waiting for signal is only hidden, never dropped
   }
   function retryNet() {                                        // saves that failed for lack of signal go again by themselves
     var l = FAILS.filter(function (x) { return x.net; }); if (!l.length || BGN || ACTN) return false;
-    FAILS = FAILS.filter(function (x) { return !x.net; }); fails(); l.forEach(function (x) { qDrop(x.k); bg(x.f, x.a, x.day, true); }); return true;
+    FAILS = FAILS.filter(function (x) { return !x.net; }); fails(); l.forEach(function (x) { bg(x.f, x.a, x.day, true, x.rec); }); return true;
   }
-  window.addEventListener('online', function () { if (D) retryNet(); });
+  window.addEventListener('online', function () { NETBAD = 0; if (D) retryNet(); });
   JR.pending = function () {                                   // Sign out waits for this (jr.js)
     if (!BGN && !ACTN) return null; note('Finishing your saves before signing out\u2026', 'warn'); return Promise.race([BG, wait(20000)]);
   };
@@ -805,11 +838,12 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if (!id) { note('Scan or type an order #.', 'bad'); return; }
     var o = byId(id);
     if (o) { sticky(id + ' is already on the ' + nice(o.day) + ' ' + tn(o.team) + ' list' + (o.status === 'filed' ? ' and is filed.' : '. File it there.')); return; }
+    var la = [c || id, '', '', 'L'], rec = hold('addLate', la); if (!rec) return;   // on the device first, then on the screen
     D.orders.push({ id: id, day: D.day, team: 'L', status: 'unopened', items: '', expItems: '', na: 0, customer: '', code: c || '', sortState: 'folder' });
     if (!bag('L')) D.bags.push({ day: D.day, team: 'L', status: 'open' });
     LT.push(id); sessionStorage.setItem('uvb_lt', JSON.stringify(LT.slice(-200)));
     note(id + ' added to the ' + nice(D.day) + ' Late bag.'); draw(); if ($('ltId')) $('ltId').focus();       // at once: the next scan may already be coming
-    bg('addLate', [c || id, '', '', 'L']);
+    bg('addLate', la, rec.day, false, rec);
   }
 
   /* 3 · Close the day */
@@ -1135,11 +1169,12 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         var wt = waitOf(id);
         if (wt && n(wt.count) && exp && it + n(wt.count) === exp && confirm(id + ': you typed ' + it + '. Unvault\u2019s list says ' + exp + ', and ' + wt.count + ' already went back. Does your ' + it + ' leave out the returned ones?\n\nOK: save ' + exp + ' in total (' + wt.count + ' returned, ' + it + ' still here).\nCancel: save ' + it + ' in total.')) { if (nn === it && na === 'all') nn = exp; it = exp; $('fItems').value = exp; }
         var args = [id, TEAM, $('fItems').value, na === 'all' ? 'all' : $('fNa').value, why];
+        var rec = hold('fileOrder', args); if (!rec) return;   // on the device first, then on the screen; what was typed stays if there is no room
         oo.status = 'filed'; oo.items = it; oo.na = nn; oo.filedBy = D.me; if (exp > 0 && it !== exp) { oo.diff = it - exp; oo.diffNote = why; oo.diffState = ''; }
         PRINT_NA = nn > 0 ? id : '';
         note(id + ' filed: ' + (nn === 0 ? it + ' items in the team bag' : nn === it ? 'whole order (' + it + ') NA, in the NA folder' : (it - nn) + ' in the team bag, ' + nn + ' NA in the NA folder') + (exp > 0 && it !== exp ? ' \u00b7 ' + (it < exp ? (exp - it) + ' missing' : (it - exp) + ' extra') : '') + '. Saving\u2026', 'ok');
         $('fId').value = ''; $('fItems').value = ''; $('fNa').value = ''; if ($('fDiff')) $('fDiff').value = ''; if ($('fWho')) $('fWho').style.display = 'none';
-        draw(); bg('fileOrder', args).then(function () { if (!BGN && /Saving/.test(($('note') || {}).textContent || '')) note(id + ' saved.', 'ok'); }); };
+        draw(); bg('fileOrder', args, rec.day, false, rec).then(function () { if (!BGN && /Saving/.test(($('note') || {}).textContent || '')) note(id + ' saved.', 'ok'); }); };
       var diffRow = function () { var oo = byId(norm($('fId').value)), exp = oo ? n(oo.expItems) : 0, got = cnt($('fItems').value) || 0, d = got - exp, show = !!(oo && exp > 0 && got > 0 && d);
         $('fDiffRow').style.display = show ? '' : 'none'; if (show) $('fDiffTxt').textContent = oo.id + ': Unvault\u2019s list says ' + exp + ', you counted ' + got + ' \u2192 ' + (d < 0 ? (-d) + ' missing' : d + ' extra') + '.'; };
       $('fItems').addEventListener('input', diffRow); $('fId').addEventListener('change', diffRow);
@@ -1181,8 +1216,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       if (el.dataset.li && el.value.trim() && !/^\d+$/.test(el.value.trim())) { note('Items must be a number.', 'bad'); return; }
       var sc = el.dataset.lc && /\s*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f-]{4,})\s*$/i.exec(el.value);   // the next bag was scanned while the cursor was in the name box
       if (sc) { el.value = el.value.slice(0, sc.index); setTimeout(function () { addLate(sc[1]); }, 0); if (el.value.trim() === (o.customer || '')) return; }
+      var ia = [id, el.dataset.lc ? el.value : null, el.dataset.li ? el.value : null], rec = hold('lateInfo', ia); if (!rec) return;
       if (el.dataset.lc) o.customer = el.value.trim(); else { o.expItems = el.value.trim(); o.items = o.expItems; }
-      bg('lateInfo', [id, el.dataset.lc ? el.value : null, el.dataset.li ? el.value : null]); }; });
+      bg('lateInfo', ia, rec.day, false, rec); }; });
     [].forEach.call(document.querySelectorAll('[data-lt]'), function (sel) { sel.onchange = function () { var t = this.value; if (!t) return; act(null, 'lateToTeam', [this.dataset.lt, t], function (r) { TEAM = r.team || TEAM; sessionStorage.setItem('uvb_team', TEAM); }); }; });
     if ($('selDay')) $('selDay').onchange = function () { goDay(this.value); };
     if ($('selBag')) $('selBag').onchange = function () { this.blur(); TEAM = this.value; sessionStorage.setItem('uvb_team', TEAM); PRINT_NA = ''; note(''); draw(); };

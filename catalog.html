@@ -291,7 +291,14 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   var API = 'https://script.google.com/macros/s/AKfycbxOzbHurdAYRDZyKhhbwucdx2fFdLX2hLass8LcaIbxJeYs9rIwNgJMqJIfPhRh2y8C/exec';
   var QS = new URLSearchParams(location.search), SID = (QS.get('s') || '').replace(/[^A-Za-z0-9]/g, '');
   var KEY = SID ? 's:' + SID : (QS.get('k') || '');
-  var PASS = ''; try { PASS = localStorage.getItem('ww_pass_' + KEY) || ''; } catch (e) {}
+  /* PASS is the PIN just typed, or an access pass from the server (works for this link only, a few days, and stops when the PIN changes).
+     Only the pass is kept on the device, never the PIN. PINs kept by older versions are used once and removed. */
+  var PASS = '', AK = 'ww_acc_' + KEY;
+  try {
+    var acc = JSON.parse(localStorage.getItem(AK) || 'null'); if (acc && acc.till > Date.now()) PASS = acc.t; else localStorage.removeItem(AK);
+    PASS = PASS || localStorage.getItem('ww_pass_' + KEY) || sessionStorage.getItem('ww_once_' + KEY) || ''; sessionStorage.removeItem('ww_once_' + KEY);
+    Object.keys(localStorage).forEach(function (k) { if (/^ww_pass_/.test(k)) localStorage.removeItem(k); });
+  } catch (e) {}
   /* Karan signed in to the team app on this device: he can turn the request list into a link for someone. */
   var TOK = '', KARAN = false; try { TOK = localStorage.getItem('jr_token') || ''; KARAN = !!TOK && localStorage.getItem('jr_name') === 'Karan'; } catch (e) {}
   var $ = function (id) { return document.getElementById(id); };
@@ -306,19 +313,34 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function money(n) { return '$' + Math.round(Number(n) || 0).toLocaleString('en-US'); }
   var TEST_BLOCK = /^(catOrder|catPartnerRequest|catListAdd|catRequestPhotos)$/;
+  /* RUN goes up each time access is checked again or refused. An answer asked for before that is thrown away, so nothing late can show. */
+  var RUN = 0, DENY = /^PASSCODE:|link is not valid any more|link has expired or was removed|^AUTH$|^GONE:/;
   function rpc(f, a) {
+    var run = RUN;
+    return rpc0(f, a).then(function (r) { if (run !== RUN) return new Promise(function () {}); return r; }, function (e) {
+      if (run !== RUN) return new Promise(function () {});
+      if (DENY.test(String(e.message || ''))) { deny(e.message); return new Promise(function () {}); }
+      throw e;
+    });
+  }
+  function rpc0(f, a) {
     if (TEST && TEST_BLOCK.test(f)) return Promise.reject(new Error('Test view: nothing was sent or saved. This is what the client would see.'));
     return fetch(API, { method: 'POST', redirect: 'follow', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({ m: 'sale', f: f, a: a || [], t: '' }) })
-      .then(function (r) { if (!r.ok) throw new Error('The catalog could not load. Please try again.'); return r.json(); })
-      .then(function (j) { if (j && j.ok) return j.r; throw new Error((j && j.e) || 'Something went wrong. Please try again.'); });
+      .then(function (r) { if (!r.ok) throw new Error('The catalog could not load. Please try again.'); return r.json(); }, function () { var e = new Error('This page needs an internet connection. Connect, then try again.'); e.off = 1; throw e; })
+      .then(function (j) { if (j && j.ok && j.r && j.r.__auth) throw new Error('AUTH'); if (j && j.ok) return j.r; throw new Error((j && j.e) || 'Something went wrong. Please try again.'); });
   }
-  function rpcT(f, a) {
+  function still() { try { return !!TOK && localStorage.getItem('jr_token') === TOK && localStorage.getItem('jr_name') === 'Karan'; } catch (e) { return false; } }
+  function rpcT(f, a) {   // Karan's tools: only while Karan is the one signed in on this device
+    var out = function () { kout(); throw new Error('Sign in to the team app as Karan on this device, then try again.'); };
+    if (!still()) return Promise.resolve().then(out);
     return fetch(API, { method: 'POST', redirect: 'follow', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({ m: 'sale', f: f, a: a || [], t: TOK }) })
       .then(function (r) { if (!r.ok) throw new Error('Could not reach the server. Try again.'); return r.json(); })
-      .then(function (j) { if (j && j.ok) return j.r; var e = (j && j.e) || ''; if (e === 'AUTH' || /SESSION_EXPIRED|sign in/i.test(e)) throw new Error('Sign in to the team app as Karan on this device, then try again.'); throw new Error(e || 'Something went wrong.'); });
+      .then(function (j) { if (!still()) out(); if (j && j.ok && !(j.r && j.r.__auth)) return j.r; var e = (j && j.ok) ? 'AUTH' : (j && j.e) || ''; if (e === 'AUTH' || /SESSION_EXPIRED|sign in/i.test(e)) throw new Error('Sign in to the team app as Karan on this device, then try again.'); throw new Error(e || 'Something went wrong.'); });
   }
+  function kout() { KARAN = false; clearTimeout(KT); $('kbar').classList.add('hide'); ['sdlg'].forEach(function (d) { var x = $(d); if (x && x.open) x.close(); }); if (ACT) { ACT = null; REQ = SAVEDREQ || {}; SAVEDREQ = null; if (ALL.length) drawTray(); } }
+  window.addEventListener('storage', function (e) { if (KARAN && (!e.key || /^jr_(token|name)$/.test(e.key)) && !still()) { kout(); if (TEST) deny('AUTH'); } });
   var ACT = null, KT = 0;   // Karan's open client list {sid,label,pin,prices}: + on a piece adds it to that list and saves by itself
   function kstat(t) { var e = document.getElementById('kstat'); if (e) e.textContent = t; }
   function saveReq() {
@@ -834,12 +856,22 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   function gate(err) {
     $('msg').classList.add('hide'); $('app').classList.add('hide'); $('gate').classList.remove('hide'); $('perr').textContent = err || ''; $('pc').value = ''; $('pc').focus();
   }
-  /* The last collection is kept on the device so the page opens straight away; fresh data replaces it a few seconds later. */
-  var CK = 'https://app.jupiterrain.com/ww-cache/' + KEY;
-  try { if (window.caches) { caches.delete('ww'); caches.delete('ww-ph'); } } catch (e) {}   // Dec 26 2026: drop the old copies of the full list and its photos kept on this device
-  function cacheGet() { try { return caches.open('ww2').then(function (c) { return c.match(CK); }).then(function (r) { return r ? r.json() : null; }).catch(function () { return null; }); } catch (e) { return Promise.resolve(null); } }
-  function cachePut(r) { try { caches.open('ww2').then(function (c) { return c.put(CK, new Response(JSON.stringify(r), { headers: { 'Content-Type': 'application/json' } })); }).catch(function () {}); } catch (e) {} }
-  function cacheDrop() { try { caches.open('ww2').then(function (c) { return c.delete(CK); }).catch(function () {}); } catch (e) {} }
+  /* Pieces and prices are never kept on the device: every opening asks the server first. Copies left by older versions are removed. */
+  try { if (window.caches) ['ww', 'ww-ph', 'ww2'].forEach(function (c) { caches.delete(c).catch(function () {}); }); } catch (e) {}
+  /* Takes every private thing off the page. */
+  function hideAll() {
+    RUN++; SHOWN = false; ALL = []; PH = {}; ASKED = {}; CUR = null; RATES = {};
+    [].forEach.call(document.querySelectorAll('dialog[open]'), function (d) { d.close(); });
+    ['grid', 'dmain', 'dth', 'dspec', 'litems', 'lsum', 'rates', 'shared', 'sitems', 'srows'].forEach(function (i) { var e = $(i); if (e) e.innerHTML = ''; });
+    ['dn', 'dsku', 'dpr', 'ddesc', 'cnt', 'pcount'].forEach(function (i) { var e = $(i); if (e) e.textContent = ''; });
+    $('app').classList.add('hide'); $('shared').classList.add('hide'); $('tray').classList.add('hide');
+  }
+  function forget() { PASS = ''; try { localStorage.removeItem(AK); } catch (e) {} }
+  function deny(why) {
+    why = String(why || ''); var had = !!PASS; hideAll(); forget();
+    if (/^PASSCODE:/.test(why)) { gate(had ? why.replace(/^PASSCODE:\s*/, '') : ''); return; }
+    $('gate').classList.add('hide'); $('msg').classList.remove('hide'); $('msg').textContent = why === 'AUTH' ? 'This view is closed. Open the link again.' : why.replace(/^GONE:\s*/, '');
+  }
   var SHOWN = false;
   document.addEventListener('click', function (e) {
     if (e.target && e.target.id === 'xopen') {
@@ -907,20 +939,18 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:36px 16px 0;l
   }
   function load() {
     $('msg').classList.remove('hide'); $('msg').innerHTML = '<span class="spin" aria-hidden="true"></span>Loading the collection…';
-    var got = false;
-    cacheGet().then(function (c) { if (c && c.items && !got && !SHOWN) { show(c); $('cnt').textContent += ' · updating…'; } });
+    RUN++;
     rpc('catalog', [KEY, PASS]).then(function (r) {
-      got = true;
-      if (!TEST) try { localStorage.setItem('ww_pass_' + KEY, PASS); } catch (e) {}
-      cachePut(r); show(r);
-    }, function (e) {
-      got = true;
-      var m = String(e.message || '');
-      if (/^PASSCODE:/.test(m)) { try { localStorage.removeItem('ww_pass_' + KEY); } catch (x) {} cacheDrop(); SHOWN = false; gate(PASS ? m.replace(/^PASSCODE:\s*/, '') : ''); return; }
-      if (SHOWN) { $('cnt').textContent = $('cnt').textContent.replace(' · updating…', '') + ' · could not refresh, showing the last copy'; return; }
-      $('msg').textContent = m;
-    });
+      if (!r || !Array.isArray(r.items)) { hideAll(); needNet('The catalog could not load. Please try again.'); return; }
+      if (r.pass && r.pass.t && !TEST) { PASS = r.pass.t; try { localStorage.setItem(AK, JSON.stringify(r.pass)); } catch (e) {} }
+      show(r);
+    }, function (e) { hideAll(); needNet(String(e.message || '')); });
   }
+  function needNet(t) {
+    var m = $('msg'), b = document.createElement('button'); m.classList.remove('hide'); m.textContent = t + ' ';
+    b.type = 'button'; b.className = 'ghost'; b.textContent = 'Try again'; b.style.cssText = 'margin-left:8px;padding:8px 16px'; b.onclick = load; m.appendChild(b);
+  }
+  window.addEventListener('pageshow', function (e) { if (e.persisted && SHOWN) { hideAll(); load(); } });   // brought back by the browser's Back button: check again first
   $('gate').addEventListener('submit', function (e) { e.preventDefault(); PASS = $('pc').value.replace(/\D/g, ''); if (!PASS) { $('perr').textContent = SID ? 'Enter the PIN.' : 'Enter the passcode.'; return; } $('gate').classList.add('hide'); load(); });
   if (TEST) {
     var tb = document.createElement('div'); tb.id = 'testbar'; tb.setAttribute('role', 'status');

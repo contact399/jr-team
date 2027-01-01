@@ -82,11 +82,21 @@ var MOD_PUSH = (function () {
       return { phones: a.filter(function (s) { return s.who === who; }).length };
     });
   }
+  /** Takes one device off. The exact address is required, so a person's other devices are never touched. */
   function unsubscribe(who, endpoint) {
+    endpoint = String(endpoint || ''); if (!endpoint) throw new Error('Which phone?');
     return lock_(function () {
-      var a = subs_().filter(function (s) { return !(s.who === who && (!endpoint || s.endpoint === endpoint)); });
+      var a = subs_().filter(function (s) { return !(s.who === who && s.endpoint === endpoint); });
       saveSubs_(a); return { phones: a.filter(function (s) { return s.who === who; }).length };
     });
+  }
+  /** The same without a sign-in, for a phone that signed out with no signal and tells us later. The address is a long secret only that phone has;
+      it can only take that one phone off that one person, and the answer says nothing about what was found. */
+  function forget(endpoint, who) {
+    endpoint = String(endpoint || ''); who = String(who || '');
+    if (!/^https:\/\/\S{20,}$/.test(endpoint) || endpoint.length > 1000 || !who) throw new Error('Which phone?');
+    if (subs_().some(function (s) { return s.who === who && s.endpoint === endpoint; })) unsubscribe(who, endpoint);
+    return { done: true };
   }
   function test(who) {
     var n = notify_(who, [{ title: 'Phone alerts are on', body: 'You will get a note here when a new task is given to you.', tag: 'jr-test' }]);
@@ -97,8 +107,8 @@ var MOD_PUSH = (function () {
   /* ---- sending ---- */
   function bytes_(u8) { var out = new Array(u8.length); for (var i = 0; i < u8.length; i++) out[i] = u8[i] > 127 ? u8[i] - 256 : u8[i]; return out; }
   function send_(s, msg) {
-    var v = vapid_();
-    var body = WebPushLib.encryptPayload(JSON.stringify(msg), s.p256dh, s.auth);
+    var v = vapid_();   // to: who it is for, so a phone someone else has signed in on does not show it (sw.js)
+    var body = WebPushLib.encryptPayload(JSON.stringify(Object.assign({}, msg, { to: s.who })), s.p256dh, s.auth);
     var r = UrlFetchApp.fetch(s.endpoint, {
       method: 'post', muteHttpExceptions: true, contentType: 'application/octet-stream', payload: bytes_(body),
       headers: { TTL: '86400', Urgency: 'high', 'Content-Encoding': 'aes128gcm', Authorization: WebPushLib.vapidAuth(s.endpoint, SUBJECT, v.priv, v.pub) }
@@ -161,7 +171,7 @@ var MOD_PUSH = (function () {
       return out;
     })();
   }
-  return { key: key, subscribe: subscribe, unsubscribe: unsubscribe, test: test, scan: scan, _notify: notify_ };
+  return { key: key, subscribe: subscribe, unsubscribe: unsubscribe, forget: forget, test: test, scan: scan, _notify: notify_ };
 })();
 
 /* ---- plug into the router (no edits to Code.gs needed). Keep this file BELOW Code.gs, Register and Calls. ---- */
@@ -170,6 +180,7 @@ var JR_route_before_push_ = JR_route_;
 JR_route_ = function (q) {
   if (q && String(q.m || '') === 'push') {
     var f = String(q.f || ''), a = Array.isArray(q.a) ? q.a : [];
+    if (f === 'forget') return MOD_PUSH.forget(a[0], a[1]);
     if (JR_PUSH_PUB_.indexOf(f) < 0) throw new Error('Unknown action.');
     var name = q.t ? MOD_TASKS._who(String(q.t)) : null;
     if (!name) return { __auth: true };

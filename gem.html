@@ -172,10 +172,12 @@ function say(m,err){const s=$('#status');s.textContent=m;s.classList.toggle('err
 const mq=matchMedia('(max-width:760px)'),phone=()=>mq.matches;
 function calc(gem,cut,gf,cf,round,diamond,L,W,D,q){
   if(round&&!(W>0))W=L;   // round stones: width can be left empty
-  if(!gf||!cf||!(L>0&&W>0&&D>0))return null;
-  const n=q>=1?Math.floor(q):1,est=L*W*D*cf*gf;
+  const n=qtyOf(q);if(!gf||!cf||!n||!(L>0&&W>0&&D>0))return null;
+  const est=L*W*D*cf*gf;
   return{gem,cut,L,W,D,q:n,est,row:est*n,diamond};
 }
+/* Quantity: empty means 1. Anything typed must be a whole number, 1 or more; 0 comes back for everything else. */
+function qtyOf(v){v=String(v??'').trim();return v===''?1:/^\d+$/.test(v)&&+v>=1&&+v<=100000?+v:0}
 const val=(r,c)=>r.querySelector(c).value;
 const gemOf=r=>val(r,'.gem')==='Other'?r._o.name:val(r,'.gem'),cutOf=r=>val(r,'.shape')==='Other'?r._k.name:val(r,'.shape');
 const likeOf=r=>val(r,'.shape')==='Other'?r._k.like:val(r,'.shape'),isRound=r=>likeOf(r)==='Round';
@@ -205,7 +207,7 @@ function createRow(v={}){
       if(v==='Other'||v==='Edit'){inp.value=inp.dataset.was;askOther(r,c);return}
       choose(r,c,v);recompute(r);refresh()});return}
     inp.addEventListener('input',()=>{
-      const v=inp.value.replace(',','.').replace(inp.matches('.qty')?/[^0-9]/g:/[^0-9.]/g,'').replace(/(\..*)\./g,'$1');
+      const v=inp.value.replace(',','.').replace(inp.matches('.qty')?/[^0-9.\-]/g:/[^0-9.]/g,'').replace(/(\..*)\./g,'$1');
       if(v!==inp.value)inp.value=v;fresh=false;recompute(r);refresh()});
     inp.addEventListener('focus',()=>{if(phone()&&cur!==inp)setCur(inp)});
     inp.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();advance(inp)}});
@@ -218,14 +220,15 @@ function createRow(v={}){
 }
 const same=r=>({gem:val(r,'.gem'),shape:val(r,'.shape'),...(val(r,'.gem')==='Other'&&{o:r._o}),...(val(r,'.shape')==='Other'&&{k:r._k})});
 function recompute(r){
-  const g=c=>parseFloat(val(r,c)),gv=val(r,'.gem'),x=r._c=calc(gemOf(r),cutOf(r),!FX?0:gv==='Other'?r._o.sg*FX.perSg:FX.stones[gv],CUT[likeOf(r)],isRound(r),gv==='Diamond',g('.dl'),g('.dw'),g('.dd'),g('.qty'));
+  const g=c=>parseFloat(val(r,c)),gv=val(r,'.gem'),x=r._c=calc(gemOf(r),cutOf(r),!FX?0:gv==='Other'?r._o.sg*FX.perSg:FX.stones[gv],CUT[likeOf(r)],isRound(r),gv==='Diamond',g('.dl'),g('.dw'),g('.dd'),val(r,'.qty'));
+  const badQ=!qtyOf(val(r,'.qty'));$('.qty',r).setAttribute('aria-invalid',badQ);$('.qty',r).style.color=badQ?'#B3261E':'';
   r.dataset.active=!!x;$('.ce',r).textContent=x?f3(x.est):'–';$('.cr',r).textContent=x?f3(x.row):'–';
   $('.dw',r).placeholder=isRound(r)?'= L':'W mm';
   const ln=$('.line',r),some=val(r,'.dl')||val(r,'.dw')||val(r,'.dd');ln.classList.toggle('add',!some);ln.replaceChildren();
   if(!some){ln.textContent='+ Add stone';return}
   const d=document.createElement('span'),m=document.createElement('small'),b=document.createElement('b');d.className='d';
   d.textContent=gemOf(r)+' · '+cutOf(r);m.textContent=[val(r,'.dl')||'?',val(r,'.dw')||(isRound(r)?val(r,'.dl'):'')||'?',val(r,'.dd')||'?'].join(' × ')+' mm'+(+val(r,'.qty')>1?' · '+val(r,'.qty')+' pcs':'');
-  d.append(m);b.textContent=x?f3(x.row)+' ct':FX?'Finish':'…';ln.append(d,b);
+  d.append(m);b.textContent=x?f3(x.row)+' ct':badQ?'Check qty':FX?'Finish':'…';ln.append(d,b);
 }
 function renumber(){[...rowsEl.children].forEach((r,i)=>$('.n',r).textContent=i+1)}
 function refresh(){
@@ -303,7 +306,7 @@ const paperDlg=$('#paper');let paperRows=[],paperRun=0,paperStock='';
 function paperRow(x){
   const n=v=>{v=typeof v==='number'?v:parseFloat(v);return v>=.3&&v<=100?String(v):''},find=(l,t)=>l.find(a=>a[0].toLowerCase()===t.toLowerCase()),bad=[];
   const st=String(x.stone||'').trim().slice(0,40),ct=String(x.cut||'').trim().slice(0,40),g=find(GEMS,st),c=find(CUTS,ct),sg=KNOWN[st.toLowerCase()]||0;
-  const v={L:n(x.L),W:n(x.W),D:n(x.D),q:x.qty>1&&x.qty<1000?String(Math.floor(x.qty)):''};
+  const v={L:n(x.L),W:n(x.W),D:n(x.D),q:x.qty==null||+x.qty===1?'':String(x.qty).slice(0,8)};if(!qtyOf(v.q)){v.q='';bad.push('quantity '+String(x.qty).slice(0,8)+' is not a whole number')}
   if(g)v.gem=g[0];else{v.gem='Other';v.o={name:st||'Stone?',sg};if(!sg)bad.push(st?'stone not on the list':'no stone')}
   if(c)v.shape=c[0];else{v.shape='Other';v.k={name:ct||'Cut?',like:''};bad.push(ct?'cut not on the list':'no cut')}
   if(!v.L||!v.D||(!v.W&&v.shape!=='Round'))bad.push('a size is missing');
@@ -472,7 +475,7 @@ function drawSaved(){
     row.className='saved-item';b.className='si-btns';m.className='muted';n.textContent=name;m.textContent=info;d.append(n,m);b.append(...bs);row.append(d,b);box.append(row)};
   const btn=(t,fn)=>{const b=mkBtn(t);b.addEventListener('click',fn);return b};
   hit.slice(0,60).forEach(e=>{
-    if(e.wait){line(e.sku,(e.clash?'Not saved: '+e.clash.by+' also saved this SKU · ':'Waiting to send · ')+e.stones+(e.stones===1?' stone · ':' stones · ')+f2(e.ct)+' ct',btn(e.clash?'Choose':'Open',()=>e.clash?askClash(e.sku):setStock(e.sku)));return}
+    if(e.wait){line(e.sku,(e.clash?'Not saved: '+e.clash.by+' also saved this SKU · ':e.err?'Not saved yet: '+e.err+' · ':'Waiting to send · ')+e.stones+(e.stones===1?' stone · ':' stones · ')+f2(e.ct)+' ct',btn(e.clash?'Choose':'Open',()=>e.clash?askClash(e.sku):setStock(e.sku)));return}
     const bs=[btn('Open',()=>{setStock(e.sku);togglePanel(false)})];
     if(JR.name()==='Karan'||JR.name()===e.by){const d=mkBtn('Delete');twoStep(d,'Delete?',async()=>{try{await gemRpc('deleteEntry',e.sku,e.ver);if(stock===e.sku){ver='';saveDraft();note('')}say('Deleted '+e.sku+'.');loadList()}catch(x){say(x.message,true)}});bs.push(d)}
     line(e.sku,about(e),...bs)});
@@ -484,9 +487,10 @@ function drawSaved(){
 $('#findSku').addEventListener('input',drawSaved);$('#findSku').addEventListener('focus',()=>closePad());
 function togglePanel(on){const p=$('#savedPanel');p.hidden=!on;$('#savedBtn').setAttribute('aria-expanded',on);if(on){closePad();loadList();send();p.scrollIntoView({block:'nearest'})}}
 /* put the open sheet in the outbox under its SKU; false if it could not be kept */
+const QMSG='One quantity is not a whole number of 1 or more. Fix it, then save.',badQty=()=>[...rowsEl.children].some(r=>!qtyOf(val(r,'.qty')));
 function keep(replace){
   const t=sums();if(!FX||!stock||!t.a.length)return false;
-  const o=out();o[stock]={sku:stock,ver,rows:rowsData(),stones:t.stones,ct:t.all,dia:t.dia,col:t.col,nonce:Date.now().toString(36)+Math.random().toString(36).slice(2,8),...(replace&&{replace})};
+  const o=out();o[stock]={sku:stock,ver,rows:rowsData().filter(x=>x.L||x.W||x.D),stones:t.stones,ct:t.all,dia:t.dia,col:t.col,nonce:Date.now().toString(36)+Math.random().toString(36).slice(2,8),...(replace&&{replace})};
   if(!store.set(OUT,o))return false;
   if(currentId){store.set(SAVED,store.get(SAVED,[]).filter(x=>x.id!==currentId));currentId=null}
   dirty=false;saveDraft();drawSaved();return true;
@@ -495,27 +499,34 @@ function keep(replace){
 function park(){
   if(!dirty||!rowsData().length)return true;
   if(!stock){say('These stones have no SKU yet. Scan it and save, or tap New to clear them.',true);return false}
-  if([...rowsEl.children].some(r=>!r._c&&(val(r,'.dl')||val(r,'.dw')||val(r,'.dd')))){say('Finish the stone with a missing size on '+stock+' first.',true);return false}
+  if([...rowsEl.children].some(r=>!r._c&&(val(r,'.dl')||val(r,'.dw')||val(r,'.dd')))){say(badQty()?QMSG:'Finish the stone with a missing size on '+stock+' first.',true);return false}
   if(!keep()){say('Could not keep '+stock+'. Check the connection and save it first.',true);return false}
   send();return true;
 }
+/* The save leaves this phone's outbox only when the server confirms this very SKU with a version number. Anything else keeps it here. */
+const sure=(x,sku)=>!!(x&&typeof x==='object'&&x.entry&&typeof x.entry==='object'&&x.entry.sku===sku&&String(x.entry.ver||''));
 async function send(){
   if(sending){again=true;return}sending=true;
-  try{
+  try{await JR.lock('gem-out-'+JR.name(),async()=>{
     do{again=false;
       for(const sku of Object.keys(out())){
         const e=out()[sku];if(!e||e.clash)continue;let x;
-        try{x=await gemRpc('saveEntry',e)}catch(err){if(/connection|Server error/i.test(err.message)){if(stock===sku)note('No signal. Kept on this phone; it sends by itself when you are back online.')}else say(sku+' not saved: '+err.message,true);continue}
+        try{const{err:_,...body}=e;x=await gemRpc('saveEntry',body)}catch(err){
+          if(err.code==='AUTH'||err.code==='SESSION')return;
+          if(err.code==='NET'||/connection|Server error/i.test(err.message)){if(stock===sku)note('No signal. Kept on this phone; it sends by itself when you are back online.')}
+          else{flagOut(sku,e.nonce,err.message);if(stock===sku)note('Not saved: '+err.message+' Kept on this phone.');say(sku+' not saved: '+err.message,true)}continue}
+        if(!sure(x,sku)||(!x.conflict&&x.ok!==true)){flagOut(sku,e.nonce,'the server did not confirm it');if(stock===sku)note('Not confirmed by the server. Kept on this phone; it will be tried again.');continue}
         const o=out(),now=o[sku];if(!now)continue;
         if(x.conflict){if(now.nonce===e.nonce){now.clash=x.entry;store.set(OUT,o);if(stock===sku)askClash(sku);else say(sku+' was also saved by '+x.entry.by+'. Open Entries to choose.',true)}else again=true;continue}
         if(now.nonce===e.nonce)delete o[sku];else{now.ver=x.entry.ver;again=true}   // edited again while sending
-        store.set(OUT,o);
+        if(!store.set(OUT,o))continue;
         if(stock===sku){ver=x.entry.ver;saveDraft();if(!o[sku])note('Saved for the team · '+about(x.entry))}
         entries=[x.entry,...entries.filter(z=>z.sku!==sku)];
       }
-    }while(again);
+    }while(again)})
   }finally{sending=false;drawSaved()}
 }
+function flagOut(sku,nonce,why){const o=out();if(o[sku]&&o[sku].nonce===nonce){o[sku].err=String(why).slice(0,160);store.set(OUT,o)}}
 window.addEventListener('online',()=>{send();loadList()});
 let clashSku='';
 function askClash(sku){
@@ -542,7 +553,7 @@ async function lookUp(sku){
 function need(){if(!FX){say('Weights are still loading. Check the connection.',true);return null}const t=sums();if(!t.a.length){say('Add at least one stone first.',true);return null}return t}
 $('#saveBtn').onclick=()=>{
   if(!need())return;if(!stock){say('Scan or type the SKU first, then save.',true);$('#scanBtn').focus();return}
-  if([...rowsEl.children].some(r=>!r._c&&(val(r,'.dl')||val(r,'.dw')||val(r,'.dd')))){say('One stone is missing a size. Finish it or remove it, then save.',true);return}
+  if([...rowsEl.children].some(r=>!r._c&&(val(r,'.dl')||val(r,'.dw')||val(r,'.dd')))){say(badQty()?QMSG:'One stone is missing a size. Finish it or remove it, then save.',true);return}
   if(!keep()){say('This phone could not keep the entry. Use PDF or CSV.',true);return}note('Saving '+stock+'…');send()};
 $('#savedBtn').onclick=()=>togglePanel($('#savedPanel').hidden);
 twoStep($('#newBtn'),'Clear?',()=>{loadSheet('',null,[]);openBlank();scrollTo(0,0)});
