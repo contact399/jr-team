@@ -27,8 +27,10 @@ main{padding:0 12px calc(90px + env(safe-area-inset-bottom,0px));max-width:1100p
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
 .card h2{margin:0 0 6px;font:600 21px "Cormorant Garamond",Georgia,serif}
 .hint{font-size:13px;color:var(--muted);margin:2px 0 10px}
-.msg{padding:11px 13px;border-radius:10px;font-size:14px;margin:8px 0;white-space:pre-line}
+.msg{padding:11px 13px;overflow:hidden;border-radius:10px;font-size:14px;margin:8px 0;white-space:pre-line}
 .msg.ok{background:var(--ok-soft);color:var(--ok)} .msg.bad{background:var(--bad-soft);color:var(--bad)} .msg.warn{background:var(--warn-soft);color:var(--warn)} .msg.info{background:var(--info-soft);color:var(--info)}
+#msgs.stick{position:sticky;top:calc(50px + env(safe-area-inset-top,0px));z-index:45;max-height:45vh;overflow:auto;background:var(--bg)}
+.msgx{float:right;border:0;background:none;font:700 18px/1 inherit;color:inherit;cursor:pointer;padding:4px 8px;margin:-4px -6px 0 8px;min-height:32px}
 .next{font-size:16px;font-weight:600}
 .pill{display:inline-block;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;white-space:nowrap}
 .pill.ok{background:var(--ok-soft);color:var(--ok)} .pill.sort{background:#14532d;color:#fff} .sortsec{display:flex;justify-content:space-between;align-items:center;background:#14532d;color:#fff;border-radius:8px;padding:8px 12px;margin:16px 0 6px;font-weight:600} .sortsec .cu{color:#d1fae5} .pill.warn{background:var(--warn-soft);color:var(--warn)} .pill.bad{background:var(--bad-soft);color:var(--bad)} .pill.na{background:var(--na-soft);color:var(--na)} .pill.info{background:var(--info-soft);color:var(--info)}
@@ -78,8 +80,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 </header>
 <main>
   <div class="tabs" id="tabs" role="tablist" aria-label="Sections"></div>
-  <div id="fails" role="alert"></div>
-  <div id="note" aria-live="polite"></div>
+  <div id="msgs">
+    <div id="fails" role="alert"></div>
+    <div id="note" aria-live="polite"></div>
+  </div>
   <div id="view"></div>
 </main>
 
@@ -94,7 +98,11 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   var FOLD = { list: null, open: '', orders: null }, RV = { id: '', why: '' }, LOG = null, D = null, TAB = hashTab() || sessionStorage.getItem('uvb_tab') || 'bags', TEAM = sessionStorage.getItem('uvb_team') || '', UP = { team: '', list: [], name: '' }, FOUND = null, PRINT_NA = '';
   var DAY = sessionStorage.getItem('uvb_day') || '';            // which open day this screen works on ('' = newest)
   var run = function (f, a) { return runOn(DAY, f, a); };
-  function runOn(day, f, a) { return JR.rpc('uvbags', 'withDay', [day, f, a || []]); }
+  function runOn(day, f, a) {                                  // a call that never answers must not hold up every save after it
+    var t, slow = /^(upload|uploadAll|importCodes|markReturned|checkReturnsEmail|checkSplitEmail|clearDay)$/.test(f) ? 330000 : 60000;
+    return Promise.race([JR.rpc('uvbags', 'withDay', [day, f, a || []]), new Promise(function (ok, no) { t = setTimeout(function () { no(new Error('No connection. The server took too long to answer.')); }, slow); })])
+      .then(function (r) { clearTimeout(t); return r; }, function (e) { clearTimeout(t); throw e; });
+  }
   /* Links from alerts and the red banner: unvault.html#review, #day, #returns. The # is cleared so the same link works again. */
   function hashTab() {
     var h = location.hash.slice(1); if (['review', 'day', 'returns', 'sheets', 'bags', 'find'].indexOf(h) < 0) return '';
@@ -105,7 +113,13 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function cnt(v) { v = String(v == null ? '' : v).trim(); return !v ? '' : /^\d{1,3}$/.test(v) ? Number(v) : null; }
   var $ = function (id) { return document.getElementById(id); };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  function note(t, k) { $('note').innerHTML = t ? '<div class="msg ' + (k || 'ok') + '">' + esc(t) + '</div>' : ''; }
+  /* Problems stay in view while the page is scrolled; the x takes them away. */
+  function note(t, k) {
+    var bad = k === 'bad' || k === 'warn';
+    $('note').innerHTML = t ? '<div class="msg ' + (k || 'ok') + '"><span>' + esc(t) + '</span>' + (bad ? '<button class="msgx" type="button" aria-label="Close this message">\u00d7</button>' : '') + '</div>' : '';
+    var x = $('note').querySelector('.msgx'); if (x) x.onclick = function () { note(''); };
+    $('msgs').className = (t && bad) || FAILS.length ? 'stick' : '';
+  }
   function norm(v) {   // same rule as the server: "New note added for order NNCV3L" -> NNCV3L
     var s = String(v == null ? '' : v).toUpperCase().replace(/[#"']/g, ' ').trim(); if (!s) return '';
     var m = /\bORDER\s*(?:NO\b\.?|NUMBER\b|#)?\s*:?\s*([A-Z0-9][A-Z0-9-]{2,24})\b/.exec(s); if (m) return m[1];
@@ -117,45 +131,68 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   var LIB = { xlsx: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js', cam: 'https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js', pdf: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js', pdfw: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js' };
 
   /* ---------- server calls ---------- */
-  var ACTN = 0, SAVES = 0;                                     // SAVES moves on with every save, so an older refresh can't overwrite it
+  var ACTN = 0, SAVES = 0;                                     // SAVES moves on with every save, so an older reply can't overwrite it
+  var CLEAR = { takeOut: /^#rv/, backIn: /^#rv/, takeFor: /^#r[A-Z]/, shipped: /^#r[A-Z]/, upload: /^#up/, uploadAll: /^#up/, markReturned: /^#rl/, closeDay: /data-ck/ };   // boxes a finished action empties; anything else typed stays
   function act(btn, f, a, after) {
-    var was = DAY, day = D ? D.day : DAY; ACTN++;             // the date on screen when it was tapped
+    var was = DAY, day = D ? D.day : DAY, s0 = snap(), sv; ACTN++;             // the date on screen when it was tapped
     if (btn) { btn.disabled = true; btn.dataset.t = btn.innerHTML; btn.innerHTML = '<span class="spin" aria-hidden="true"></span>'; }
-    return BG.then(function () { return runOn(day, f, a); }).then(function (r) {   // saves still on their way go first
-      ACTN--; SAVES++;
+    return BG.then(function () { sv = SAVES; return runOn(day, f, a); }).then(function (r) {   // saves still on their way go first
+      ACTN--;
       if (r && r.__auth) { JR.signOut(); return; }
-      if (DAY === was && (!was || day === was || r.day === was)) { D = r; keepDay(); }   // else another date was picked meanwhile: keep that one
+      var fresh = r && r.orders && !BGN && sv === SAVES; SAVES++;
+      if (fresh && (DAY === was && (!was || day === was || r.day === was))) { D = r; keepDay(); }   // else another date was picked meanwhile: keep that one
       note(r.msg || '', r.conflicts && r.conflicts.length ? 'warn' : 'ok');
       if (r.conflicts && r.conflicts.length) note(r.msg + '\nNot added:\n· ' + r.conflicts.join('\n· '), 'warn');
       if (r.printNa) PRINT_NA = r.printNa;
       if ((f === 'takeOut' || f === 'backIn') && JR.uvbBanner) JR.uvbBanner();
       if (f === 'backIn' && LOG) setTimeout(loadLog, 0);
-      if ((f === 'takeOut' || f === 'backIn') && TAB === 'review') setTimeout(function () { $('rvId') && $('rvId').focus(); }, 50);   // ready for the next scan
+      if ((f === 'takeOut' || f === 'backIn') && TAB === 'review') setTimeout(function () { if (!typing() && $('rvId')) $('rvId').focus(); }, 50);   // ready for the next scan
       if (after) after(r);
-      draw();
-    }, function (e) { ACTN--; note(e.message, 'bad'); if (btn) { btn.disabled = false; btn.innerHTML = btn.dataset.t; } });
+      draw(D.day === day && snap().filter(function (x) { return !CLEAR[f] || !CLEAR[f].test(x.k) || (!x.node && !s0.some(function (y) { return y.k === x.k && y.v === x.v; })); }));
+      if (!fresh && !BGN) boot(true);                          // something else was saved at the same time: get the full picture
+    }, function (e) {
+      ACTN--; note(e.message, 'bad');
+      if (btn) { btn.disabled = false; btn.innerHTML = btn.dataset.t; }
+      if (f === 'closeDay' || /No connection|Server error/i.test(e.message)) boot(true);   // the places to count may have changed, or it was saved after all; what's typed stays
+    });
   }
   function typing() { var x = document.activeElement; return !!(x && /INPUT|TEXTAREA|SELECT/.test(x.tagName)); }
+  /* In the middle of something? An empty scan box with the cursor in it doesn't count: the page puts the cursor there itself. */
+  function busy() { var x = document.activeElement; return typing() && !(/^(fId|rvId|rId|ltId|qId)$/.test(x.id) && !x.value); }
   /* keep: a refresh in the background. What's typed on the screen stays. */
-  var BOOTN = 0;
+  var BOOTN = 0, BOOTED = 0;
   function boot(keep) {
     var my = ++BOOTN, day = DAY, sv = SAVES;
     runOn(day, 'boot').then(function (r) {
       if (r && r.__auth) { JR.signOut(); return; }
       if (my !== BOOTN || (day && DAY !== day)) return;        // a newer refresh or another date is on its way
       if (D && D.day === day && (BGN || sv !== SAVES)) { if (!BGN) boot(keep); return; }   // something was saved meanwhile: this copy is old
-      D = r; keepDay();
-      if (keep === 'quiet' && typing()) return;
-      draw(!!keep); replay();
-    }, function (e) { if (my !== BOOTN) return; if (!D) $('sub').textContent = ''; if (keep !== 'quiet') note(e.message, 'bad'); });
+      var same = D && D.day === r.day && D.today === r.today;
+      D = r; keepDay(); BOOTED = Date.now(); replay();
+      if (keep === 'quiet' && same && busy()) return;
+      draw(!!keep && same);
+    }, function (e) {
+      if (my !== BOOTN) return;
+      if (!D) { $('sub').textContent = ''; if (keep !== 'quiet') note(e.message, 'bad'); return; }
+      if (DAY && D.day !== DAY) { var t = nice(DAY); keepDay(); draw(); note(t + ' couldn\u2019t be opened, so you\u2019re still on ' + nice(D.day) + '. ' + e.message, 'bad'); return; }
+      if (keep !== 'quiet') note(e.message, 'bad');
+    });
   }
+  /* Another date: nothing can be scanned or tapped until it's really on the screen. */
+  function goDay(day) {
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    DAY = day; sessionStorage.setItem('uvb_day', DAY); UP.day = ''; PRINT_NA = ''; RV = { id: '', why: '' }; RT = { id: '', urg: false }; note(''); draw(); boot();
+  }
+  /* An order this page doesn't have yet (added by someone else, or finished long ago): ask the server. */
+  function upsert(o) { var i = D.orders.findIndex(function (x) { return x.id === o.id; }); if (i >= 0) D.orders[i] = o; else D.orders.push(o); return o; }
+  function fetchOrder(v) { return run('find', [v]).then(function (r) { return r && r.order ? byId(r.order.id) || upsert(r.order) : null; }); }
 
   /* ---------- order helpers ---------- */
   function base(o) { return n(o.items) - n(o.na); }
   function decided(o) { return !!o.decision || (o.status === 'filed' && base(o) === 0); }
   function retNeed(o) { return n(o.na) > 0 || n(o.ret) > 0; }
   function where(o) {
-    var wt = o.status === 'unopened' && D.waits && D.waits[o.id];
+    var wt = o.status === 'unopened' && waitOf(o.id);
     if (wt) return ['Unopened here, but Unvault returned ' + (wt.count || 'it') + (wt.date ? ' on ' + nice(wt.date) : ''), 'bad'];
     if (o.status === 'unopened') return [o.day < D.day ? 'Unopened box · from ' + nice(o.day) : 'Unopened box', 'warn'];
     if (o.outWhy) return ['Out: ' + o.outWhy + ' · ' + o.outBy, 'bad'];
@@ -169,6 +206,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if (n(o.na) > 0) return [base(o) + ' in safe bag · ' + o.na + ' in NA bag', 'na'];
     return ['In safe bag', 'ok'];
   }
+  function waitOf(id) { var w = D.waits && D.waits[id]; return w && !w.undo ? w : null; }   // Unvault says it went back, but it isn't filed yet
   /* Can it be pulled to review? After a part return, the rest is still in its folder. */
   function canPull(o) { return o.status === 'filed' && !o.outWhy && (inSafe(o) > 0 || (!o.retState && n(o.na) > 0)); }
   function decisionText(o) {
@@ -262,10 +300,17 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function qSet(l) { try { l.length ? localStorage.setItem(QK, JSON.stringify(l.slice(-300))) : localStorage.removeItem(QK); } catch (e) {} }
   function qDrop(k) { qSet(qAll().filter(function (x) { return x.k !== k; })); QOWN = QOWN.filter(function (x) { return x !== k; }); }
   setInterval(function () { if (QOWN.length) qSet(qAll().map(function (x) { if (QOWN.indexOf(x.k) >= 0) x.at = Date.now(); return x; })); }, 5000);   // still being sent by this page
+  var RPT = 0, OTHER = '';
   function replay() {                                          // left over from a page that was closed too soon
-    var mine = [], rest = [];
-    qAll().forEach(function (x) { (QOWN.indexOf(x.k) < 0 && x.me === D.me && (x.tab === QTAB || Date.now() - x.at > 90000) ? mine : rest).push(x); });
-    if (!mine.length) { if (rest.some(function (x) { return x.me === D.me && QOWN.indexOf(x.k) < 0; })) setTimeout(replay, 91000); return; }
+    var mine = [], rest = [], wait1 = false, who = {};
+    qAll().forEach(function (x) {
+      var own = QOWN.indexOf(x.k) >= 0; (!own && x.me === D.me && (x.tab === QTAB || Date.now() - x.at > 90000) ? mine : rest).push(x);
+      if (!own && x.me === D.me) wait1 = true; if (x.me !== D.me) who[x.me] = (who[x.me] || 0) + 1;
+    });
+    var o = Object.keys(who).map(function (w) { return who[w] + ' save' + (who[w] === 1 ? '' : 's') + ' by ' + w; }).join(' and ');
+    if (o && o !== OTHER) sticky(o + ' didn\u2019t finish on this device. They\u2019re kept here and finish when that person signs in on this device again.');
+    OTHER = o;
+    if (!mine.length) { if (wait1) { clearTimeout(RPT); RPT = setTimeout(function () { if (D) replay(); }, 91000); } return; }
     qSet(rest); note('Finishing ' + mine.length + ' save' + (mine.length === 1 ? '' : 's') + ' from before\u2026', 'info');
     var bad = FAILS.length;
     mine.forEach(function (x) { bg(x.f, x.a, x.day, true); });
@@ -275,52 +320,85 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function bg(f, a, onDay, again) {
     var day = onDay || D.day, k = QT + '-' + (++QN); BGN++; SAVES++; QOWN.push(k);
     qSet(qAll().concat([{ k: k, tab: QTAB, me: D.me, day: day, f: f, a: a, at: Date.now() }]));
-    var go = function (left) {
+    var sv, go = function (left) {
+      sv = SAVES;
       return runOn(day, f, a).catch(function (e) {
-        if (again && /already filed/i.test(e.message)) return null;   // the first try did reach the server
-        if (left && /No connection|Server error|Busy saving/i.test(e.message)) { again = true; note('Still saving ' + bgName(f, a) + '. Keep this page open\u2026', 'warn'); return wait(RETRY[RETRY.length - left]).then(function () { return go(left - 1); }); }
+        if (again && f === 'fileOrder' && /already filed/i.test(e.message)) {      // did the first try reach the server, or did someone else file it with another count?
+          return runOn(day, 'find', [a[0]]).then(function (r) {
+            var o = r && r.order, na = a[3] === 'all' ? n(a[2]) : n(a[3]); if (!o || (n(o.items) === n(a[2]) && n(o.na) === na)) return null;
+            throw new Error('it was already filed by ' + (o.filedBy || 'someone') + ' with ' + n(o.items) + ' items' + (n(o.na) ? ' (' + n(o.na) + ' NA)' : '') + '; this count was ' + n(a[2]) + (na ? ' (' + na + ' NA)' : '') + '. Count it again.');
+          });
+        }
+        throw e;
+      }).catch(function (e) {
+        if (left && NET.test(e.message)) { again = true; note('Still saving ' + bgName(f, a) + '. Keep this page open\u2026', 'warn'); return wait(RETRY[RETRY.length - left]).then(function () { return go(left - 1); }); }
         throw e;
       });
     };
     BG = BG.then(function () { return go(RETRY.length); }).then(function (r) {
       if (r && r.__auth) { BGN--; JR.signOut(); return; }       // stays on the device until this person signs in again
+      var fresh = sv === SAVES && !ACTN;
       BGN--; SAVES++; qDrop(k);
+      if (r && f === 'addLate' && r.late && !r.already && LT.indexOf(r.late) < 0) { LT.push(r.late); sessionStorage.setItem('uvb_lt', JSON.stringify(LT.slice(-200))); }
       if (r && r.conflicts && r.conflicts.length) note(r.msg, 'warn');
-      else if (r && r.warn && !again) note(r.warn, 'warn');
-      else if (r && f === 'fileOrder' && / Unvault already returned /.test(r.msg || '')) note(r.msg, 'ok');
+      else if (r && r.warn && !again) { if (r.already) sticky(r.warn); else note(r.warn, 'warn'); }
+      else if (r && ((f === 'fileOrder' && / Unvault already returned /.test(r.msg || '')) || (f === 'addLate' && isCode(a[0])))) note(r.msg, 'ok');
       if (BGN) return;
       if (/^Still saving/.test($('note').textContent)) note('Everything is saved.', 'ok');
-      if (r && r.orders && r.day === DAY) { D = r; if (!typing()) draw(true); } else boot(r && r.already ? true : 'quiet');
+      if (fresh && r && r.orders && r.day === DAY) { D = r; if (!busy()) draw(true); } else boot(r && r.already ? true : 'quiet');
     }, function (e) {
       BGN--; SAVES++; if (/sign in again/i.test(e.message)) return;
-      qDrop(k); FAILS.push({ f: f, a: a, day: day, t: bgName(f, a) + ' (' + nice(day) + ') was NOT saved: ' + e.message }); fails(); note('');
+      // kept on the device too, so closing the page doesn't make anyone forget it
+      FAILS.push({ k: k, net: NET.test(e.message), f: f, a: a, day: day, t: bgName(f, a) + ' (' + nice(day) + ') was NOT saved: ' + e.message }); note(''); fails();
       if (!BGN) boot(true);
     });
     return BG;
   }
+  var NET = /No connection|Server error|Busy saving|isn.t answering/i;
   var QN = 0, RETRY = [1500, 4000, 10000];
-  function bgName(f, a) { return (f === 'fileOrder' ? 'Filing ' : f === 'addLate' ? 'Late package ' : 'Late package details for ') + a[0]; }
+  function bgName(f, a) { return (f === 'fileOrder' ? 'Filing ' : f === 'addLate' ? 'Late package ' : 'Late package details for ') + (isCode(a[0]) ? 'with barcode ' + isCode(a[0]).slice(0, 8) + '\u2026' : a[0]); }
+  function sticky(t) { if (!FAILS.some(function (x) { return x.t === t; })) FAILS.push({ t: t, warn: true }); fails(); }
   function fails() {                                           // stays until someone taps it away, so a missed save is seen
-    $('fails').innerHTML = FAILS.map(function (x, i) { return '<div class="msg bad">' + esc(x.t) + '<div class="row" style="margin-top:8px"><button class="btn sm" type="button" data-fagain="' + i + '">Try again</button><button class="btn ghost sm" type="button" data-fx="' + i + '">OK, got it</button></div></div>'; }).join('');
-    on('[data-fagain]', function (b) { var x = FAILS.splice(n(b.dataset.fagain), 1)[0]; fails(); bg(x.f, x.a, x.day); });
-    on('[data-fx]', function (b) { FAILS.splice(n(b.dataset.fx), 1); fails(); });
+    $('fails').innerHTML = FAILS.map(function (x, i) { return '<div class="msg ' + (x.warn ? 'warn' : 'bad') + '">' + esc(x.t) + '<div class="row" style="margin-top:8px">' + (x.warn ? '' : '<button class="btn sm" type="button" data-fagain="' + i + '">Try again</button>') + '<button class="btn ghost sm" type="button" data-fx="' + i + '">OK, got it</button></div></div>'; }).join('');
+    $('msgs').className = FAILS.length || $('note').querySelector('.msgx') ? 'stick' : '';
+    on('[data-fagain]', function (b) { var x = FAILS.splice(n(b.dataset.fagain), 1)[0]; fails(); qDrop(x.k); bg(x.f, x.a, x.day, true); });
+    on('[data-fx]', function (b) { var x = FAILS.splice(n(b.dataset.fx), 1)[0]; if (x.k) qDrop(x.k); fails(); });
   }
+  function retryNet() {                                        // saves that failed for lack of signal go again by themselves
+    var l = FAILS.filter(function (x) { return x.net; }); if (!l.length || BGN) return false;
+    FAILS = FAILS.filter(function (x) { return !x.net; }); fails(); l.forEach(function (x) { qDrop(x.k); bg(x.f, x.a, x.day, true); }); return true;
+  }
+  window.addEventListener('online', function () { if (D) retryNet(); });
+  JR.pending = function () {                                   // Sign out waits for this (jr.js)
+    if (!BGN && !ACTN) return null; note('Finishing your saves before signing out\u2026', 'warn'); return Promise.race([BG, wait(20000)]);
+  };
   window.addEventListener('beforeunload', function (e) { if ((BGN || ACTN) && JR.token()) { e.preventDefault(); e.returnValue = ''; } });
+  /* Several orders pasted at once. "New note added for order NNCV3L" is one order, and ordinary words aren't orders. */
+  function toks(raw) {
+    var out = [];
+    String(raw).split(/\r?\n/).forEach(function (l) {
+      if (/\border\b/i.test(l)) { var x = norm(l); if (x) out.push(x); return; }
+      l.split(/[\s,;|]+/).forEach(function (t) { if (isCode(t) || (/^[A-Za-z0-9-]{4,25}$/.test(t) && (/\d/.test(t) || t === t.toUpperCase()))) out.push(t); });
+    });
+    return out.filter(function (x, i) { return out.indexOf(x) === i; });
+  }
+  var LOOK = {};                                               // a slow barcode lookup must not replace a newer scan
   function wireScan(id, fn, rawCodes, multi) {
     var inp = $(id); if (!inp) return;
     var go = function () {
-      var raw = inp.value, c = isCode(raw);
-      if (multi) { var tk = String(raw).split(/[\s,;|]+/).filter(function (x) { return x; }); if (tk.length > 1) { inp.value = ''; multi(tk); return; } }
+      var raw = inp.value, c = isCode(raw), my = LOOK[id] = (LOOK[id] || 0) + 1;
+      if (multi && /\S[\s,;|]+\S/.test(raw.trim())) { var tk = toks(raw); if (tk.length > 1) { inp.value = ''; multi(tk); return; } if (tk.length) { raw = inp.value = tk[0]; c = isCode(raw); } }
       if (c && rawCodes) { fn(c, inp); return; }              // the server decodes it (late packages)
       if (c) {                                                  // scanned a bag barcode
         var o = byCode(c);
         if (o) { inp.value = o.id; fn(o.id, inp); return; }
-        inp.value = 'Decoding\u2026';                           // look it up in Unvault's export (Codes tab)
-        run('find', [c]).then(function (r) {
-          if (r && r.order) { inp.value = r.order.id; fn(r.order.id, inp); return; }
-          inp.value = c;
+        note('Looking up that barcode\u2026', 'info'); inp.select();   // in Unvault's export (Codes tab); the next scan replaces it
+        fetchOrder(c).then(function (o) {
+          if (my !== LOOK[id]) return;
+          note(''); inp = $(id) || inp;
+          if (o) { inp.value = o.id; fn(o.id, inp); return; }
           note('This barcode isn\u2019t on any list yet. Type the order # from the bag label, or load today\u2019s split file on Team sheets.', 'bad');
-        }, function (e) { inp.value = c; note(e.message, 'bad'); });
+        }, function (e) { if (my === LOOK[id]) note(e.message, 'bad'); });
         return;
       }
       var v = norm(raw); if (!v) { note('Scan or type an order #.', 'bad'); return; } inp.value = v; fn(v, inp);
@@ -328,7 +406,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(); } });
     if (multi) inp.addEventListener('paste', function (e) {               // a pasted list keeps its line breaks here (a text box would join them)
       var tx = (e.clipboardData || window.clipboardData); tx = tx ? tx.getData('text') : '';
-      var tk = String(tx || '').split(/[\s,;|]+/).filter(function (x) { return x; });
+      var tk = /\S[\s,;|]+\S/.test(String(tx || '').trim()) ? toks(tx) : [];
       if (tk.length > 1) { e.preventDefault(); inp.value = ''; multi(tk); }
     });
     var b = document.querySelector('[data-go="' + id + '"]'); if (b) b.onclick = go;
@@ -400,7 +478,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     printFolderData(D.day, team, dayOrders().filter(function (o) { return o.team === team && o.status === 'filed'; }), b && b.status === 'closed' ? 'Closed ' + (b.closedAt || '').slice(11) + ' by ' + b.closedBy : 'Bag still open');
   }
   function printNaFolder() {
-    var os = dayOrders().filter(function (o) { return o.status === 'filed' && n(o.na) > 0; }).sort(function (a, c) { return a.team + a.id < c.team + c.id ? -1 : 1; });
+    var os = dayOrders().filter(function (o) { return o.status === 'filed' && n(o.na) > 0 && !o.retState; }).sort(function (a, c) { return a.team + a.id < c.team + c.id ? -1 : 1; });
     var i = 0;
     printSheet('NA folder \u00b7 ' + nice(D.day), 'Stays out of the safe \u00b7 NA items always go back to the customer',
       ['#', 'Order #', 'Customer', 'Team', 'NA items', 'Whole order NA?'], os.map(function (o) { return [String(++i), o.id, o.customer || '', tn(o.team), String(o.na), n(o.na) === n(o.items) ? 'Yes' : 'No (' + base(o) + ' in team bag)']; }),
@@ -438,7 +516,11 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   }
   function draw(keep) {
     if (!D) return;
-    var kept = keep ? snap() : [];
+    if (DAY && D.day !== DAY) {                                // the picked date is still loading
+      $('tabs').innerHTML = ''; if ($('selBag')) $('selBag').disabled = true;
+      $('view').innerHTML = '<div class="card"><p class="empty"><span class="spin" aria-hidden="true"></span> Opening ' + esc(nice(DAY)) + '\u2026</p></div>'; return;
+    }
+    var kept = Array.isArray(keep) ? keep : keep ? snap() : [];
     var c = counts();
     var days = (D.days || []).slice(); if (!days.some(function (x) { return x.day === D.day; })) days.unshift({ day: D.day, status: D.dayStatus === 'closed' ? 'closed' : 'open', open: 0, none: true });
     if (D.v >= 2 && !days.some(function (x) { return x.day === D.today; })) days.unshift({ day: D.today, status: 'open', open: 0, none: true });   // today, before its sheets are in
@@ -450,7 +532,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     $('sub').innerHTML = '<div class="row" style="gap:12px;margin-top:6px;align-items:flex-end"><div class="fld" style="flex:1 1 220px"><label for="selDay">Date</label><select id="selDay">' + dOpt + '</select></div>' +
       '<div class="fld" style="flex:1 1 220px"><label for="selBag">Bag</label><select id="selBag"' + (tms.length ? '' : ' disabled') + '>' + bOpt + '</select></div>' +
       '<div class="cu" style="flex:0 0 auto;padding-bottom:10px">' + esc(D.me) + '</div></div>' +
-      (D.day < D.today ? '<div class="cu" style="margin-top:4px">You\u2019re working on ' + esc(nice(D.day)) + '. Today is ' + esc(nice(D.today)) + '.</div>' : '');
+      (D.day < D.today ? '<div class="msg warn" style="padding:7px 10px;margin:8px 0 0">You\u2019re working on <b>' + esc(nice(D.day)) + '</b>. Today is ' + esc(nice(D.today)) + '.' + (D.v >= 2 || (D.days || []).some(function (x) { return x.day === D.today; }) ? ' <button class="btn ghost sm" type="button" data-day="' + esc(D.today) + '" style="margin-left:6px">Go to today</button>' : '') + '</div>' : '');
     var noRet = D.me === 'DD';                                 // DD doesn't see the Return / Sort tab (Karan, Dec 18)
     if (noRet && TAB === 'returns') { TAB = 'bags'; sessionStorage.setItem('uvb_tab', TAB); }
     var tb = $('tabs'); tb.innerHTML = '';
@@ -458,7 +540,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       var b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', TAB === t[0]);
       var k = t[0] === 'returns' ? c.returns : t[0] === 'review' ? c.out : null;
       b.innerHTML = esc(t[1]) + (k ? '<span class="n">' + k + '</span>' : '');
-      b.onclick = function () { TAB = t[0]; sessionStorage.setItem('uvb_tab', TAB); note(''); draw(); if (TAB !== 'bags' && TAB !== 'find') boot(true); };   // fresh numbers for the checks
+      b.onclick = function () { TAB = t[0]; sessionStorage.setItem('uvb_tab', TAB); note(''); draw(); boot(TAB !== 'bags' && TAB !== 'find' ? true : 'quiet'); };   // fresh numbers for the checks
       tb.appendChild(b);
     });
     var v = $('view');
@@ -495,7 +577,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         '<p class="hint" style="margin:0 0 8px;flex:1 1 240px">' + (UP.multi && UP.multi.day ? 'Read from the PDF: ' + esc(nice(UP.multi.day)) + '. ' : '') + 'The night folders are dated by this, not by the upload day.</p></div>';
       h += '<div class="teams" role="group" aria-label="Team">' + D.teams.map(function (t) { return '<button type="button" data-upteam="' + t + '" aria-pressed="' + (UP.team === t) + '">' + tn(t) + '</button>'; }).join('') + '</div>';
       h += '<div class="row"><div class="fld"><label for="upFile">Team sheet (PDF, Excel or CSV)</label><input type="file" id="upFile" accept=".pdf,application/pdf,.xlsx,.xls,.csv,text/csv"></div></div>';
-      h += '<div class="fld" style="margin-top:8px"><label for="upPaste">Or paste order numbers (one per line)</label><textarea id="upPaste" placeholder="NNCV3L&#10;…"></textarea></div>';
+      h += '<div class="fld" style="margin-top:8px"><label for="upPaste">Or paste order numbers (one per line)</label><textarea id="upPaste" placeholder="NNCV3L&#10;…">' + esc(UP.text || '') + '</textarea></div>';
       h += '<p class="hint" id="upPrev">' + (UP.list.length ? esc(UP.list.length + ' orders found' + (UP.name ? ' in ' + UP.name : '') + '. Tap \u00d7 on anything that isn\u2019t an order #.') : '') + '</p>';
       if (UP.list.length) h += '<div class="row" style="gap:6px;margin-bottom:10px">' + UP.list.map(function (x, i) { return '<span class="pill info" style="font-size:13px;padding:4px 4px 4px 10px">' + esc(x.id) + (x.items ? ' \u00b7 ' + x.items : '') + ' <button type="button" data-upx="' + i + '" aria-label="Remove ' + esc(x.id) + '" style="border:0;background:none;font:inherit;font-weight:700;cursor:pointer;padding:0 6px;min-height:28px;color:inherit">\u00d7</button></span>'; }).join('') + '</div>';
       if (UP.multi) {
@@ -552,12 +634,12 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     return y + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0');
   }
   function parseTeamPdf(pages) {
-    var out = [], byTeam = {}, day = '';
-    pages.forEach(function (items) {
+    var out = [], byTeam = {}, day = '', skip = [];
+    pages.forEach(function (items, pi) {
       items = items.filter(function (i) { return i.s && i.s.trim(); }).map(function (i) { return { s: i.s.trim(), x: i.x, y: i.y }; });
       var tm = items.filter(function (i) { return /^Team\s+[A-D]\b/i.test(i.s); })[0];
       var hOrder = items.filter(function (i) { return i.s === 'Order'; })[0];
-      if (!tm || !hOrder) return;
+      if (!tm || !hOrder) { skip.push({ p: pi + 1, t: items.map(function (i) { return i.s; }).join(' ') }); return; }
       var team = /^Team\s+([A-D])/i.exec(tm.s)[1].toUpperCase();
     day = day || listDate(items);
       var heads = items.filter(function (i) { return Math.abs(i.y - hOrder.y) < 3; }).sort(function (a, b) { return a.x - b.x; });
@@ -583,7 +665,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         } else if (last && r.cells.Notes && !r.cells.Order) last.note = (last.note + ' ' + r.cells.Notes).trim();   // wrapped note line
       });
     });
-    if (out.length) out.day = day;
+    if (out.length) {
+      out.day = day; var have = {}; out.forEach(function (t) { t.list.forEach(function (x) { have[x.id] = 1; }); });   // a page that couldn't be read is said, not skipped in silence
+      out.missed = skip.map(function (x) { var l = x.t.split(/[^A-Za-z0-9]+/).filter(function (t, i, a) { return /^[A-Z0-9]{6}$/.test(t) && /\d/.test(t) && /[A-Z]/.test(t) && !have[t] && a.indexOf(t) === i; }); return l.length ? 'page ' + x.p + ' (' + l.slice(0, 12).join(', ') + ')' : ''; }).filter(function (x) { return x; });
+    }
     return out.length ? out : null;
   }
   function readPdf(file) {
@@ -595,7 +680,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       return Promise.all(pages);
     }).then(function (contents) {
       var multi = parseTeamPdf(contents.map(function (tc) { return tc.items.map(function (it) { return { s: it.str, x: it.transform[4], y: it.transform[5] }; }); }));
-      if (multi) { UP.multi = multi; UP.list = []; if (multi.day) UP.day = multi.day; return; }       // Unvault daily package list: every team at once
+      if (multi) { UP.multi = multi; UP.list = []; if (multi.day) UP.day = multi.day; if (multi.missed.length) note('Part of this PDF couldn\u2019t be read: ' + multi.missed.join('; ') + '. If those are orders, add them by hand.', 'warn'); return; }       // Unvault daily package list: every team at once
       var lines = [];
       contents.forEach(function (tc) {                       // rebuild lines by their height on the page
         var by = {}; tc.items.forEach(function (it) { var y = Math.round(it.transform[5]); (by[y] = by[y] || []).push(it); });
@@ -612,7 +697,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     });
   }
   function readSheet(file) {
-    UP.name = file.name; UP.list = []; UP.multi = null;
+    UP.name = file.name; UP.list = []; UP.multi = null; UP.text = '';
     if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') return readPdf(file);
     return load(LIB.xlsx).then(function () { return file.arrayBuffer(); }).then(function (buf) {
       var wb = XLSX.read(buf, { type: 'array' }), ws = wb.Sheets[wb.SheetNames[0]];
@@ -670,7 +755,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       if (o.status === 'unopened' && open) a = '<button class="btn ghost sm" type="button" data-pick="' + esc(o.id) + '">File…</button><button class="btn ghost sm" type="button" data-rm="' + esc(o.id) + '" aria-label="Take ' + esc(o.id) + ' off the sheet">Not ours</button>' +
         (TEAM === 'L' ? '<select data-lt="' + esc(o.id) + '" aria-label="Assign ' + esc(o.id) + ' to a team" style="width:auto;min-height:34px"><option value="">To team\u2026</option>' + D.teams.map(function (t) { return '<option value="' + t + '">Team ' + t + '</option>'; }).join('') + '</select>' : '');
       else if (o.outWhy) a = '<button class="btn sm" type="button" data-back="' + esc(o.id) + '">Scan back in</button>';
-      else if (canPull(o)) a = '<button class="btn ghost sm" type="button" data-out="' + esc(o.id) + '">Take out</button>' + (open && !o.retState && o.sortState === 'folder' ? '<button class="btn ghost sm" type="button" data-unfile="' + esc(o.id) + '">Undo</button>' : '');
+      else if (canPull(o)) a = '<button class="btn ghost sm" type="button" data-out="' + esc(o.id) + '">Take out</button>' + '';
+      if (o.status === 'filed' && open && !o.outWhy && o.sortState === 'folder' && (!o.retState || (D.waits && D.waits[o.id] && D.waits[o.id].undo))) a += '<button class="btn ghost sm" type="button" data-unfile="' + esc(o.id) + '">Undo</button>';
       h += '<tr><td class="id">' + esc(o.id) + (o.kit === 'yes' ? ' ' + pill('Kit', 'info') : '') + cust(o) + '</td><td>' + (o.items ? esc(o.items) : (o.status === 'unopened' ? '<span class="cu">count at intake</span>' : '')) + (n(o.diff) ? ' ' + pill(diffWord(o) + (o.diffState === 'resolved' ? ' \u00b7 settled' : ''), o.diffState === 'resolved' ? 'ok' : n(o.diff) < 0 ? 'bad' : 'warn') : '') + (n(o.na) ? ' (' + o.na + ' NA)' : '') + '</td><td>' + pill(w[0], w[1]) + '</td><td><div class="acts">' + a + '</div></td></tr>';
     };
     if (gone.length) h += '<div class="sec">In the folder (' + inF.length + ')</div>';
@@ -703,14 +789,14 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   }
   function addLate(v) {
     var c = isCode(v), id = c ? (byCode(c) || {}).id || '' : norm(v);
-    if (c && !id) { act(null, 'addLate', [c, '', '', 'L'], function (r) { if (r.late) { LT.push(r.late); sessionStorage.setItem('uvb_lt', JSON.stringify(LT.slice(-200))); } if (r.warn) note(r.warn, 'warn'); setTimeout(function () { $('ltId') && $('ltId').focus(); }, 30); }); return; }
+    if (c && !id) { note('Bag barcode scanned. Looking up its order # and adding it to the ' + nice(D.day) + ' Late bag\u2026', 'info'); bg('addLate', [c, '', '', 'L']); return; }   // keep scanning; a barcode that can't be decoded stays on screen
     if (!id) { note('Scan or type an order #.', 'bad'); return; }
     var o = byId(id);
-    if (o) { note(id + ' is already on the ' + nice(o.day) + ' ' + tn(o.team) + ' list. File it there.', 'warn'); return; }
+    if (o) { sticky(id + ' is already on the ' + nice(o.day) + ' ' + tn(o.team) + ' list' + (o.status === 'filed' ? ' and is filed.' : '. File it there.')); return; }
     D.orders.push({ id: id, day: D.day, team: 'L', status: 'unopened', items: '', expItems: '', na: 0, customer: '', code: c || '', sortState: 'folder' });
     if (!bag('L')) D.bags.push({ day: D.day, team: 'L', status: 'open' });
     LT.push(id); sessionStorage.setItem('uvb_lt', JSON.stringify(LT.slice(-200)));
-    note(id + ' added to the ' + nice(D.day) + ' Late bag.'); draw(); setTimeout(function () { $('ltId') && $('ltId').focus(); }, 0);
+    note(id + ' added to the ' + nice(D.day) + ' Late bag.'); draw(); if ($('ltId')) $('ltId').focus();       // at once: the next scan may already be coming
     bg('addLate', [c || id, '', '', 'L']);
   }
 
@@ -832,7 +918,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 
   /* Take out: a whole order leaves its closed folder, either back to the customer or to Sort (Karan, Dec 17).
      NA items always go back. Returns wait in the Saturday bin (urgent: ship today); scan again to mark shipped. */
-  var RT = { id: '', urg: false };
+  var RT = { id: '', urg: false }, RTN = 0;
   function takeBlock(o) {
     if (o.status !== 'filed') return 'Not filed in a folder yet';
     if (!o.bagClosed) return tn(o.team) + '\u2019s ' + nice(o.day) + ' bag isn\u2019t closed yet';
@@ -840,7 +926,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     return '';
   }
   /* Daily completed-returns list (Karan, Dec 17): upload it and every order on it is marked returned. */
-  var RL = { rows: null, name: '', strict: false, prev: null, done: null };
+  var RL = { rows: null, name: '', strict: false, prev: null, done: null }, RLN = 0;
   function retListCard() {
     var h = '<div class="card"><h2>Upload the daily completed returns list</h2><p class="hint">Unvault\u2019s \u201cReturns Completed\u201d email (saved as a file, or its table pasted), a spreadsheet, CSV or PDF. The returned count, date and tracking are picked up: that many items are marked returned and the rest of the order goes to Sort. You see the list before anything changes.</p>' +
       '<div class="row" style="align-items:flex-end"><div class="fld"><label for="rlFile">Returns list file</label><input type="file" id="rlFile" accept=".csv,.xlsx,.xls,.pdf,.txt,.eml,.html,.htm"></div>' +
@@ -900,10 +986,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   }
   function rlRead() {
     var f = $('rlFile') && $('rlFile').files && $('rlFile').files[0], paste = $('rlPaste') ? $('rlPaste').value : '';
+    var my = ++RLN, had = RL.prev; RL.prev = null; RL.rows = null; if (had) { note(''); draw(true); f = $('rlFile') && $('rlFile').files && $('rlFile').files[0] || f; }
     var got = function (rows, strict, name) {
       if (!rows || !rows.length) { note('No order numbers found' + (name ? ' in ' + name : '') + '.', 'bad'); return; }
-      RL.rows = rows; RL.strict = strict; RL.name = name;
-      run('markReturned', [rows, false, strict]).then(function (r) { RL.prev = r.preview; draw(); }, function (e) { note(e.message, 'bad'); });
+      run('markReturned', [rows, false, strict]).then(function (r) { if (my !== RLN) return; RL.rows = rows; RL.strict = strict; RL.name = name; RL.prev = r.preview; draw(); }, function (e) { note(e.message, 'bad'); });   // what's shown is what will be marked
     };
     if (!f) { var tb = rlTabs(paste); got(tb && tb.length ? tb : rlLoose(paste), !!(tb && tb.length), ''); return; }
     if (/\.(eml|html?)$/i.test(f.name)) { f.text().then(function (t) { var rows = rlHtml(/\.eml$/i.test(f.name) ? rlEml(t) : t); got(rows && rows.length ? rows : rlLoose(t), !!(rows && rows.length), f.name); }); return; }
@@ -965,7 +1051,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       (bin.length ? '<div class="tw"><table><tbody>' + bin.map(function (x) { return row(x, ship); }).join('') + '</tbody></table></div>' : '<p class="hint">Empty.</p>');
     var today = D.today, sorted = D.orders.filter(function (x) { return x.sortState === 'sorted' && String(x.sortAt || '').slice(0, 10) === today; });
     if (sorted.length) h += '<div class="sec">Went to Sort today (' + sorted.length + ')</div><div class="tw"><table><tbody>' + sorted.map(function (x) {
-      return '<tr><td class="id">' + esc(x.id) + cust(x) + '</td><td>' + esc(nice(x.day)) + ' \u00b7 ' + esc(tn(x.team)) + '<div class="cu">' + esc(x.keep) + ' items \u00b7 ' + esc(String(x.sortAt || '').slice(11)) + ' ' + esc(x.sortBy || '') + '</div></td><td>' + (x.retState === 'shipped' ? '' : '<button class="btn ghost sm" type="button" data-undo="' + esc(x.id) + '">Undo</button>') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+      return '<tr><td class="id">' + esc(x.id) + cust(x) + '</td><td>' + esc(nice(x.day)) + ' \u00b7 ' + esc(tn(x.team)) + '<div class="cu">' + esc(x.keep) + ' items \u00b7 ' + esc(String(x.sortAt || '').slice(11)) + ' ' + esc(x.sortBy || '') + '</div></td><td>' + (x.retState === 'shipped' || !D.karan ? '' : '<button class="btn ghost sm" type="button" data-undo="' + esc(x.id) + '">Undo</button>') + '</td></tr>'; }).join('') + '</tbody></table></div>';
     return h;
   }
 
@@ -986,14 +1072,14 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       var p = b.dataset.fprint.split('|'); note('Getting the folder\u2026');
       run('folder', [p[0], p[1]]).then(function (r) { note(''); printFolderData(p[0], p[1], r.orders, ''); }, function (e) { note(e.message, 'bad'); });
     });
-    on('[data-upx]', function (b) { UP.list.splice(n(b.dataset.upx), 1); draw(); });
+    on('[data-upx]', function (b) { UP.list.splice(n(b.dataset.upx), 1); if (UP.text) UP.text = UP.list.map(function (x) { return x.id; }).join('\n'); draw(); });
     if ($('cdFile')) $('cdFile').onchange = function (e) { loadCodes([].slice.call(e.target.files || [])); };
     if ($('upFile')) $('upFile').onchange = function (e) { var f = e.target.files[0]; if (!f) return; $('upPrev').textContent = 'Reading ' + f.name + '…'; readSheet(f).then(draw, function (er) { note(er.message, 'bad'); }); };
     if ($('upPaste')) $('upPaste').oninput = function (e) {
-      var seen = {}; UP.name = ''; UP.list = e.target.value.split(/\n/).map(norm).filter(function (x) { if (!x || seen[x]) return false; seen[x] = 1; return true; }).map(function (x) { return { id: x, items: '' }; });
+      var seen = {}; UP.name = ''; UP.text = e.target.value; UP.list = e.target.value.split(/\n/).map(norm).filter(function (x) { if (!x || seen[x]) return false; seen[x] = 1; return true; }).map(function (x) { return { id: x, items: '' }; });
       $('upPrev').textContent = UP.list.length ? UP.list.length + ' orders pasted' : ''; $('bUp').disabled = !(UP.team && UP.list.length);
     };
-    if ($('bUp')) $('bUp').onclick = function () { var b = this; act(b, 'upload', [UP.team, UP.list, UP.day], function () { UP.list = []; UP.name = ''; }); };
+    if ($('bUp')) $('bUp').onclick = function () { var b = this; act(b, 'upload', [UP.team, UP.list, UP.day], function () { UP.list = []; UP.name = ''; UP.text = ''; }); };
     if ($('bUpAll')) $('bUpAll').onclick = function () { var b = this; act(b, 'uploadAll', [UP.multi, UP.day], function () { UP.multi = null; UP.name = ''; UP.day = ''; }); };
     if ($('bUpX')) $('bUpX').onclick = function () { UP.multi = null; UP.name = ''; draw(); };
     /* bags */
@@ -1005,28 +1091,37 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         var here = o.day === D.day && o.team === TEAM;
         el.className = 'msg ' + (here ? 'info' : 'warn'); el.style.display = '';
         el.innerHTML = '<div style="font-size:20px;font-weight:600">' + esc(o.customer || 'No customer name') + '</div><div>' + esc(o.id) + ' \u00b7 ' + esc(tn(o.team)) + ' folder \u00b7 ' + esc(nice(o.day)) +
-          ' \u00b7 ' + (n(o.expItems) ? 'Unvault list: ' + esc(o.expItems) + ' items' : '0 declared') + (here ? '' : ' \u00b7 not this bag') + '</div>';
+          ' \u00b7 ' + (n(o.expItems) ? 'Unvault list: ' + esc(o.expItems) + ' items' : '0 declared') + (here ? '' : ' \u00b7 not this bag') + '</div>' +
+          (o.status === 'unopened' && waitOf(o.id) ? '<div style="margin-top:6px"><b>Unvault already returned ' + esc(waitOf(o.id).count || 'some') + '.</b> In Exact items, type how many came in total, counting the returned ones.</div>' : '');
       };
-      var pre = function (v) {
+      var CUR = '', swap = function (v) {                      // NA count and note belong to one order: a different order starts empty
+        var id = norm(v); if (CUR && id !== CUR) { $('fItems').value = ''; $('fNa').value = ''; if ($('fDiff')) $('fDiff').value = ''; } CUR = id;
+      };
+      var pre = function (v, inp, asked) {
+        swap(v);
+        if (!byId(v) && !asked) { note('Looking up ' + v + '\u2026', 'info'); fetchOrder(v).then(function (o) { if (!$('fId') || norm($('fId').value) !== v) return; if (o) pre(v, null, true); else note(v + ' isn\u2019t on any team sheet. Set it aside and check with intake.', 'bad'); }, function (e) { note(e.message, 'bad'); }); $('fItems').focus(); return; }
         who(v);                                   // exact count is typed at filing; the list number is only a hint
-        var o = byId(v), f = $('fItems'); f.value = ''; f.placeholder = o && n(o.expItems) ? 'list: ' + o.expItems : 'count';
+        var o = byId(v), f = $('fItems'); if (!asked) f.value = ''; f.placeholder = o && n(o.expItems) ? 'list: ' + o.expItems : 'count';
         if (o) note(o.id + (o.customer ? ' \u00b7 ' + o.customer : '') + ' \u00b7 goes in the ' + nice(o.day) + ' ' + tn(o.team) + ' folder (split date; the label may show a later auth date, that\u2019s normal) \u00b7 ' + (n(o.expItems) ? 'Unvault list: ' + o.expItems + ' items' : '0 declared') + '. Count the items and type the exact number.', o.day === D.day && o.team === TEAM ? 'info' : 'warn');
-        f.focus();
+        if (!asked || !typing()) f.focus();
       };
       wireScan('fId', pre);
-      $('fId').addEventListener('change', function () { who(this.value); var o = byId(this.value); $('fItems').placeholder = o && n(o.expItems) ? 'list: ' + o.expItems : 'count'; });
-      var file = function (na) { var id = norm($('fId').value); if (!id) { note('Scan or type the order #.', 'bad'); return; }
+      $('fId').addEventListener('change', function () { swap(this.value); who(this.value); var o = byId(this.value); $('fItems').placeholder = o && n(o.expItems) ? 'list: ' + o.expItems : 'count'; });
+      var file = function (na, asked) { var id = norm($('fId').value); if (!id) { note('Scan or type the order #.', 'bad'); return; }
         var oo = byId(id), exp = oo ? n(oo.expItems) : 0, why = $('fDiff') ? $('fDiff').value.trim() : '';
         var it = cnt($('fItems').value), nn = na === 'all' ? it : cnt($('fNa').value);
         if (it === null) { note('That isn\u2019t a count' + (isCode($('fItems').value) ? ': it\u2019s a bag barcode' : '') + '. Count the items in ' + id + ' and type the number.', 'bad'); $('fItems').value = ''; $('fItems').focus(); return; }
         if (nn === null) { note('NA items must be a plain number.', 'bad'); $('fNa').value = ''; $('fNa').focus(); return; }
         it = it || 0; nn = nn || 0;
-        if (!oo) { note(id + ' isn\u2019t on this list.', 'bad'); return; }
+        if (!oo && !asked) { note('Looking up ' + id + '\u2026', 'info'); fetchOrder(id).then(function () { if ($('fId') && norm($('fId').value) === id) { note(''); file(na, true); } }, function (e) { note(e.message, 'bad'); }); return; }   // someone may have just added it
+        if (!oo) { note(id + ' isn\u2019t on any team sheet. Set it aside and check with intake.', 'bad'); return; }
         if (oo.day !== D.day || oo.team !== TEAM) { note(id + ' is on the ' + nice(oo.day) + ' ' + tn(oo.team) + ' list. Pick that date and bag at the top.', 'bad'); return; }
         if (oo.status === 'filed') { note(id + ' is already filed.', 'bad'); return; }
         if (bag(TEAM) && bag(TEAM).status === 'closed') { note(tn(TEAM) + '\u2019s bag is closed.', 'bad'); return; }
         if (it < 1) { note('Count the items in ' + id + ' and type the exact number.', 'bad'); $('fItems').focus(); return; }
         if (nn > it) { note(id + ' has ' + it + ' items, so it can\u2019t have ' + nn + ' NA items.', 'bad'); return; }
+        var wt = waitOf(id);
+        if (wt && n(wt.count) && exp && it + n(wt.count) === exp && confirm(id + ': you typed ' + it + '. Unvault\u2019s list says ' + exp + ', and ' + wt.count + ' already went back. Does your ' + it + ' leave out the returned ones?\n\nOK: save ' + exp + ' in total (' + wt.count + ' returned, ' + it + ' still here).\nCancel: save ' + it + ' in total.')) { if (nn === it && na === 'all') nn = exp; it = exp; $('fItems').value = exp; }
         var args = [id, TEAM, $('fItems').value, na === 'all' ? 'all' : $('fNa').value, why];
         oo.status = 'filed'; oo.items = it; oo.na = nn; oo.filedBy = D.me; if (exp > 0 && it !== exp) { oo.diff = it - exp; oo.diffNote = why; oo.diffState = ''; }
         PRINT_NA = nn > 0 ? id : '';
@@ -1041,7 +1136,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       $('fNa').addEventListener('keydown', function (e) { if (e.key === 'Enter') file(); });
       setTimeout(function () { if (!typing() && $('fId')) $('fId').focus(); }, 50);   // not while another box is in use (scanning late packages)
     }
-    on('[data-pick]', function (b) { var o = byId(b.dataset.pick); $('fId').value = o.id; $('fId').dispatchEvent(new Event('change')); $('fItems').value = ''; $('fItems').placeholder = n(o.expItems) ? 'list: ' + o.expItems : 'count'; $('fNa').value = ''; $('fItems').focus(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+    on('[data-pick]', function (b) { var o = byId(b.dataset.pick); $('fId').value = o.id; $('fId').dispatchEvent(new Event('change')); $('fItems').value = ''; $('fItems').placeholder = n(o.expItems) ? 'list: ' + o.expItems : 'count'; $('fNa').value = ''; if ($('fDiff')) $('fDiff').value = ''; $('fItems').focus(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
     on('[data-rm]', function (b) { if (confirm('Take ' + b.dataset.rm + ' off ' + tn(TEAM) + '\u2019s sheet?')) act(b, 'removeOrder', [b.dataset.rm]); });
     on('[data-unfile]', function (b) { act(b, 'unfile', [b.dataset.unfile]); });
     on('[data-back]', function (b) { act(b, 'backIn', [b.dataset.back], function () { if (TAB === 'find' && FOUND && FOUND.order) openOrder(FOUND.order.id); }); });
@@ -1054,6 +1149,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         var o = byId(v);
         if (o && o.outWhy) { act(null, 'backIn', [o.id], function () { RV = { id: '' }; }); return; }   // scanning an out bag puts it back
         RV = { id: v }; note(''); draw();
+        if (!o) fetchOrder(v).then(function (x) { if (x && RV.id === v) draw(true); }, function () {});
       });
     }
     on('[data-rvpull]', function (b) { var id = RV.id, why = b.dataset.rvpull; act(b, 'takeOut', [id, why, '', '', D.me], function () { RV = { id: '' }; if (LOG) loadLog(); }); });
@@ -1061,21 +1157,23 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     on('[data-rvbag]', function (b) { RV.bag = b.dataset.rvbag; RV.why = $('rvWhy') ? $('rvWhy').value : RV.why; RV.more = true; draw(); });
     if ($('bRvGo')) $('bRvGo').onclick = function () { var id = RV.id; act(this, 'takeOut', [id, $('rvWhy').value || 'review', $('rvCnt').value, RV.bag || '', $('rvWho').value], function () { RV = { id: '' }; if (LOG) loadLog(); }); };
     if ($('bLog')) $('bLog').onclick = function () { this.disabled = true; loadLog(); };
-    if ($('bClose')) $('bClose').onclick = function () { if (confirm('Close ' + tn(TEAM) + '\u2019s bag? It goes in the safe.')) act(this, 'closeBag', [TEAM]); };
+    if ($('bClose')) $('bClose').onclick = function () { if (confirm('Close ' + tn(TEAM) + '\u2019s ' + nice(D.day) + ' bag? It goes in the safe.')) act(this, 'closeBag', [TEAM]); };
     if ($('bReopen')) $('bReopen').onclick = function () { act(this, 'reopenBag', [TEAM]); };
     if ($('bPrF')) $('bPrF').onclick = function () { printFolder(TEAM); };
     if ($('bPrNa')) $('bPrNa').onclick = printNaFolder;
     on('[data-prf]', function (b) { printFolder(b.dataset.prf); });
-    on('[data-day]', function (b) { DAY = b.dataset.day; sessionStorage.setItem('uvb_day', DAY); UP.day = ''; TEAM = ''; boot(); });
-    wireScan('ltId', function (v, inp) { inp.value = ''; addLate(v); }, true, function (tk) { tk.forEach(addLate); });
+    on('[data-day]', function (b) { TEAM = ''; goDay(b.dataset.day); });
+    wireScan('ltId', function (v, inp) { inp.value = ''; addLate(v); }, true, function (tk) { if (confirm('Add these ' + tk.length + ' late packages to ' + nice(D.day) + '?\n\n' + tk.join(', '))) tk.forEach(addLate); });
     [].forEach.call(document.querySelectorAll('[data-lc],[data-li]'), function (el) { el.onchange = function () {
       var id = el.dataset.lc || el.dataset.li, o = byId(id); if (!o) return;
       if (el.dataset.li && el.value.trim() && !/^\d+$/.test(el.value.trim())) { note('Items must be a number.', 'bad'); return; }
+      var sc = el.dataset.lc && /\s*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f-]{4,})\s*$/i.exec(el.value);   // the next bag was scanned while the cursor was in the name box
+      if (sc) { el.value = el.value.slice(0, sc.index); setTimeout(function () { addLate(sc[1]); }, 0); if (el.value.trim() === (o.customer || '')) return; }
       if (el.dataset.lc) o.customer = el.value.trim(); else { o.expItems = el.value.trim(); o.items = o.expItems; }
       bg('lateInfo', [id, el.dataset.lc ? el.value : null, el.dataset.li ? el.value : null]); }; });
     [].forEach.call(document.querySelectorAll('[data-lt]'), function (sel) { sel.onchange = function () { var t = this.value; if (!t) return; act(null, 'lateToTeam', [this.dataset.lt, t], function (r) { TEAM = r.team || TEAM; sessionStorage.setItem('uvb_team', TEAM); }); }; });
-    if ($('selDay')) $('selDay').onchange = function () { DAY = this.value; sessionStorage.setItem('uvb_day', DAY); UP.day = ''; boot(); };
-    if ($('selBag')) $('selBag').onchange = function () { TEAM = this.value; sessionStorage.setItem('uvb_team', TEAM); PRINT_NA = ''; note(''); draw(); };
+    if ($('selDay')) $('selDay').onchange = function () { goDay(this.value); };
+    if ($('selBag')) $('selBag').onchange = function () { this.blur(); TEAM = this.value; sessionStorage.setItem('uvb_team', TEAM); PRINT_NA = ''; note(''); draw(); };
     if ($('bClear')) $('bClear').onclick = function () {
       var t = prompt('This deletes every order, bag and count for ' + nice(D.day) + '. Type the date ' + D.day + ' to confirm.');
       if (t === null) return; if (t.trim() !== D.day) { note('Not removed: the date didn\u2019t match.', 'bad'); return; }
@@ -1105,9 +1203,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       if (!RT.id) setTimeout(function () { if (!typing() && $('rId')) $('rId').focus(); }, 50);
       wireScan('rId', function (v, inp) {
         var o = byId(v);
-        if (o && (o.retState === 'bin' || o.retState === 'urgent')) { RT = { id: o.id }; note(''); draw(); setTimeout(function () { $('rTrk') && $('rTrk').focus(); }, 50); return; }   // second scan: ship it
-        RT = { id: '', urg: false };
-        run('find', [v]).then(function (r) { if (r.missing) { note(r.id + ' isn\u2019t on any team sheet.', 'bad'); return; } var i = D.orders.findIndex(function (x) { return x.id === r.order.id; }); if (i >= 0) D.orders[i] = r.order; else D.orders.push(r.order); RT.id = r.order.id; note(''); draw(); }, function (e) { note(e.message, 'bad'); });
+        if (o && (o.retState === 'bin' || o.retState === 'urgent')) { RTN++; RT = { id: o.id }; note(''); draw(); setTimeout(function () { $('rTrk') && $('rTrk').focus(); }, 50); return; }   // second scan: ship it
+        RT = { id: '', urg: false }; var my = ++RTN;
+        run('find', [v]).then(function (r) { if (my !== RTN) return; if (r.missing) { note(r.id + ' isn\u2019t on any team sheet.', 'bad'); draw(); return; } upsert(r.order); RT.id = r.order.id; note(''); draw(); }, function (e) { if (my === RTN) { note(e.message, 'bad'); draw(); } });
       });
     }
     if ($('bRlRead')) $('bRlRead').onclick = rlRead;
@@ -1123,14 +1221,22 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if ($('rUrg')) $('rUrg').onchange = function () { RT.urg = this.checked; };
     on('[data-undo]', function (b) { if (confirm('Put ' + b.dataset.undo + ' back in its folder?')) act(b, 'undoTake', [b.dataset.undo]); });
     on('[data-shipq]', function (b) { RT = { id: b.dataset.shipq }; draw(); window.scrollTo({ top: 0, behavior: 'smooth' }); setTimeout(function () { $('rTrk') && $('rTrk').focus(); }, 50); });
-    if ($('bRtShip')) $('bRtShip').onclick = function () { var id = RT.id; act(this, 'shipped', [id, $('rTrk').value], function () { RT = { id: '', urg: false }; }); };
+    if ($('bRtShip')) $('bRtShip').onclick = function () {
+      var id = RT.id, v = $('rTrk').value.trim();
+      if (v && (isCode(v) || /\border\b/i.test(v) || /^[a-z0-9]{3,9}$/i.test(v))) {   // the next bag was scanned, not a tracking number: nothing ships
+        $('rTrk').value = ''; $('rId').value = v; document.querySelector('[data-go="rId"]').click(); return;
+      }
+      act(this, 'shipped', [id, v], function () { if (RT.id === id) RT = { id: '', urg: false }; });
+    };
     if ($('rTrk')) $('rTrk').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('bRtShip').click(); });
     if ($('bShipAll')) $('bShipAll').onclick = function () { var nB = D.orders.filter(function (o) { return o.retState === 'bin'; }).length; if (confirm('Mark all ' + nB + ' returns in the Saturday bin as shipped?')) act(this, 'shipAll', []); };
   }
 
   window.addEventListener('hashchange', function () { var t = hashTab(); if (t) { TAB = t; sessionStorage.setItem('uvb_tab', TAB); draw(); } });
   boot();
-  setInterval(function () { if (!document.hidden && !document.querySelector('dialog[open]') && !BGN && !ACTN && !typing()) boot('quiet'); }, 60000);
+  var tick = function () { if (document.hidden || document.querySelector('dialog[open]') || BGN || ACTN) return; if (D && retryNet()) return; boot('quiet'); };
+  setInterval(tick, 60000);
+  document.addEventListener('visibilitychange', function () { if (D && Date.now() - BOOTED > 20000) tick(); });   // the phone was picked up again
 })();
 </script>
 </body>

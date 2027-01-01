@@ -256,7 +256,7 @@
     });
     var sp = document.createElement('span'); sp.className = 'sp'; b.appendChild(sp);
     var so = document.createElement('a'); so.href = '#'; so.className = 'so'; so.textContent = 'Sign out';
-    so.onclick = function (e) { e.preventDefault(); JR.rpc('tasks', 'logout', [JR.token()]).catch(function () {}).then(JR.signOut); };
+    so.onclick = function (e) { e.preventDefault(); Promise.resolve(JR.pending ? JR.pending() : null).catch(function () {}).then(function () { return JR.rpc('tasks', 'logout', [JR.token()]); }).catch(function () {}).then(JR.signOut); };   // JR.pending: a page still saving finishes first
     b.appendChild(so);
     document.body.insertBefore(b, document.body.firstChild);
     var cur = b.querySelector('[aria-current]');                      // keep the open app in view on a phone
