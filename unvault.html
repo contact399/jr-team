@@ -142,6 +142,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       var fresh = r && r.orders && !BGN && sv === SAVES; SAVES++;
       if (fresh && (DAY === was && (!was || day === was || r.day === was))) { D = r; keepDay(); }   // else another date was picked meanwhile: keep that one
       note(r.msg || '', r.conflicts && r.conflicts.length ? 'warn' : 'ok');
+      if (f === 'unfile' || f === 'removeOrder' || f === 'lateToTeam') supersede(a[0], function (x) { return f === 'removeOrder' || x.f === (f === 'unfile' ? 'fileOrder' : 'addLate'); });
       if (r.conflicts && r.conflicts.length) note(r.msg + '\nNot added:\n· ' + r.conflicts.join('\n· '), 'warn');
       if (r.printNa) PRINT_NA = r.printNa;
       if ((f === 'takeOut' || f === 'backIn') && JR.uvbBanner) JR.uvbBanner();
@@ -167,7 +168,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       if (r && r.__auth) { JR.signOut(); return; }
       if (my !== BOOTN || (day && DAY !== day)) return;        // a newer refresh or another date is on its way
       if (D && D.day === day && (BGN || sv !== SAVES)) { if (!BGN) boot(keep); return; }   // something was saved meanwhile: this copy is old
-      var same = D && D.day === r.day && D.today === r.today;
+      var same = D && D.day === r.day;                         // midnight passing doesn't empty the boxes
       D = r; keepDay(); BOOTED = Date.now(); replay();
       if (keep === 'quiet' && same && busy()) return;
       draw(!!keep && same);
@@ -318,6 +319,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   }
   function wait(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
   function bg(f, a, onDay, again) {
+    if (!again) supersede(a[0], function (x) { return x.f === f && (f !== 'lateInfo' || (x.a[1] != null && a[1] != null) || (x.a[2] != null && a[2] != null)); });
     var day = onDay || D.day, k = QT + '-' + (++QN); BGN++; SAVES++; QOWN.push(k);
     qSet(qAll().concat([{ k: k, tab: QTAB, me: D.me, day: day, f: f, a: a, at: Date.now() }]));
     var sv, go = function (left) {
@@ -339,9 +341,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       if (r && r.__auth) { BGN--; JR.signOut(); return; }       // stays on the device until this person signs in again
       var fresh = sv === SAVES && !ACTN;
       BGN--; SAVES++; qDrop(k);
-      if (r && f === 'addLate' && r.late && !r.already && LT.indexOf(r.late) < 0) { LT.push(r.late); sessionStorage.setItem('uvb_lt', JSON.stringify(LT.slice(-200))); }
+      var there = r && r.already && r.team === (a[3] || 'L') && (r.at || r.day) === day;   // on the very list it was meant for: the first try did reach the server
+      if (r && f === 'addLate' && r.late && (!r.already || (again && there)) && LT.indexOf(r.late) < 0) { LT.push(r.late); sessionStorage.setItem('uvb_lt', JSON.stringify(LT.slice(-200))); }
       if (r && r.conflicts && r.conflicts.length) note(r.msg, 'warn');
-      else if (r && r.warn && !again) { if (r.already) sticky(r.warn); else note(r.warn, 'warn'); }
+      else if (r && r.warn && !(again && there)) { if (r.already || again) sticky(r.warn); else note(r.warn, 'warn'); }
       else if (r && ((f === 'fileOrder' && / Unvault already returned /.test(r.msg || '')) || (f === 'addLate' && isCode(a[0])))) note(r.msg, 'ok');
       if (BGN) return;
       if (/^Still saving/.test($('note').textContent)) note('Everything is saved.', 'ok');
@@ -354,6 +357,11 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     });
     return BG;
   }
+  /* An older save of the same thing that failed must not go again by itself after this newer one. */
+  function supersede(id, same) {
+    var old = FAILS.filter(function (x) { return x.k && x.a[0] === id && same(x); }); if (!old.length) return;
+    old.forEach(function (x) { qDrop(x.k); }); FAILS = FAILS.filter(function (x) { return old.indexOf(x) < 0; }); fails();
+  }
   var NET = /No connection|Server error|Busy saving|isn.t answering/i;
   var QN = 0, RETRY = [1500, 4000, 10000];
   function bgName(f, a) { return (f === 'fileOrder' ? 'Filing ' : f === 'addLate' ? 'Late package ' : 'Late package details for ') + (isCode(a[0]) ? 'with barcode ' + isCode(a[0]).slice(0, 8) + '\u2026' : a[0]); }
@@ -365,7 +373,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     on('[data-fx]', function (b) { var x = FAILS.splice(n(b.dataset.fx), 1)[0]; if (x.k) qDrop(x.k); fails(); });
   }
   function retryNet() {                                        // saves that failed for lack of signal go again by themselves
-    var l = FAILS.filter(function (x) { return x.net; }); if (!l.length || BGN) return false;
+    var l = FAILS.filter(function (x) { return x.net; }); if (!l.length || BGN || ACTN) return false;
     FAILS = FAILS.filter(function (x) { return !x.net; }); fails(); l.forEach(function (x) { qDrop(x.k); bg(x.f, x.a, x.day, true); }); return true;
   }
   window.addEventListener('online', function () { if (D) retryNet(); });
@@ -377,7 +385,11 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function toks(raw) {
     var out = [];
     String(raw).split(/\r?\n/).forEach(function (l) {
-      if (/\border\b/i.test(l)) { var x = norm(l); if (x) out.push(x); return; }
+      if (/\border\b/i.test(l)) {                              // a sentence about one order, or "Order # A, B, C"
+        var x = norm(l), caps = !/[a-z]/.test(l), c = l.split(/[\s,;|#:.()]+/).filter(function (t) { return isCode(t) || (/^[A-Za-z0-9-]{4,25}$/.test(t) && /\d/.test(t) && /[A-Za-z]/.test(t)) || (!caps && /^[A-Z]{6}$/.test(t)); });
+        if (x && (!c.length || (x.length === 6 && (caps || l.indexOf(x) >= 0)))) out.push(x);
+        out = out.concat(c); return;
+      }
       l.split(/[\s,;|]+/).forEach(function (t) { if (isCode(t) || (/^[A-Za-z0-9-]{4,25}$/.test(t) && (/\d/.test(t) || t === t.toUpperCase()))) out.push(t); });
     });
     return out.filter(function (x, i) { return out.indexOf(x) === i; });

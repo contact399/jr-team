@@ -335,7 +335,7 @@ var MOD_UVB = (function () {
       if (isCode_(v)) { var dec = codes_()[code_(v)]; if (!dec) throw new Error('Can\u2019t decode that barcode yet. Type the order # instead.'); id = dec; }
       if (!id) throw new Error('Scan or type the order #.');
       var o = find_(id);
-      if (o) return after_('', { already: true, late: id, team: o.team, warn: id + ' is already on the ' + md_(o.day) + ' ' + tn_(o.team) + ' list' + (o.retState === 'shipped' ? ' and was returned' : o.status === 'filed' ? ' and is filed' : '') + '.' + (o.status === 'unopened' ? ' File it there.' : ' Check it in Find order.') });
+      if (o) return after_('', { already: true, late: id, team: o.team, at: o.day, warn: id + ' is already on the ' + md_(o.day) + ' ' + tn_(o.team) + ' list' + (o.retState === 'shipped' ? ' and was returned' : o.status === 'filed' ? ' and is filed' : '') + '.' + (o.status === 'unopened' ? ' File it there.' : ' Check it in Find order.') });
       var b = dropNone_(day, tm);
       if (b && b.status === 'closed') { b.status = 'open'; b.closedAt = ''; b.closedBy = ''; put_('Bags', b); log_('', 'Bag reopened', md_(day) + ' ' + tn_(tm) + ': late package ' + id); }
       var r = addTeam_(tm, [{ id: id, customer: customer, items: items }], day);
@@ -428,7 +428,7 @@ var MOD_UVB = (function () {
       var w = undoable_(o);
       if (!w && (o.retState || o.sortState !== 'folder')) throw new Error(o.id + ' already left its folder (' + (o.retState === 'shipped' ? 'returned' : o.retState ? 'in the return bin' : 'at Sort') + '), so its filing can\u2019t be undone.');
       if (bagClosed_(o)) throw new Error(tn_(o.team) + '\u2019s bag is closed. Karan can reopen it.');
-      if (w) { w.why = 'not filed'; put_('Waiting', w); o.retState = ''; o.retAt = ''; o.retBy = ''; o.tracking = ''; o.ret = ''; o.keep = ''; o.decision = ''; }   // the return waits for the new count
+      if (w) { w.why = 'not filed' + w.why.slice(DONE.length); put_('Waiting', w); o.retState = ''; o.retAt = ''; o.retBy = ''; o.tracking = ''; o.ret = ''; o.keep = ''; o.decision = ''; }   // the return waits for the new count
       o.status = 'unopened'; o.na = 0; o.filedAt = ''; o.filedBy = ''; o.diff = ''; o.diffNote = ''; o.diffState = ''; o.diffBy = ''; o.diffAt = ''; o.diffFix = ''; put_('Orders', o);
       log_(o.id, 'Unfiled', 'Back to unopened'); return after_(o.id + ' is back to unopened.');
     });
@@ -720,8 +720,9 @@ var MOD_UVB = (function () {
     put_('Orders', o); log_(o.id, 'Return shipped', 'From returns list' + split + (trk ? ' \u00b7 ' + trk : '') + (d ? ' \u00b7 ' + d : '') + odd); unwait_(o.id);
   }
   /* Returns that came in before the order could be marked: kept on the Waiting tab, done when the order is filed or scanned back in. */
-  var DONE = 'marked at filing', _reread = false;
-  function waiting_(id) { return read_('Waiting').filter(function (w) { return w.order === id && w.why !== DONE; })[0] || null; }
+  var DONE = 'marked at filing', _reread = false;             // a second return listed for the order stays behind it: 'marked at filing; also …'
+  function done_(w) { return String(w.why).indexOf(DONE) === 0; }
+  function waiting_(id) { return read_('Waiting').filter(function (w) { return w.order === id && !done_(w); })[0] || null; }
   /** The same return listed again (same tracking #, or the same day when one has none)? */
   function sameRet_(a, b) {
     var x = String(a.tracking || '').trim(), y = String(b.tracking || '').trim(); if (x && y) return x === y;
@@ -748,20 +749,21 @@ var MOD_UVB = (function () {
     var w = waiting_(o.id); if (!w || o.status !== 'filed' || o.outWhy) return { text: '' };
     var res = newRes_(), re = _reread; _reread = false; markOne_(o, w, res, true); _reread = re;
     if (o.retState !== 'shipped') return { text: '' };
-    if (keep) put_('Waiting', { order: w.order, count: w.count, date: w.date, tracking: w.tracking, at: w.at, why: DONE });
-    var also = /; also (.*)$/.exec(w.why), odd = (res.odd || []).map(function (x) { return x.split(' \u00b7 ').pop(); }).join('; ');
+    var also = /; also (.*)$/.exec(w.why);
+    if (keep) put_('Waiting', { order: w.order, count: w.count, date: w.date, tracking: w.tracking, at: w.at, why: DONE + (also ? also[0] : '') });
+    var odd = (res.odd || []).map(function (x) { return x.split(' \u00b7 ').pop(); }).join('; ');
     return { check: !!(also || odd), text: ' Unvault already returned ' + (n_(o, 'ret') + n_(o, 'na')) + ' (' + md_(w.date) + '), so it\u2019s marked returned' + (n_(o, 'keep') ? '; ' + n_(o, 'keep') + ' stay in the folder' : '') + '.' +
       (odd ? ' Check the count: ' + odd + '.' : '') + (also ? ' Another return is listed too: ' + also[1] + '. Tell Karan.' : '') };
   }
   /** Filed and marked returned in one go from the Waiting tab, and nothing happened since: the filing can still be undone. */
   function undoable_(o) {
     if (o.status !== 'filed' || o.retState !== 'shipped' || o.sortState !== 'folder' || o.outWhy) return null;
-    return read_('Waiting').filter(function (w) { return w.order === o.id && w.why === DONE; })[0] || null;
+    return read_('Waiting').filter(function (w) { return w.order === o.id && done_(w); })[0] || null;
   }
   function waits_() {
     var m = {}, on = {}; if (!ss_().getSheetByName('Waiting')) return m;
     read_('Orders').forEach(function (o) { on[o.id] = o; });
-    read_('Waiting').forEach(function (w) { var o = on[w.order]; if (!o) return; if (w.why !== DONE) m[w.order] = { count: num_(w.count, 0), date: w.date }; else if (undoable_(o)) m[w.order] = { undo: true }; });
+    read_('Waiting').forEach(function (w) { var o = on[w.order]; if (!o) return; if (!done_(w)) m[w.order] = { count: num_(w.count, 0), date: w.date }; else if (undoable_(o)) m[w.order] = { undo: true }; });
     return m;
   }
   function markReturned(rows, apply, strict) {
