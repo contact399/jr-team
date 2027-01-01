@@ -124,7 +124,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     return BG.then(function () { return runOn(day, f, a); }).then(function (r) {   // saves still on their way go first
       ACTN--; SAVES++;
       if (r && r.__auth) { JR.signOut(); return; }
-      if (DAY === was && (!was || day === was || r.day === was)) { D = r; keepDay(); }   // else another date was picked meanwhile: keep that one
+      if (r && r.orders && (DAY === was && (!was || day === was || r.day === was))) { D = r; keepDay(); }   // else another date was picked meanwhile: keep that one
       note(r.msg || '', r.conflicts && r.conflicts.length ? 'warn' : 'ok');
       if (r.conflicts && r.conflicts.length) note(r.msg + '\nNot added:\n· ' + r.conflicts.join('\n· '), 'warn');
       if (r.printNa) PRINT_NA = r.printNa;
@@ -133,7 +133,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       if ((f === 'takeOut' || f === 'backIn') && TAB === 'review') setTimeout(function () { $('rvId') && $('rvId').focus(); }, 50);   // ready for the next scan
       if (after) after(r);
       draw();
-    }, function (e) { ACTN--; note(e.message, 'bad'); if (btn) { btn.disabled = false; btn.innerHTML = btn.dataset.t; } });
+    }, function (e) { ACTN--; note(e.message, 'bad'); if (f === 'closeDay') boot(true);   // the places to count may have changed; typed counts stay
+      if (btn) { btn.disabled = false; btn.innerHTML = btn.dataset.t; } });
   }
   function typing() { var x = document.activeElement; return !!(x && /INPUT|TEXTAREA|SELECT/.test(x.tagName)); }
   /* keep: a refresh in the background. What's typed on the screen stays. */
@@ -155,7 +156,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function decided(o) { return !!o.decision || (o.status === 'filed' && base(o) === 0); }
   function retNeed(o) { return n(o.na) > 0 || n(o.ret) > 0; }
   function where(o) {
-    var wt = o.status === 'unopened' && D.waits && D.waits[o.id];
+    var wt = o.status === 'unopened' && waitOf(o.id);
     if (wt) return ['Unopened here, but Unvault returned ' + (wt.count || 'it') + (wt.date ? ' on ' + nice(wt.date) : ''), 'bad'];
     if (o.status === 'unopened') return [o.day < D.day ? 'Unopened box · from ' + nice(o.day) : 'Unopened box', 'warn'];
     if (o.outWhy) return ['Out: ' + o.outWhy + ' · ' + o.outBy, 'bad'];
@@ -169,6 +170,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if (n(o.na) > 0) return [base(o) + ' in safe bag · ' + o.na + ' in NA bag', 'na'];
     return ['In safe bag', 'ok'];
   }
+  function waitOf(id) { var w = D.waits && D.waits[id]; return w && !w.undo ? w : null; }   // Unvault says it went back, but it isn't filed yet
   /* Can it be pulled to review? After a part return, the rest is still in its folder. */
   function canPull(o) { return o.status === 'filed' && !o.outWhy && (inSafe(o) > 0 || (!o.retState && n(o.na) > 0)); }
   function decisionText(o) {
@@ -277,7 +279,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     qSet(qAll().concat([{ k: k, tab: QTAB, me: D.me, day: day, f: f, a: a, at: Date.now() }]));
     var go = function (left) {
       return runOn(day, f, a).catch(function (e) {
-        if (again && /already filed/i.test(e.message)) return null;   // the first try did reach the server
+        if (again && /already filed/i.test(e.message)) {      // did the first try reach the server, or did someone else file it with another count?
+          var m = /\((\d+) items, (\d+) NA/.exec(e.message), na = a[3] === 'all' ? n(a[2]) : n(a[3]);
+          if (f !== 'fileOrder' || !m || (n(m[1]) === n(a[2]) && n(m[2]) === na)) return null;
+        }
         if (left && /No connection|Server error|Busy saving/i.test(e.message)) { again = true; note('Still saving ' + bgName(f, a) + '. Keep this page open\u2026', 'warn'); return wait(RETRY[RETRY.length - left]).then(function () { return go(left - 1); }); }
         throw e;
       });
@@ -670,7 +675,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       if (o.status === 'unopened' && open) a = '<button class="btn ghost sm" type="button" data-pick="' + esc(o.id) + '">File…</button><button class="btn ghost sm" type="button" data-rm="' + esc(o.id) + '" aria-label="Take ' + esc(o.id) + ' off the sheet">Not ours</button>' +
         (TEAM === 'L' ? '<select data-lt="' + esc(o.id) + '" aria-label="Assign ' + esc(o.id) + ' to a team" style="width:auto;min-height:34px"><option value="">To team\u2026</option>' + D.teams.map(function (t) { return '<option value="' + t + '">Team ' + t + '</option>'; }).join('') + '</select>' : '');
       else if (o.outWhy) a = '<button class="btn sm" type="button" data-back="' + esc(o.id) + '">Scan back in</button>';
-      else if (canPull(o)) a = '<button class="btn ghost sm" type="button" data-out="' + esc(o.id) + '">Take out</button>' + (open && !o.retState && o.sortState === 'folder' ? '<button class="btn ghost sm" type="button" data-unfile="' + esc(o.id) + '">Undo</button>' : '');
+      else if (canPull(o)) a = '<button class="btn ghost sm" type="button" data-out="' + esc(o.id) + '">Take out</button>' + '';
+      if (o.status === 'filed' && open && !o.outWhy && o.sortState === 'folder' && (!o.retState || (D.waits && D.waits[o.id] && D.waits[o.id].undo))) a += '<button class="btn ghost sm" type="button" data-unfile="' + esc(o.id) + '">Undo</button>';
       h += '<tr><td class="id">' + esc(o.id) + (o.kit === 'yes' ? ' ' + pill('Kit', 'info') : '') + cust(o) + '</td><td>' + (o.items ? esc(o.items) : (o.status === 'unopened' ? '<span class="cu">count at intake</span>' : '')) + (n(o.diff) ? ' ' + pill(diffWord(o) + (o.diffState === 'resolved' ? ' \u00b7 settled' : ''), o.diffState === 'resolved' ? 'ok' : n(o.diff) < 0 ? 'bad' : 'warn') : '') + (n(o.na) ? ' (' + o.na + ' NA)' : '') + '</td><td>' + pill(w[0], w[1]) + '</td><td><div class="acts">' + a + '</div></td></tr>';
     };
     if (gone.length) h += '<div class="sec">In the folder (' + inF.length + ')</div>';
@@ -965,7 +971,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       (bin.length ? '<div class="tw"><table><tbody>' + bin.map(function (x) { return row(x, ship); }).join('') + '</tbody></table></div>' : '<p class="hint">Empty.</p>');
     var today = D.today, sorted = D.orders.filter(function (x) { return x.sortState === 'sorted' && String(x.sortAt || '').slice(0, 10) === today; });
     if (sorted.length) h += '<div class="sec">Went to Sort today (' + sorted.length + ')</div><div class="tw"><table><tbody>' + sorted.map(function (x) {
-      return '<tr><td class="id">' + esc(x.id) + cust(x) + '</td><td>' + esc(nice(x.day)) + ' \u00b7 ' + esc(tn(x.team)) + '<div class="cu">' + esc(x.keep) + ' items \u00b7 ' + esc(String(x.sortAt || '').slice(11)) + ' ' + esc(x.sortBy || '') + '</div></td><td>' + (x.retState === 'shipped' ? '' : '<button class="btn ghost sm" type="button" data-undo="' + esc(x.id) + '">Undo</button>') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+      return '<tr><td class="id">' + esc(x.id) + cust(x) + '</td><td>' + esc(nice(x.day)) + ' \u00b7 ' + esc(tn(x.team)) + '<div class="cu">' + esc(x.keep) + ' items \u00b7 ' + esc(String(x.sortAt || '').slice(11)) + ' ' + esc(x.sortBy || '') + '</div></td><td>' + (x.retState === 'shipped' || !D.karan ? '' : '<button class="btn ghost sm" type="button" data-undo="' + esc(x.id) + '">Undo</button>') + '</td></tr>'; }).join('') + '</tbody></table></div>';
     return h;
   }
 
@@ -1005,7 +1011,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         var here = o.day === D.day && o.team === TEAM;
         el.className = 'msg ' + (here ? 'info' : 'warn'); el.style.display = '';
         el.innerHTML = '<div style="font-size:20px;font-weight:600">' + esc(o.customer || 'No customer name') + '</div><div>' + esc(o.id) + ' \u00b7 ' + esc(tn(o.team)) + ' folder \u00b7 ' + esc(nice(o.day)) +
-          ' \u00b7 ' + (n(o.expItems) ? 'Unvault list: ' + esc(o.expItems) + ' items' : '0 declared') + (here ? '' : ' \u00b7 not this bag') + '</div>';
+          ' \u00b7 ' + (n(o.expItems) ? 'Unvault list: ' + esc(o.expItems) + ' items' : '0 declared') + (here ? '' : ' \u00b7 not this bag') + '</div>' +
+          (o.status === 'unopened' && waitOf(o.id) ? '<div style="margin-top:6px"><b>Unvault already returned ' + esc(waitOf(o.id).count || 'some') + '.</b> In Exact items, type how many came in total, counting the returned ones.</div>' : '');
       };
       var pre = function (v) {
         who(v);                                   // exact count is typed at filing; the list number is only a hint
@@ -1027,6 +1034,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         if (bag(TEAM) && bag(TEAM).status === 'closed') { note(tn(TEAM) + '\u2019s bag is closed.', 'bad'); return; }
         if (it < 1) { note('Count the items in ' + id + ' and type the exact number.', 'bad'); $('fItems').focus(); return; }
         if (nn > it) { note(id + ' has ' + it + ' items, so it can\u2019t have ' + nn + ' NA items.', 'bad'); return; }
+        var wt = waitOf(id);
+        if (wt && n(wt.count) && exp && it + n(wt.count) === exp && confirm(id + ': you typed ' + it + '. Unvault\u2019s list says ' + exp + ', and ' + wt.count + ' already went back. Does your ' + it + ' leave out the returned ones?\n\nOK: save ' + exp + ' in total (' + wt.count + ' returned, ' + it + ' still here).\nCancel: save ' + it + ' in total.')) { if (nn === it && na === 'all') nn = exp; it = exp; $('fItems').value = exp; }
         var args = [id, TEAM, $('fItems').value, na === 'all' ? 'all' : $('fNa').value, why];
         oo.status = 'filed'; oo.items = it; oo.na = nn; oo.filedBy = D.me; if (exp > 0 && it !== exp) { oo.diff = it - exp; oo.diffNote = why; oo.diffState = ''; }
         PRINT_NA = nn > 0 ? id : '';
